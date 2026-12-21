@@ -10,8 +10,9 @@
         <input
           class="patients-list__search"
           type="text"
-          placeholder="Buscar por nombre o teléfono..."
+          placeholder="Nombre o teléfono"
           aria-label="Buscar paciente por nombre o teléfono"
+          enterkeyhint="search"
           [value]="filter()"
           (input)="onFilter($any($event.target).value)"
         />
@@ -69,8 +70,11 @@
         <thead>
           <tr>
             <th>Paciente</th>
-            <th>Nro Teléfono</th>
+            <th>Teléfono</th>
             <th>Doctor asignado</th>
+            @if (!readOnly()) {
+              <th class="patients-list__num">Saldo</th>
+            }
             <th>Estado</th>
             @if (!readOnly()) {
               <th>Acción</th>
@@ -82,13 +86,23 @@
             <tr class="patients-list__row">
               <td class="patients-list__cell patients-list__cell--name">
                 <div class="patients-list__avatar-wrap">
-                  <div class="patients-list__avatar">
+                  <div class="patients-list__avatar" aria-hidden="true">
                     <span class="material-symbols-outlined">person</span>
                   </div>
-                  <span>{{ fullName(p) }}</span>
+                  @if (p.patient && !readOnly()) {
+                    <a class="patients-list__name-link" [routerLink]="['/dashboard/pacientes', p.patient.id]">{{ fullName(p) }}</a>
+                  } @else {
+                    <span>{{ fullName(p) }}</span>
+                  }
                 </div>
               </td>
-              <td class="patients-list__cell" data-label="Teléfono">{{ phoneLabel(p) }}</td>
+              <td class="patients-list__cell" data-label="Teléfono">
+                @if (callHref(p); as href) {
+                  <a class="patients-list__phone" [href]="href">{{ phoneLabel(p) }}</a>
+                } @else {
+                  {{ phoneLabel(p) }}
+                }
+              </td>
               <td class="patients-list__cell" data-label="Doctor">
                 <span
                   class="patients-list__badge"
@@ -97,6 +111,17 @@
                   {{ doctorName(p.patient?.assignedDoctorId) }}
                 </span>
               </td>
+              @if (!readOnly()) {
+                <td class="patients-list__cell patients-list__num" data-label="Saldo">
+                  @if (balanceOf(p); as owed) {
+                    <span class="patients-list__owed">Debe Bs. {{ owed | number: '1.2-2' }}</span>
+                  } @else if (p.patient) {
+                    <span class="patients-list__clear">Al día</span>
+                  } @else {
+                    —
+                  }
+                </td>
+              }
               <td class="patients-list__cell" data-label="Estado">
                 @if (!p.patient) {
                   <span class="patients-list__badge patients-list__badge--pending">Sin ficha</span>
@@ -110,150 +135,76 @@
               </td>
               @if (!readOnly()) {
                 <td class="patients-list__cell patients-list__cell--actions">
-                @if (!p.patient) {
-                  <button
-                    class="patients-list__btn"
-                    type="button"
-                    (click)="onRegister(p.userId)"
-                  >
-                    <span class="material-symbols-outlined">add_circle</span>
-                    Registrar
-                  </button>
-                } @else if (p.dentalExamsCount === 0) {
-                  <button
-                    class="patients-list__btn"
-                    type="button"
-                    (click)="onRegisterDiagnosis(p.patient!)"
-                  >
-                    <span class="material-symbols-outlined">dentistry</span>
-                    Registrar diagnóstico
-                  </button>
-                } @else {
-                  <!-- Sin cuenta también (CLI-260): la ficha es del paciente, no de su cuenta -->
-                  <button
-                    class="patients-list__btn"
-                    type="button"
-                    (click)="onRegisterTreatment(p.patient!.id)"
-                  >
-                    <span class="material-symbols-outlined">healing</span>
-                    Tratamiento
-                  </button>
-                  <button
-                    class="patients-list__btn"
-                    type="button"
-                    (click)="onViewHistory(p.patient!.id)"
-                  >
-                    <span class="material-symbols-outlined">history</span>
-                    Historial
-                  </button>
-                  <button
-                    class="patients-list__btn"
-                    type="button"
-                    (click)="onBuildQuote(p.patient!.id)"
-                  >
-                    <span class="material-symbols-outlined">receipt_long</span>
-                    Presupuesto
-                  </button>
-                }
-                @if (p.patient && !p.hasAccount) {
-                  <button
-                    class="patients-list__btn"
-                    type="button"
-                    (click)="onSendInvite(p)"
-                  >
-                    <span class="material-symbols-outlined">person_add</span>
-                    Enviar registro
-                  </button>
-                }
-
-                <div class="patients-list__menu-wrap">
-                  <button
-                    class="patients-list__menu-trigger"
-                    type="button"
-                    aria-haspopup="menu"
-                    [attr.aria-expanded]="openMenuFor() === p.userId"
-                    aria-label="Más acciones"
-                    (click)="toggleMenu(p.userId, $any($event.currentTarget))"
-                  >
-                    <span class="material-symbols-outlined">more_vert</span>
-                  </button>
-
-                  @if (openMenuFor() === p.userId && menuPosition()) {
-                    <div
-                      class="patients-list__menu"
-                      role="menu"
-                      [style.top.px]="menuPosition()!.top"
-                      [style.bottom.px]="menuPosition()!.bottom"
-                      [style.right.px]="menuPosition()!.right"
-                    >
-                      @if (p.patient && p.dentalExamsCount > 0) {
-                        <button type="button" class="patients-list__menu-item" role="menuitem" (click)="onNewDiagnosis(p.patient.id)">
-                          <span class="material-symbols-outlined">dentistry</span>
-                          Nuevo diagnóstico
-                        </button>
-                        <button type="button" class="patients-list__menu-item" role="menuitem" (click)="onOpenOdontogram(p.patient.id)">
-                          <span class="material-symbols-outlined">edit</span>
-                          Corregir diagnóstico actual
-                        </button>
-                        <button type="button" class="patients-list__menu-item" role="menuitem" (click)="onViewClinicalRecord(p.patient)">
-                          <span class="material-symbols-outlined">medical_information</span>
-                          Ver historia clínica
-                        </button>
-                      }
-                      <!-- Solo después de terminar el diagnóstico (CLI-189) -->
-                      <button
-                        type="button"
-                        class="patients-list__menu-item"
-                        role="menuitem"
-                        [disabled]="!canTreat(p)"
-                        [attr.aria-describedby]="canTreat(p) ? null : 'menu-treat-hint-' + p.userId"
-                        (click)="onMenuRegisterTreatment(p)"
-                      >
-                        <span class="material-symbols-outlined">healing</span>
-                        Registrar tratamiento
-                      </button>
-                      <button
-                        type="button"
-                        class="patients-list__menu-item"
-                        role="menuitem"
-                        [disabled]="!canTreat(p)"
-                        [attr.aria-describedby]="canTreat(p) ? null : 'menu-treat-hint-' + p.userId"
-                        (click)="onMenuBuildQuote(p)"
-                      >
-                        <span class="material-symbols-outlined">receipt_long</span>
-                        Hacer presupuesto
-                      </button>
-                      @if (!canTreat(p)) {
-                        <p class="patients-list__menu-hint" [id]="'menu-treat-hint-' + p.userId">
-                          Disponible al terminar el diagnóstico.
-                        </p>
-                      }
-                      <!-- Contraseña nueva por WhatsApp, solo con cuenta (CLI-244) -->
-                      @if (p.patient && p.hasAccount) {
-                        <button
-                          type="button"
-                          class="patients-list__menu-item"
-                          role="menuitem"
-                          [disabled]="!p.patient.phone"
-                          [attr.aria-describedby]="p.patient.phone ? null : 'menu-reset-hint-' + p.userId"
-                          (click)="onSendPasswordLink(p)"
-                        >
-                          <span class="material-symbols-outlined">lock_reset</span>
-                          Link para nueva contraseña
-                        </button>
-                        @if (!p.patient.phone) {
-                          <p class="patients-list__menu-hint" [id]="'menu-reset-hint-' + p.userId">
-                            Carga su teléfono para mandarle el link por WhatsApp.
-                          </p>
-                        }
-                      }
-                      <button type="button" class="patients-list__menu-item patients-list__menu-item--danger" role="menuitem" (click)="askDelete(p)">
-                        <span class="material-symbols-outlined">delete</span>
-                        Eliminar paciente
-                      </button>
-                    </div>
+                  <!-- Una acción por fila, la que sigue en su atención; lo demás está en su ficha. -->
+                  @if (!p.patient) {
+                    <button class="patients-list__btn" type="button" (click)="onRegister(p.userId)">
+                      <span class="material-symbols-outlined" aria-hidden="true">add_circle</span>
+                      Registrar ficha
+                    </button>
+                  } @else if (p.dentalExamsCount === 0) {
+                    <button class="patients-list__btn" type="button" (click)="onRegisterDiagnosis(p.patient)">
+                      <span class="material-symbols-outlined" aria-hidden="true">dentistry</span>
+                      Registrar diagnóstico
+                    </button>
+                  } @else {
+                    <button class="patients-list__btn" type="button" (click)="onRegisterTreatment(p.patient.id)">
+                      <span class="material-symbols-outlined" aria-hidden="true">healing</span>
+                      Tratamiento
+                    </button>
                   }
-                </div>
+                  @if (p.patient) {
+                    <a class="patients-list__btn patients-list__btn--ghost" [routerLink]="['/dashboard/pacientes', p.patient.id]">
+                      <span class="material-symbols-outlined" aria-hidden="true">folder_shared</span>
+                      Ficha
+                    </a>
+                  }
+
+                  <div class="patients-list__menu-wrap">
+                    <button
+                      class="patients-list__menu-trigger"
+                      type="button"
+                      aria-haspopup="menu"
+                      [attr.aria-expanded]="openMenuFor() === p.userId"
+                      aria-label="Más acciones"
+                      (click)="toggleMenu(p.userId, $any($event.currentTarget))"
+                    >
+                      <span class="material-symbols-outlined">more_vert</span>
+                    </button>
+
+                    @if (openMenuFor() === p.userId && menuPosition()) {
+                      <div
+                        class="patients-list__menu"
+                        role="menu"
+                        [style.top.px]="menuPosition()!.top"
+                        [style.bottom.px]="menuPosition()!.bottom"
+                        [style.right.px]="menuPosition()!.right"
+                      >
+                        <!-- Contraseña nueva por WhatsApp, solo con cuenta (CLI-244) -->
+                        @if (p.patient && p.hasAccount) {
+                          <button
+                            type="button"
+                            class="patients-list__menu-item"
+                            role="menuitem"
+                            [disabled]="!p.patient.phone"
+                            [attr.aria-describedby]="p.patient.phone ? null : 'menu-reset-hint-' + p.userId"
+                            (click)="onSendPasswordLink(p)"
+                          >
+                            <span class="material-symbols-outlined">lock_reset</span>
+                            Link para nueva contraseña
+                          </button>
+                          @if (!p.patient.phone) {
+                            <p class="patients-list__menu-hint" [id]="'menu-reset-hint-' + p.userId">
+                              Carga su teléfono para mandarle el link por WhatsApp.
+                            </p>
+                          }
+                        }
+                        <button type="button" class="patients-list__menu-item patients-list__menu-item--danger" role="menuitem" (click)="askDelete(p)">
+                          <span class="material-symbols-outlined">delete</span>
+                          Eliminar paciente
+                        </button>
+                      </div>
+                    }
+                  </div>
                 </td>
               }
             </tr>

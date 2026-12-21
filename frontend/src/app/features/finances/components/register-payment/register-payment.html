@@ -108,12 +108,20 @@
       @if (mode() === 'cash') {
         <button type="button" class="rp__btn rp__btn--primary" [disabled]="busy()" (click)="onRegisterCash()">
           <span class="material-symbols-outlined">check</span>
-          {{ busy() ? 'Registrando...' : 'Registrar pago en efectivo' }}
+          @if (busy()) {
+            Registrando...
+          } @else {
+            Registrar pago de Bs. {{ selectedTotal() | number: '1.2-2' }} en efectivo
+          }
         </button>
       } @else {
         <button type="button" class="rp__btn rp__btn--primary" [disabled]="busy()" (click)="onGenerateQr()">
           <span class="material-symbols-outlined">qr_code_2</span>
-          {{ busy() ? 'Generando...' : 'Generar QR' }}
+          @if (busy()) {
+            Generando...
+          } @else {
+            Generar QR de Bs. {{ selectedTotal() | number: '1.2-2' }}
+          }
         </button>
       }
     </div>

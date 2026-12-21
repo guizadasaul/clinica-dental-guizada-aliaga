@@ -100,6 +100,18 @@ describe('RegisterPaymentComponent', () => {
     expect(root.querySelector('.rp__total')?.textContent).toContain('Bs. 500.00');
   });
 
+  it('deja elegidos de entrada los tratamientos ya realizados con saldo, y el botón dice el monto', async () => {
+    const { root, settle, button } = setup([
+      line('a', 200, { treatmentName: 'Resina', performedAt: '2026-09-01' }),
+      line('b', 300, { treatmentName: 'Conducto' }),
+    ]);
+    await settle();
+
+    const checked = [...root.querySelectorAll<HTMLInputElement>('.rp__line:not(.rp__line--all) input')].map((i) => i.checked);
+    expect(checked).toEqual([true, false]);
+    expect(button('en efectivo').textContent).toContain('Registrar pago de Bs. 200.00 en efectivo');
+  });
+
   describe('efectivo', () => {
     it('registra el pago de los tratamientos elegidos con notas y emite el presupuesto actualizado', async () => {
       const { root, quotes, paid, settle, button, type, toggle } = setup();
@@ -108,7 +120,7 @@ describe('RegisterPaymentComponent', () => {
       await type('rp-notes', '  primer pago ');
 
       expect(root.querySelector('.rp__total')?.textContent).toContain('Bs. 200.00');
-      button('Registrar pago en efectivo').click();
+      button('en efectivo').click();
       await settle();
 
       expect(quotes.addPayment).toHaveBeenCalledWith('quote-1', {
@@ -123,7 +135,7 @@ describe('RegisterPaymentComponent', () => {
       const { root, quotes, settle, button } = setup();
       await settle();
 
-      button('Registrar pago en efectivo').click();
+      button('en efectivo').click();
       await settle();
 
       expect(quotes.addPayment).not.toHaveBeenCalled();
@@ -136,7 +148,7 @@ describe('RegisterPaymentComponent', () => {
       await settle();
       await toggle('Resina');
 
-      button('Registrar pago en efectivo').click();
+      button('en efectivo').click();
       await settle();
 
       expect(root.querySelector('.rp__error')?.textContent).toContain('No se pudo registrar el pago');

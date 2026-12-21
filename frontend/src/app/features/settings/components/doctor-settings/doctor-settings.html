@@ -12,7 +12,13 @@
       <button type="button" class="settings__btn settings__btn--ghost" (click)="retry()">Reintentar</button>
     </div>
   } @else {
-    <form class="settings__form" novalidate (submit)="$event.preventDefault(); save()">
+    <form
+      class="settings__form"
+      novalidate
+      (submit)="$event.preventDefault(); save()"
+      (input)="dirty.set(true)"
+      (change)="dirty.set(true)"
+    >
       <section class="settings__section" aria-labelledby="settings-profile">
         <h2 id="settings-profile" class="settings__section-title">Perfil</h2>
 
@@ -146,9 +152,9 @@
         <h2 id="settings-agenda" class="settings__section-title">Agenda</h2>
         <div class="settings__field">
           <label for="agenda-color">Color en la agenda</label>
-          <app-color-picker inputId="agenda-color" [(value)]="color" />
+          <app-color-picker inputId="agenda-color" [(value)]="color" (valueChange)="dirty.set(true)" />
         </div>
-        <app-schedule-editor [(blocks)]="schedule" />
+        <app-schedule-editor [(blocks)]="schedule" (blocksChange)="dirty.set(true)" />
       </section>
 
       @if (saveError()) {

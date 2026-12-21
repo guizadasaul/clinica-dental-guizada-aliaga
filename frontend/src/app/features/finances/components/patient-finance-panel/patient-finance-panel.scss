@@ -1,0 +1,268 @@
+@use 'responsive' as rsp;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.fin__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.fin__name {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-xl);
+  color: var(--color-gray-900);
+}
+
+.fin__record-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+
+  .material-symbols-outlined {
+    font-size: 1rem;
+  }
+}
+
+.fin__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+
+  @media (max-width: 600px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.fin__card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+// En el celular, el saldo va primero y a lo ancho: es la cifra que se busca.
+.fin__card--balance {
+  border: 1px solid var(--color-primary-light);
+  background: var(--color-primary-subtle);
+
+  @media (max-width: 600px) {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+}
+
+.fin__card-label {
+  font-size: var(--font-size-xs);
+  color: var(--color-gray-600);
+}
+
+.fin__card-value {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  color: var(--color-gray-900);
+  font-variant-numeric: tabular-nums;
+}
+
+.fin__pay-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--color-navy);
+  color: #fff;
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--color-gray-800);
+    }
+  }
+
+  @media (max-width: 600px) {
+    align-self: stretch;
+  }
+}
+
+.fin__section-title {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-gray-700);
+}
+
+.fin__lines,
+.fin__payments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fin__line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-gray-100);
+  font-size: var(--font-size-sm);
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  // El monto no se parte en dos renglones ("Bs." arriba, el número abajo).
+  strong {
+    white-space: nowrap;
+  }
+}
+
+// CLI-228: si el tratamiento ya se realizó.
+.fin__line-status {
+  display: block;
+  font-size: var(--font-size-xs);
+  color: #4b5563;
+}
+
+.fin__line-status--done {
+  color: #166534;
+}
+
+// CLI-262: lo pagado y lo que falta de cada tratamiento, bajo su precio.
+.fin__line-amounts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 2px;
+  text-align: right;
+}
+
+.fin__line-paid {
+  color: #166534;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.fin__line-owed {
+  color: var(--color-error);
+  font-size: var(--font-size-xs);
+}
+
+.fin__teeth {
+  color: var(--color-gray-600);
+  font-size: var(--font-size-xs);
+}
+
+.fin__payment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-gray-100);
+  font-size: var(--font-size-sm);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.fin__payment-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fin__payment-date {
+  color: var(--color-gray-900);
+  font-variant-numeric: tabular-nums;
+}
+
+.fin__payment-meta {
+  color: var(--color-gray-600);
+  font-size: var(--font-size-xs);
+}
+
+.fin__payment-amount {
+  align-self: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin__payment-detail {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-gray-600);
+  font-size: var(--font-size-xs);
+}
+
+.fin__payment-notes {
+  display: block;
+  font-style: italic;
+}
+
+.fin__muted {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-gray-600);
+}
+
+.fin__error,
+.fin__success {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-sm);
+}
+
+.fin__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  background: var(--color-error-light);
+  color: var(--color-error);
+}
+
+.fin__retry {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid currentcolor;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  @include rsp.tap-target;
+}
+
+.fin__success {
+  background: var(--color-success-light);
+  color: #15803d;
+}

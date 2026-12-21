@@ -1,15 +1,16 @@
-<div class="fin">
-  <app-page-header title="Finanzas" subtitle="Cobros de los pacientes según su presupuesto." />
+<div class="fin" [class.fin--selected]="selectedId()">
+  <app-page-header title="Finanzas" subtitle="Quién debe y cuánto. Primero, quien más debe." />
 
   <div class="fin__layout">
-    <section class="fin__list" aria-label="Pacientes con saldo">
+    <section class="fin__list" aria-label="Pacientes">
       <div class="fin__search">
         <span class="material-symbols-outlined" aria-hidden="true">search</span>
         <input
           type="search"
           class="fin__search-input"
-          placeholder="Buscar paciente..."
+          placeholder="Nombre del paciente"
           aria-label="Buscar paciente"
+          enterkeyhint="search"
           [value]="search()"
           (input)="onSearch($any($event.target).value)"
         />
@@ -30,7 +31,7 @@
                   type="button"
                   class="fin__patient"
                   [class.fin__patient--active]="selectedId() === p.patientId"
-                  [attr.aria-pressed]="selectedId() === p.patientId"
+                  [attr.aria-current]="selectedId() === p.patientId ? 'true' : null"
                   (click)="onSelect(p.patientId)"
                 >
                   <span class="fin__patient-name">{{ p.patientName }}</span>
@@ -40,6 +41,7 @@
                   } @else {
                     <span class="fin__patient-balance fin__patient-balance--clear">Al día</span>
                   }
+                  <span class="material-symbols-outlined fin__patient-go" aria-hidden="true">chevron_right</span>
                 </button>
               </li>
             } @empty {
@@ -53,144 +55,18 @@
       }
     </section>
 
-    <section class="fin__detail" aria-label="Detalle del paciente">
-      @switch (detailState().status) {
-        @case ('idle') {
-          <div class="fin__placeholder">
-            <span class="material-symbols-outlined">payments</span>
-            <p>Elige un paciente para ver lo que debe y registrar un pago.</p>
-          </div>
-        }
-        @case ('loading') {
-          <p class="fin__muted">Cargando detalle...</p>
-        }
-        @case ('error') {
-          <p class="fin__error">No se pudo cargar el detalle del paciente.</p>
-        }
-        @default {
-          @if (detail(); as d) {
-            <!-- CLI-250: en el celular el detalle queda debajo de la lista; tocar un paciente lleva hasta acá. -->
-            <h2 appScrollIntoViewOnMobile class="fin__name">{{ d.patientName }}</h2>
-
-            @if (quotes().length > 0) {
-              <div class="fin__cards">
-                <div class="fin__card">
-                  <span class="fin__card-label">Total presupuestado</span>
-                  <span class="fin__card-value">Bs. {{ totals().total | number: '1.2-2' }}</span>
-                </div>
-                <div class="fin__card">
-                  <span class="fin__card-label">Pagado</span>
-                  <span class="fin__card-value">Bs. {{ totals().paid | number: '1.2-2' }}</span>
-                </div>
-                <div class="fin__card fin__card--balance">
-                  <span class="fin__card-label">Saldo</span>
-                  <span class="fin__card-value">Bs. {{ totals().balance | number: '1.2-2' }}</span>
-                </div>
-              </div>
-
-              @if (lastPaymentNotice()) {
-                <p class="fin__success">{{ lastPaymentNotice() }}</p>
-              }
-
-              @if (payingQuote(); as q) {
-                <app-register-payment
-                  [quoteId]="q.id"
-                  [lines]="q.lines"
-                  (paid)="onPaid($event)"
-                  (closed)="payingQuoteId.set(null)"
-                />
-              } @else {
-                <!-- CLI-265: cada pago se registra sobre un presupuesto; casi siempre hay uno solo con saldo. -->
-                @for (q of payableQuotes(); track q.id) {
-                  <button type="button" class="fin__pay-btn" (click)="payingQuoteId.set(q.id)">
-                    <span class="material-symbols-outlined">add_card</span>
-                    Registrar pago
-                    @if (payableQuotes().length > 1) {
-                      (presupuesto del {{ q.createdAt | date: 'dd/MM/yyyy' }})
-                    }
-                  </button>
-                } @empty {
-                  <p class="fin__success">Presupuesto pagado por completo.</p>
-                }
-              }
-
-              <h3 class="fin__section-title">Tratamientos</h3>
-              <ul class="fin__lines">
-                @for (line of lines(); track line.key) {
-                  <li class="fin__line">
-                    <span>
-                      {{ line.treatmentName }}
-                      @if (line.toothNumbers.length > 0) {
-                        <small class="fin__teeth">· pieza{{ line.toothNumbers.length === 1 ? '' : 's' }} {{ line.toothNumbers.join(', ') }}</small>
-                      }
-                      <small class="fin__line-status" [class.fin__line-status--done]="line.performedAt">
-                        @if (line.performedAt) {
-                          Realizado el {{ line.performedAt | date: 'dd/MM/yyyy' : 'UTC' }}
-                        } @else {
-                          Por realizar
-                        }
-                      </small>
-                    </span>
-                    <span class="fin__line-amounts">
-                      <strong>Bs. {{ line.total | number: '1.2-2' }}</strong>
-                      @if (line.pending <= 0) {
-                        <small class="fin__line-paid">Pagado</small>
-                      } @else if (line.paid > 0) {
-                        <small class="fin__line-owed">Pagó Bs. {{ line.paid | number: '1.2-2' }} · debe Bs. {{ line.pending | number: '1.2-2' }}</small>
-                      } @else {
-                        <small class="fin__line-owed">Debe Bs. {{ line.pending | number: '1.2-2' }}</small>
-                      }
-                    </span>
-                  </li>
-                }
-              </ul>
-
-              <h3 class="fin__section-title">Pagos</h3>
-              @if (payments().length > 0) {
-                <table class="fin__table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Fecha</th>
-                      <th scope="col">Método</th>
-                      <th scope="col">Recibo</th>
-                      <th scope="col" class="fin__num">Monto</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (p of payments(); track p.id) {
-                      <tr [class.fin__payment--detailed]="p.covered.length > 0 || p.notes">
-                        <td>{{ p.paymentDate | date: 'dd/MM/yyyy HH:mm' }}</td>
-                        <td>{{ methodLabel(p.paymentMethod) }}</td>
-                        <td>{{ p.receiptNumber }}</td>
-                        <td class="fin__num">Bs. {{ p.amount | number: '1.2-2' }}</td>
-                      </tr>
-                      <!-- CLI-262: a qué tratamientos se aplicó cada pago -->
-                      @if (p.covered.length > 0 || p.notes) {
-                        <tr class="fin__payment-detail">
-                          <td colspan="4">
-                            @if (p.covered.length > 0) {
-                              Cubrió:
-                              @for (c of p.covered; track c.lineKey; let last = $last) {
-                                {{ c.treatmentName }} (Bs. {{ c.amount | number: '1.2-2' }}){{ last ? '' : ',' }}
-                              }
-                            }
-                            @if (p.notes) {
-                              <span class="fin__payment-notes">{{ p.notes }}</span>
-                            }
-                          </td>
-                        </tr>
-                      }
-                    }
-                  </tbody>
-                </table>
-              } @else {
-                <p class="fin__muted">Todavía no hay pagos registrados.</p>
-              }
-            } @else {
-              <p class="fin__muted">Este paciente no tiene presupuesto.</p>
-            }
-          }
-        }
+    <section class="fin__detail" aria-label="Cuentas del paciente">
+      @if (selectedId(); as id) {
+        <button type="button" class="fin__back" (click)="backToList()">
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+          Volver a la lista
+        </button>
+        <app-patient-finance-panel [patientId]="id" [showHeader]="true" (paid)="onPaid()" />
+      } @else {
+        <div class="fin__placeholder">
+          <span class="material-symbols-outlined" aria-hidden="true">payments</span>
+          <p>Elige un paciente para ver lo que debe y cobrar.</p>
+        </div>
       }
     </section>
   </div>

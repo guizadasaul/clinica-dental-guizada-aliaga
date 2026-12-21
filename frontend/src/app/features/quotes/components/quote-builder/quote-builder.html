@@ -1,6 +1,6 @@
 <div class="qb">
 
-  <app-page-header title="Preparar presupuesto" backLabel="Volver a la lista" (back)="onClose()" />
+  <app-page-header title="Preparar presupuesto" [subtitle]="patientName()" [backLabel]="backLabel()" (back)="onClose()" />
 
   @if (loading()) {
     <div class="qb__state">

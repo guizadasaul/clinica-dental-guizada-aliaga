@@ -1,21 +1,20 @@
 import { Component, input, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DecimalPipe } from '@angular/common';
+import { provideRouter, Router } from '@angular/router';
 import { NEVER, of, throwError } from 'rxjs';
 import { FinancesPageComponent } from './finances-page';
 import { FinancesService } from '../../services/finances.service';
 import { PaginationComponent } from '../../../../shared/ui/pagination/pagination';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
-import type { PatientBalance, PatientFinanceDetail } from '../../models/finance.model';
-import type { Quote, QuoteLine } from '../../../quotes/models/quote.model';
+import type { PatientBalance } from '../../models/finance.model';
 
-@Component({ selector: 'app-register-payment', standalone: true, template: 'panel' })
-class RegisterPaymentStub {
-  readonly quoteId = input<string>('');
-  readonly lines = input<QuoteLine[]>([]);
-  readonly paid = output<Quote>();
-  readonly closed = output<void>();
+@Component({ selector: 'app-patient-finance-panel', standalone: true, template: 'cuentas' })
+class FinancePanelStub {
+  readonly patientId = input.required<string>();
+  readonly showHeader = input(false);
+  readonly paid = output<void>();
 }
 
 const PATIENTS: PatientBalance[] = [
@@ -31,99 +30,21 @@ const PATIENTS: PatientBalance[] = [
   },
 ];
 
-function quote(overrides: Partial<Quote> = {}): Quote {
-  return {
-    id: 'quote-1',
-    patientId: 'p1',
-    totalAmount: 700,
-    totalPaid: 200,
-    balance: 500,
-    status: 'partially_paid',
-    notes: null,
-    createdAt: '2026-09-27T12:00:00Z',
-    updatedAt: '2026-09-27T12:00:00Z',
-    sharedAt: null,
-    items: [
-      {
-        id: 'i1',
-        quoteId: 'quote-1',
-        treatmentId: 't1',
-        treatmentName: 'Tratamiento de conducto',
-        toothNumber: 36,
-        applicationGroupId: null,
-        unitPrice: 700,
-        quantity: 1,
-        subtotal: 700,
-        currency: 'BOB',
-        exchangeRate: null,
-        procedureId: 'proc-1',
-        performedAt: '2026-04-22',
-      },
-    ],
-    payments: [
-      {
-        id: 'pay-old',
-        quoteId: 'quote-1',
-        amount: 50,
-        paymentMethod: 'efectivo',
-        receiptNumber: 'REC-000001',
-        paymentDate: '2026-09-01T12:00:00Z',
-        notes: null,
-        createdAt: '2026-09-01T12:00:00Z',
-        covered: [],
-      },
-      {
-        id: 'pay-new',
-        quoteId: 'quote-1',
-        amount: 150,
-        paymentMethod: 'qr_baneco',
-        receiptNumber: 'REC-000002',
-        paymentDate: '2026-09-20T12:00:00Z',
-        notes: null,
-        createdAt: '2026-09-20T12:00:00Z',
-        covered: [{ lineKey: 'i1', treatmentName: 'Tratamiento de conducto', amount: 150 }],
-      },
-    ],
-    lines: [
-      {
-        key: 'i1',
-        treatmentName: 'Tratamiento de conducto',
-        toothNumbers: [36],
-        total: 700,
-        paid: 200,
-        pending: 500,
-        performedAt: '2026-04-22',
-      },
-      {
-        key: 'i2',
-        treatmentName: 'Limpieza',
-        toothNumbers: [],
-        total: 100,
-        paid: 100,
-        pending: 0,
-        performedAt: null,
-      },
-    ],
-    ...overrides,
-  };
-}
 
-const DETAIL: PatientFinanceDetail = { patientId: 'p1', patientName: 'Ana Pérez', quotes: [quote()] };
-
-function setup(list = of(PATIENTS)) {
+function setup(list = of(PATIENTS), inputs: { paciente?: string } = {}) {
   vi.useFakeTimers();
-  const finances = {
-    listPatients: vi.fn().mockReturnValue(list),
-    getPatientDetail: vi.fn().mockReturnValue(of(DETAIL)),
-  };
+  const finances = { listPatients: vi.fn().mockReturnValue(list) };
   TestBed.configureTestingModule({
     imports: [FinancesPageComponent],
-    providers: [{ provide: FinancesService, useValue: finances }],
+    providers: [provideRouter([]), { provide: FinancesService, useValue: finances }],
   });
   TestBed.overrideComponent(FinancesPageComponent, {
-    set: { imports: [PageHeaderComponent, DecimalPipe, DatePipe, RegisterPaymentStub, PaginationComponent] },
+    set: { imports: [PageHeaderComponent, DecimalPipe, FinancePanelStub, PaginationComponent] },
   });
   const fixture = TestBed.createComponent(FinancesPageComponent);
+  if (inputs.paciente) {
+    fixture.componentRef.setInput('paciente', inputs.paciente);
+  }
   const root = fixture.nativeElement as HTMLElement;
   const tick = () => {
     fixture.detectChanges();
@@ -262,150 +183,62 @@ describe('FinancesPageComponent', () => {
     expect(finances.listPatients).toHaveBeenLastCalledWith('ana');
   });
 
-  it('elegir un paciente muestra totales, tratamientos y pagos (el más nuevo primero)', () => {
-    const { root, finances, tick } = setup();
+  describe('elegir un paciente', () => {
+    const panel = (fixture: ReturnType<typeof setup>['fixture']) =>
+      fixture.debugElement.query(By.directive(FinancePanelStub))?.componentInstance as FinancePanelStub | undefined;
 
-    root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
-    tick();
+    it('abre sus cuentas al instante y lo deja en la URL', () => {
+      const { fixture, root, tick } = setup();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-    expect(finances.getPatientDetail).toHaveBeenCalledWith('p1');
-    expect(root.querySelector('.fin__card--balance')?.textContent).toContain('Bs. 500.00');
-    expect(root.querySelector('.fin__line')?.textContent).toContain('pieza 36');
-    // CLI-228: si ya se realizó.
-    expect(root.querySelector('.fin__line-status')?.textContent).toContain('Realizado el 22/04/2026');
-    const rows = root.querySelectorAll('.fin__table tbody tr');
-    expect(rows[0].textContent).toContain('QR BANECO');
-    // CLI-262: debajo del pago, a qué tratamiento se aplicó.
-    expect(rows[1].textContent!.replace(/\s+/g, ' ')).toContain('Cubrió: Tratamiento de conducto (Bs. 150.00)');
-    expect(rows[2].textContent).toContain('efectivo');
-  });
-
-  it('cada tratamiento muestra lo pagado y lo que falta (CLI-262)', () => {
-    const { root, tick } = setup();
-    root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
-    tick();
-
-    const lines = [...root.querySelectorAll('.fin__line')].map((l) => l.textContent!.replace(/\s+/g, ' '));
-    expect(lines[0]).toContain('Pagó Bs. 200.00 · debe Bs. 500.00');
-    expect(lines[1]).toContain('Pagado');
-  });
-
-  it('si el detalle falla, avisa', () => {
-    const { root, finances, tick } = setup();
-    finances.getPatientDetail.mockReturnValue(throwError(() => new Error('500')));
-
-    root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
-    tick();
-
-    expect(root.textContent).toContain('No se pudo cargar el detalle');
-  });
-
-  it('paciente sin presupuesto', () => {
-    const { root, finances, tick } = setup();
-    finances.getPatientDetail.mockReturnValue(of({ ...DETAIL, quotes: [] }));
-
-    root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
-    tick();
-
-    expect(root.textContent).toContain('no tiene presupuesto');
-  });
-
-  it('registrar pago abre el panel; al pagar actualiza el detalle y recarga la lista', () => {
-    const { fixture, root, finances, tick } = setup();
-    root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
-    tick();
-
-    root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
-    tick();
-    const panel = fixture.debugElement.query(By.directive(RegisterPaymentStub))
-      .componentInstance as RegisterPaymentStub;
-    expect(panel.lines().map((l) => l.key)).toEqual(['i1', 'i2']);
-
-    panel.paid.emit(quote({ totalPaid: 700, balance: 0, status: 'paid' }));
-    tick();
-
-    expect(root.querySelector('app-register-payment')).toBeNull();
-    expect(root.textContent).toContain('Pago de Bs. 500.00 registrado');
-    expect(root.textContent).toContain('Presupuesto pagado por completo');
-    expect(finances.listPatients).toHaveBeenCalledTimes(2);
-  });
-
-  // CLI-265: pagado uno, lo siguiente que se registra va a un presupuesto nuevo.
-  describe('con un presupuesto pagado y uno nuevo', () => {
-    const paidQuote = quote({ totalPaid: 700, balance: 0, status: 'paid' });
-    const freshQuote = quote({
-      id: 'quote-2',
-      totalAmount: 300,
-      totalPaid: 0,
-      balance: 300,
-      status: 'pending',
-      createdAt: '2026-10-10T12:00:00Z',
-      payments: [],
-      lines: [
-        { key: 'i3', treatmentName: 'Resina', toothNumbers: [16], total: 300, paid: 0, pending: 300, performedAt: '2026-10-10' },
-      ],
-    });
-
-    function selectBoth() {
-      const ctx = setup();
-      ctx.finances.getPatientDetail.mockReturnValue(of({ ...DETAIL, quotes: [freshQuote, paidQuote] }));
-      ctx.root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
-      ctx.tick();
-      return ctx;
-    }
-
-    it('muestra los tratamientos y los pagos de los dos, y los totales sumados', () => {
-      const { root } = selectBoth();
-
-      const lines = [...root.querySelectorAll('.fin__line')].map((l) => l.textContent!);
-      expect(lines).toHaveLength(3);
-      expect(lines[0]).toContain('Resina');
-      expect(lines[1]).toContain('Tratamiento de conducto');
-      expect(root.querySelectorAll('.fin__table tbody tr:not(.fin__payment-detail)')).toHaveLength(2);
-      expect(root.querySelector('.fin__card--balance')?.textContent).toContain('Bs. 300.00');
-      expect(root.querySelectorAll('.fin__pay-btn')).toHaveLength(1);
-    });
-
-    it('el pago se registra sobre el que tiene saldo y no pisa al otro', () => {
-      const { fixture, root, tick } = selectBoth();
-      root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
-      tick();
-      const panel = fixture.debugElement.query(By.directive(RegisterPaymentStub))
-        .componentInstance as RegisterPaymentStub;
-      expect(panel.quoteId()).toBe('quote-2');
-      expect(panel.lines().map((l) => l.key)).toEqual(['i3']);
-
-      panel.paid.emit({ ...freshQuote, totalPaid: 300, balance: 0, status: 'paid' });
-      tick();
-
-      expect(root.textContent).toContain('Pago de Bs. 300.00 registrado');
-      expect(root.textContent).toContain('Presupuesto pagado por completo');
-      expect(root.querySelectorAll('.fin__line')).toHaveLength(3);
-      expect(root.querySelector('.fin__card--balance')?.textContent).toContain('Bs. 0.00');
-    });
-
-    it('con dos presupuestos con saldo, un botón por cada uno', () => {
-      const { root, finances, tick } = setup();
-      finances.getPatientDetail.mockReturnValue(of({ ...DETAIL, quotes: [freshQuote, quote()] }));
       root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
       tick();
 
-      const buttons = [...root.querySelectorAll('.fin__pay-btn')].map((b) => b.textContent!);
-      expect(buttons).toHaveLength(2);
-      expect(buttons[0]).toContain('presupuesto del 10/10/2026');
+      expect(panel(fixture)?.patientId()).toBe('p1');
+      expect(panel(fixture)?.showHeader()).toBe(true);
+      expect(root.querySelector('.fin__patient')?.getAttribute('aria-current')).toBe('true');
+      expect(navigate).toHaveBeenCalledWith([], { queryParams: { paciente: 'p1' }, queryParamsHandling: 'merge' });
+    });
+
+    it('con ?paciente= en la URL (recarga o Atrás) lo muestra abierto', () => {
+      const { fixture } = setup(of(PATIENTS), { paciente: 'p1' });
+
+      expect(panel(fixture)?.patientId()).toBe('p1');
+    });
+
+    it('"Volver a la lista" lo cierra', () => {
+      const { fixture, root, tick } = setup(of(PATIENTS), { paciente: 'p1' });
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+      root.querySelector<HTMLButtonElement>('.fin__back')!.click();
+      tick();
+
+      expect(panel(fixture)).toBeUndefined();
+    });
+
+    it('al registrar un pago recarga la lista (cambió lo que debe)', () => {
+      const { fixture, finances, tick } = setup(of(PATIENTS), { paciente: 'p1' });
+
+      panel(fixture)!.paid.emit();
+      tick();
+
+      expect(finances.listPatients).toHaveBeenCalledTimes(2);
     });
   });
 
-  it('cerrar el panel vuelve al botón', () => {
-    const { fixture, root, tick } = setup();
-    root.querySelector<HTMLButtonElement>('.fin__patient')!.click();
-    tick();
-    root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
-    tick();
+  it('primero quien más debe; los que están al día, después', () => {
+    const { root } = setup(
+      of([
+        { ...PATIENTS[0], patientId: 'a', patientName: 'Debe poco', balance: 50 },
+        { ...PATIENTS[0], patientId: 'b', patientName: 'Al día', balance: 0 },
+        { ...PATIENTS[0], patientId: 'c', patientName: 'Debe mucho', balance: 900 },
+      ]),
+    );
 
-    (fixture.debugElement.query(By.directive(RegisterPaymentStub)).componentInstance as RegisterPaymentStub).closed.emit();
-    tick();
-
-    expect(root.querySelector('.fin__pay-btn')).not.toBeNull();
+    expect([...root.querySelectorAll('.fin__patient-name')].map((n) => n.textContent?.trim())).toEqual([
+      'Debe mucho',
+      'Debe poco',
+      'Al día',
+    ]);
   });
 });

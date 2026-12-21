@@ -6,6 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import type { HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
 import { firstValueFrom } from 'rxjs';
 import { DoctorProfileService } from '../../services/doctor-profile.service';
 import type { DoctorProfile } from '../../models/doctor-profile.model';
@@ -69,7 +70,14 @@ function backendMessage(err: unknown): string | null {
   templateUrl: './doctor-settings.html',
   styleUrl: './doctor-settings.scss',
 })
-export class DoctorSettingsComponent implements OnInit {
+export class DoctorSettingsComponent implements OnInit, HasUnsavedChanges {
+  /** Se tocó algún campo y todavía no se guardó: salir pregunta antes (unsavedChangesGuard). */
+  protected readonly dirty = signal(false);
+
+  hasUnsavedChanges(): boolean {
+    return this.dirty();
+  }
+
   private readonly profileService = inject(DoctorProfileService);
 
   protected readonly loading = signal(true);
@@ -184,6 +192,7 @@ export class DoctorSettingsComponent implements OnInit {
       );
       this.fill(updated);
       this.saved.set(true);
+      this.dirty.set(false);
     } catch (err) {
       this.saveError.set(backendMessage(err) ?? 'No se pudieron guardar los cambios. Intenta de nuevo.');
     } finally {

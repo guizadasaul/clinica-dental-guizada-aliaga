@@ -51,6 +51,9 @@
         }
       </span>
       <span class="agenda-slot__patient">{{ patientLabel(appt) }}</span>
+      @if (appt.treatmentName) {
+        <span class="agenda-slot__treatment">{{ appt.treatmentName }}</span>
+      }
     </button>
   </ng-template>
 
@@ -84,11 +87,10 @@
         class="agenda-block"
         [style.top.px]="blockTopPx(seg.start)"
         [style.height.px]="blockHeightPx(seg.start, seg.end)"
-        [attr.title]="seg.block.reason || 'Horario reservado'"
         (click)="onOpenBlock(seg.block, date)"
       >
         <span class="material-symbols-outlined agenda-block__icon" aria-hidden="true">event_busy</span>
-        <span class="agenda-block__text">{{ seg.block.reason || 'Horario reservado' }}</span>
+        <span class="agenda-block__text">{{ seg.block.reason || 'Horario bloqueado' }}</span>
       </button>
     }
   </ng-template>
@@ -224,7 +226,7 @@
       @if (canBook()) {
         <button type="button" class="agenda__block-btn" (click)="onNewBlock()">
           <span class="material-symbols-outlined" aria-hidden="true">event_busy</span>
-          Reservar horario
+          Bloquear horario
         </button>
       }
     </div>

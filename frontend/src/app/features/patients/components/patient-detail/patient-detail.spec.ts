@@ -1,0 +1,195 @@
+import { Component, input, output } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { Title } from '@angular/platform-browser';
+import { provideRouter, Router } from '@angular/router';
+import { NEVER, of, throwError, type Observable } from 'rxjs';
+import { PatientDetailComponent } from './patient-detail';
+import { AppointmentsService } from '../../../appointments/services/appointments.service';
+import { PatientFinancePanelComponent } from '../../../finances/components/patient-finance-panel/patient-finance-panel';
+import { TreatmentHistoryComponent } from '../../../treatments/components/treatment-history/treatment-history';
+import { ClinicalRecordViewComponent } from '../clinical-record-view/clinical-record-view';
+import type { Patient, PatientWithUser } from '../../models/patient.model';
+import type { PatientAppointment } from '../../../appointments/models/appointment.model';
+
+@Component({ selector: 'app-patient-finance-panel', standalone: true, template: 'pagos' })
+class FinancePanelStub {
+  readonly patientId = input.required<string>();
+  readonly showHeader = input(false);
+  readonly paid = output<void>();
+  readonly balanceChange = output<number>();
+  readonly startPaying = vi.fn();
+}
+
+@Component({ selector: 'app-treatment-history', standalone: true, template: 'historial' })
+class HistoryStub {
+  readonly patientId = input.required<string>();
+  readonly embedded = input(false);
+}
+
+@Component({ selector: 'app-clinical-record-view', standalone: true, template: 'historia' })
+class ClinicalRecordStub {
+  readonly patient = input.required<Patient>();
+  readonly embedded = input(false);
+}
+
+const PATIENT = {
+  id: 'patient-1',
+  firstName: 'Ana',
+  lastNamePaternal: 'Pérez',
+  lastNameMaternal: 'Rojas',
+  phone: '70011122',
+} as Patient;
+
+function record(overrides: Partial<PatientWithUser> = {}): PatientWithUser {
+  return {
+    userId: 'user-1',
+    displayName: 'Ana',
+    email: 'ana@correo.com',
+    phone: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    dentalExamsCount: 1,
+    hasAccount: true,
+    patient: PATIENT,
+    ...overrides,
+  } as PatientWithUser;
+}
+
+function setup(rec = record(), appointments: Observable<{ upcoming: Partial<PatientAppointment>[] }> = of({ upcoming: [] })) {
+  TestBed.configureTestingModule({
+    imports: [PatientDetailComponent],
+    providers: [
+      provideRouter([]),
+      { provide: AppointmentsService, useValue: { getPatientAppointments: vi.fn(() => appointments) } },
+    ],
+  });
+  TestBed.overrideComponent(PatientDetailComponent, {
+    remove: { imports: [PatientFinancePanelComponent, TreatmentHistoryComponent, ClinicalRecordViewComponent] },
+    add: { imports: [FinancePanelStub, HistoryStub, ClinicalRecordStub] },
+  });
+  const fixture = TestBed.createComponent(PatientDetailComponent);
+  fixture.componentRef.setInput('record', rec);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const finance = () => fixture.debugElement.query(By.directive(FinancePanelStub)).componentInstance as FinancePanelStub;
+  const actions = () =>
+    [...root.querySelectorAll<HTMLElement>('.ficha__action')].map((a) => a.textContent?.replace(/\s+/g, ' ').trim());
+  return { fixture, root, finance, actions };
+}
+
+describe('PatientDetailComponent (la ficha)', () => {
+  it('arriba: su nombre, cómo contactarlo, y la pestaña dice de quién es', () => {
+    const { root } = setup();
+
+    expect(root.querySelector('h1')?.textContent).toContain('Ana Pérez Rojas');
+    expect(root.querySelector('.ficha__phone')?.textContent).toBe('70011122');
+    expect(root.querySelector('.ficha__email')?.textContent).toBe('ana@correo.com');
+    const [call, whatsapp] = [...root.querySelectorAll<HTMLAnchorElement>('.ficha__pill')];
+    expect(call.getAttribute('href')).toBe('tel:+59170011122');
+    expect(decodeURIComponent(whatsapp.href)).toContain('Hola Ana, te escribimos de la Clínica Guizada Aliaga.');
+    expect(TestBed.inject(Title).getTitle()).toBe('Ana Pérez Rojas · Clínica Guizada Aliaga');
+  });
+
+  it('sin teléfono lo dice y no ofrece llamar', () => {
+    const { root } = setup(record({ patient: { ...PATIENT, phone: null } }));
+
+    expect(root.textContent).toContain('Sin teléfono registrado');
+    expect(root.querySelector('.ficha__pill')).toBeNull();
+  });
+
+  describe('próxima cita', () => {
+    it('la más cercana, con día, hora y doctor', () => {
+      const { root } = setup(record(), of({ upcoming: [{ appointmentDatetime: '2027-01-05T14:00:00.000Z', doctorName: 'Dra. Lucía' }] }));
+
+      expect(root.querySelector('.ficha__fact dd')?.textContent?.trim()).toBe('Martes, 5 de enero, 10:00 con Dra. Lucía');
+    });
+
+    it('sin cita, mientras busca, o si falla, lo dice', () => {
+      expect(setup().root.querySelector('.ficha__fact dd')?.textContent?.trim()).toBe('Sin cita agendada');
+      TestBed.resetTestingModule();
+      expect(setup(record(), NEVER).root.querySelector('.ficha__fact dd')?.textContent?.trim()).toBe('Buscando...');
+      TestBed.resetTestingModule();
+      expect(setup(record(), throwError(() => new Error('500'))).root.querySelector('.ficha__fact dd')?.textContent?.trim()).toBe(
+        'No se pudo consultar',
+      );
+    });
+  });
+
+  describe('acciones', () => {
+    it('con diagnóstico: registrar tratamiento primero, después agendar y presupuesto', () => {
+      const { root, actions } = setup();
+
+      expect(actions()).toEqual(['healing Registrar tratamiento', 'event Agendar cita', 'receipt_long Presupuesto']);
+      const links = [...root.querySelectorAll<HTMLAnchorElement>('a.ficha__action')].map((a) => a.getAttribute('href'));
+      expect(links).toEqual([
+        '/dashboard/pacientes/patient-1/tratamiento',
+        '/dashboard/agenda?agendar=patient-1',
+        '/dashboard/pacientes/patient-1/presupuesto',
+      ]);
+    });
+
+    it('sin diagnóstico: la acción es registrarlo, y explica por qué no hay tratamiento ni presupuesto', () => {
+      const { root, actions } = setup(record({ dentalExamsCount: 0 }));
+
+      expect(actions()).toEqual(['dentistry Registrar diagnóstico', 'event Agendar cita']);
+      expect(root.querySelector<HTMLAnchorElement>('.ficha__action--primary')?.getAttribute('href')).toBe(
+        '/dashboard/pacientes/patient-1/diagnostico?modo=registrar',
+      );
+      expect(root.querySelector('.ficha__notice')?.textContent).toContain('Todavía no tiene diagnóstico');
+    });
+
+    it('si debe, aparece "Cobrar": abre el registro de pago y baja a Pagos', () => {
+      const { fixture, root, finance, actions } = setup();
+      const scroll = vi.fn();
+      (root.querySelector('#pagos') as HTMLElement).scrollIntoView = scroll;
+
+      finance().balanceChange.emit(350);
+      fixture.detectChanges();
+      expect(root.querySelector('.ficha__fact--owed dd')?.textContent?.trim()).toBe('Debe Bs. 350.00');
+      expect(actions()).toContain('payments Cobrar');
+
+      [...root.querySelectorAll<HTMLButtonElement>('button.ficha__action')][0].click();
+
+      expect(finance().startPaying).toHaveBeenCalled();
+      expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    });
+
+    it('al día, sin "Cobrar"', () => {
+      const { fixture, root, finance, actions } = setup();
+
+      finance().balanceChange.emit(0);
+      fixture.detectChanges();
+
+      expect(root.querySelectorAll('.ficha__fact dd')[1]?.textContent?.trim()).toBe('Al día');
+      expect(actions()).not.toContain('payments Cobrar');
+    });
+  });
+
+  it('sin cuenta ofrece enviar el registro; con cuenta no', () => {
+    const sin = setup(record({ hasAccount: false }));
+    expect(sin.root.querySelector<HTMLAnchorElement>('a[href="/dashboard/pacientes/patient-1/registro"]')?.textContent).toContain(
+      'Enviar registro',
+    );
+    TestBed.resetTestingModule();
+
+    expect(setup().root.textContent).not.toContain('Enviar registro');
+  });
+
+  it('los pagos, el historial y la historia clínica son de este paciente; la historia va plegada', () => {
+    const { fixture, root } = setup();
+
+    expect((fixture.debugElement.query(By.directive(HistoryStub)).componentInstance as HistoryStub).embedded()).toBe(true);
+    const clinical = fixture.debugElement.query(By.directive(ClinicalRecordStub)).componentInstance as ClinicalRecordStub;
+    expect(clinical.patient()).toBe(PATIENT);
+    expect(root.querySelector<HTMLDetailsElement>('details.ficha__record')?.open).toBe(false);
+  });
+
+  it('"Volver a la lista" vuelve a Pacientes', () => {
+    const { root } = setup();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    root.querySelector<HTMLButtonElement>('.page-header__back')!.click();
+
+    expect(navigate).toHaveBeenCalledWith(['/dashboard/pacientes']);
+  });
+});

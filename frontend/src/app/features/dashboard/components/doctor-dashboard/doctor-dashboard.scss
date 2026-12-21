@@ -176,13 +176,87 @@ $node: 12px;
   @include panel.surface;
 
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
+  flex-direction: column;
   // El alto sigue la duración: una cita de una hora ocupa más que una de 30 min.
   min-height: clamp(76px, calc(var(--minutes, 30) * 1.6px), 168px);
   margin-bottom: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  overflow: hidden;
+}
+
+// Toda la tarjeta abre el detalle de la cita.
+.schedule-item__open {
+  @extend %press;
+
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-4) var(--space-3) var(--space-4) var(--space-5);
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: -2px;
+    border-radius: var(--radius-xl);
+  }
+}
+
+.schedule-item__chevron {
+  align-self: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 1.25rem;
+  color: var(--color-text-muted);
+}
+
+.schedule-item__contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-5) var(--space-4);
+}
+
+.schedule-item__contact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-decoration: none;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+
+  &:active {
+    background: var(--color-surface-dim);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+}
+
+.schedule-item__wa-icon {
+  font-size: 1.125rem;
+  color: #128c4a;
+}
+
+.doctor__link {
+  @extend %action-link;
 }
 
 .schedule-item__body {
@@ -193,6 +267,7 @@ $node: 12px;
 }
 
 .schedule-item__patient {
+  display: block;
   margin: 0;
   font-size: var(--font-size-base);
   font-weight: 600;
@@ -201,6 +276,7 @@ $node: 12px;
 }
 
 .schedule-item__treatment {
+  display: block;
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text);
@@ -208,6 +284,7 @@ $node: 12px;
 }
 
 .schedule-item__phone {
+  display: block;
   margin: 0;
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
@@ -371,6 +448,7 @@ $node: 12px;
   flex-direction: column;
   margin: 0;
   padding: var(--space-2) var(--space-5);
+  list-style: none;
 
   @container doctor-home (min-width: 560px) and (max-width: 880px) {
     display: grid;
@@ -397,6 +475,43 @@ $node: 12px;
   }
 }
 
+// Una cifra con su lista detrás: toda la fila se toca.
+.kpi__link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-5));
+  padding: var(--space-4) var(--space-10) var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  color: inherit;
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: -2px;
+  }
+
+  &:active {
+    background: var(--color-surface-dim);
+  }
+
+  @media (hover: hover) {
+    &:hover .kpi__go {
+      color: var(--color-text);
+    }
+  }
+}
+
+.kpi__go {
+  position: absolute;
+  top: 50%;
+  right: var(--space-3);
+  transform: translateY(-50%);
+  font-size: 1.25rem;
+  color: var(--color-text-muted);
+}
+
 .kpi__label {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
@@ -413,76 +528,4 @@ $node: 12px;
 
 .kpi--owed .kpi__value {
   color: var(--color-primary-dark);
-}
-
-// ─── Invite success toast ──────────────────────────────────────────────────
-
-.invite-toast {
-  position: sticky;
-  top: var(--space-4);
-  z-index: 20;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  margin: var(--space-4) var(--space-8) 0;
-  padding: var(--space-4) var(--space-4);
-  background: var(--color-success-light);
-  border: 1px solid var(--color-success);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  animation: invite-toast-in var(--transition-base);
-
-  @media (max-width: 767px) {
-    margin: var(--space-4) var(--space-4) 0;
-  }
-}
-
-.invite-toast__icon {
-  color: var(--color-success);
-  font-size: 22px;
-  flex-shrink: 0;
-}
-
-.invite-toast__text {
-  flex: 1;
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  margin: 0;
-  line-height: 1.4;
-}
-
-.invite-toast__close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  border-radius: var(--radius-full);
-  transition: background var(--transition-fast);
-
-  .material-symbols-outlined {
-    font-size: 18px;
-  }
-
-  &:hover {
-    background: rgb(0 0 0 / 0.06);
-  }
-}
-
-@keyframes invite-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }

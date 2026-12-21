@@ -1,214 +1,163 @@
-@if (inviteSuccessMessage()) {
-  <div class="invite-toast" aria-live="polite" aria-atomic="true">
-    <span class="material-symbols-outlined invite-toast__icon" aria-hidden="true">check_circle</span>
-    <p class="invite-toast__text">{{ inviteSuccessMessage() }}</p>
-    <button
-      type="button"
-      class="invite-toast__close"
-      aria-label="Cerrar aviso"
-      (click)="dismissInviteSuccess()"
-    >
-      <span class="material-symbols-outlined" aria-hidden="true">close</span>
-    </button>
-  </div>
-}
-
-@if (activeNav() === 'home') {
-  <div class="doctor">
-    <header class="doctor__header">
-      <div class="doctor__greeting">
-        <p class="doctor__date">{{ today() }}</p>
-        <h1 class="doctor__title">{{ greeting() }}, {{ greetingName() }}</h1>
-        @if (dayLede()) {
-          <p class="doctor__lede">{{ dayLede() }}</p>
-        }
-      </div>
-      @if (user()?.photoURL) {
-        <img
-          class="doctor__photo"
-          [src]="user()!.photoURL!"
-          alt=""
-          referrerpolicy="no-referrer"
-        />
+<div class="doctor">
+  <header class="doctor__header">
+    <div class="doctor__greeting">
+      <p class="doctor__date">{{ today() }}</p>
+      <h1 class="doctor__title">{{ greeting() }}, {{ greetingName() }}</h1>
+      @if (dayLede()) {
+        <p class="doctor__lede">{{ dayLede() }}</p>
       }
-    </header>
+    </div>
+    @if (user()?.photoURL) {
+      <img class="doctor__photo" [src]="user()!.photoURL!" alt="" referrerpolicy="no-referrer" />
+    }
+  </header>
 
-    <div class="doctor__layout">
-      <!-- La jornada del sillón (CLI-267) -->
-      <section class="doctor__day" aria-labelledby="doctor-day-title">
-        <h2 id="doctor-day-title" class="doctor__heading">Tu jornada de hoy</h2>
+  <div class="doctor__layout">
+    <!-- La jornada del sillón (CLI-267): cada cita se toca y abre su detalle -->
+    <section class="doctor__day" aria-labelledby="doctor-day-title">
+      <h2 id="doctor-day-title" class="doctor__heading">Tu jornada de hoy</h2>
 
-        @if (agendaLoading()) {
-          <ol class="journey journey--loading" aria-busy="true" aria-label="Cargando tu agenda de hoy">
-            @for (i of [1, 2, 3]; track i) {
-              <li class="journey__skeleton"></li>
-            }
-          </ol>
-        } @else if (agendaFailed()) {
-          <div class="schedule-empty schedule-empty--error" role="alert">
-            <span class="material-symbols-outlined schedule-empty__icon" aria-hidden="true">cloud_off</span>
-            <div>
-              <p class="schedule-empty__text">No pudimos cargar tu agenda de hoy</p>
-              <p class="schedule-empty__sub">Revisa tu conexión y vuelve a abrir el inicio. También puedes verla en "Mi agenda".</p>
-            </div>
+      @if (agendaLoading()) {
+        <ol class="journey journey--loading" aria-busy="true" aria-label="Cargando tu agenda de hoy">
+          @for (i of [1, 2, 3]; track i) {
+            <li class="journey__skeleton"></li>
+          }
+        </ol>
+      } @else if (agendaFailed()) {
+        <div class="schedule-empty schedule-empty--error" role="alert">
+          <span class="material-symbols-outlined schedule-empty__icon" aria-hidden="true">cloud_off</span>
+          <div>
+            <p class="schedule-empty__text">No pudimos cargar tu agenda de hoy</p>
+            <p class="schedule-empty__sub">Revisa tu conexión y vuelve a intentarlo.</p>
+            <a class="doctor__link" routerLink="/dashboard/agenda">Abrir la agenda</a>
           </div>
-        } @else if (appointments().length === 0) {
-          <div class="schedule-empty">
-            <span class="material-symbols-outlined schedule-empty__icon" aria-hidden="true">event_available</span>
-            <div>
-              <p class="schedule-empty__text">No hay citas programadas para hoy</p>
-              <p class="schedule-empty__sub">Cuando agendes a un paciente para hoy, aparecerá aquí.</p>
-            </div>
+        </div>
+      } @else if (appointments().length === 0) {
+        <div class="schedule-empty">
+          <span class="material-symbols-outlined schedule-empty__icon" aria-hidden="true">event_available</span>
+          <div>
+            <p class="schedule-empty__text">No hay citas programadas para hoy</p>
+            <p class="schedule-empty__sub">Cuando agendes a un paciente para hoy, aparecerá aquí.</p>
+            <a class="doctor__link" routerLink="/dashboard/agenda">Abrir la agenda</a>
           </div>
-        } @else {
-          <ol class="journey">
-            @for (entry of journey(); track entry.kind === 'gap' ? entry.key : entry.slot.id) {
-              @if (entry.kind === 'gap') {
-                <li class="journey__gap">
-                  <span class="journey__time">{{ entry.from }}</span>
-                  <span class="journey__rail" aria-hidden="true"></span>
-                  <span class="journey__gap-label">Libre · {{ durationLabel(entry.minutes) }}</span>
-                </li>
-              } @else {
-                <li
-                  class="schedule-item"
-                  [class.schedule-item--past]="entry.state === 'past'"
-                  [class.schedule-item--now]="entry.state === 'now'"
-                  [class.schedule-item--next]="entry.state === 'next'"
-                  [style.--minutes]="entry.slot.durationMinutes"
-                >
-                  <div class="journey__time">
-                    <span class="schedule-item__time">{{ entry.slot.time }}</span>
-                    <span class="schedule-item__duration">{{ durationLabel(entry.slot.durationMinutes) }}</span>
-                  </div>
-                  <span class="journey__rail" aria-hidden="true"></span>
-                  <div class="schedule-item__card">
-                    <div class="schedule-item__body">
-                      <p class="schedule-item__patient">{{ entry.slot.patientName }}</p>
-                      <p class="schedule-item__treatment">{{ entry.slot.treatmentName ?? 'Consulta odontológica' }}</p>
-                      <p class="schedule-item__phone">{{ entry.slot.phone }}</p>
-                    </div>
-                    @if (entry.state === 'now') {
+        </div>
+      } @else {
+        <ol class="journey">
+          @for (entry of journey(); track entry.kind === 'gap' ? entry.key : entry.slot.id) {
+            @if (entry.kind === 'gap') {
+              <li class="journey__gap">
+                <span class="journey__time">{{ entry.from }}</span>
+                <span class="journey__rail" aria-hidden="true"></span>
+                <span class="journey__gap-label">Libre · {{ durationLabel(entry.minutes) }}</span>
+              </li>
+            } @else {
+              <li
+                class="schedule-item"
+                [class.schedule-item--past]="entry.state === 'past'"
+                [class.schedule-item--now]="entry.state === 'now'"
+                [class.schedule-item--next]="entry.state === 'next'"
+                [style.--minutes]="entry.slot.durationMinutes"
+              >
+                <div class="journey__time">
+                  <span class="schedule-item__time">{{ entry.slot.time }}</span>
+                  <span class="schedule-item__duration">{{ durationLabel(entry.slot.durationMinutes) }}</span>
+                </div>
+                <span class="journey__rail" aria-hidden="true"></span>
+                <div class="schedule-item__card">
+                  <button type="button" class="schedule-item__open" (click)="openDetail(entry.slot.id)">
+                    <span class="schedule-item__body">
+                      <span class="schedule-item__patient">{{ entry.slot.patientName }}</span>
+                      <span class="schedule-item__treatment">{{ entry.slot.treatmentName ?? 'Consulta odontológica' }}</span>
+                      <span class="schedule-item__phone">{{ entry.slot.phone }}</span>
+                    </span>
+                    @if (entry.slot.noShow) {
+                      <span class="schedule-item__tag schedule-item__tag--past">No asistió</span>
+                    } @else if (entry.state === 'now') {
                       <span class="schedule-item__tag schedule-item__tag--now">Ahora</span>
                     } @else if (entry.state === 'next') {
                       <span class="schedule-item__tag schedule-item__tag--next">Siguiente</span>
                     } @else if (entry.state === 'past') {
                       <span class="schedule-item__tag schedule-item__tag--past">Terminada</span>
                     }
-                  </div>
-                </li>
-              }
+                    <span class="material-symbols-outlined schedule-item__chevron" aria-hidden="true">chevron_right</span>
+                  </button>
+                  <!-- La que está en curso o la que sigue: contactar sin abrir nada -->
+                  @if ((entry.state === 'now' || entry.state === 'next') && (entry.slot.callHref || entry.slot.whatsappHref)) {
+                    <div class="schedule-item__contact">
+                      @if (entry.slot.callHref; as href) {
+                        <a class="schedule-item__contact-btn" [href]="href">
+                          <span class="material-symbols-outlined" aria-hidden="true">call</span>
+                          Llamar
+                        </a>
+                      }
+                      @if (entry.slot.whatsappHref; as href) {
+                        <a class="schedule-item__contact-btn" [href]="href" target="_blank" rel="noopener noreferrer">
+                          <app-whatsapp-icon class="schedule-item__wa-icon" />
+                          WhatsApp
+                        </a>
+                      }
+                    </div>
+                  }
+                </div>
+              </li>
             }
-          </ol>
-        }
-      </section>
+          }
+        </ol>
+      }
+    </section>
 
-      <!-- KPIs (CLI-205): cifras como tipografía, sin íconos -->
-      <section class="doctor__summary" aria-labelledby="doctor-summary-title">
-        <h2 id="doctor-summary-title" class="doctor__heading">Resumen</h2>
-        <dl class="kpis">
-          <div class="kpi">
-            <dt class="kpi__label">Citas hoy</dt>
-            <dd class="kpi__value">{{ kpis().todayAppointments ?? '—' }}</dd>
-          </div>
-          <div class="kpi">
-            <dt class="kpi__label">Citas en los próximos 7 días</dt>
-            <dd class="kpi__value">{{ kpis().weekAppointments ?? '—' }}</dd>
-          </div>
-          <div class="kpi">
-            <dt class="kpi__label">Mis pacientes</dt>
-            <dd class="kpi__value">{{ kpis().myPatients ?? '—' }}</dd>
-          </div>
-          <div class="kpi kpi--money" [class.kpi--owed]="(kpis().pendingBalance ?? 0) > 0">
-            <dt class="kpi__label">
+    <!-- KPIs (CLI-205): cada cifra lleva a la lista que la explica -->
+    <section class="doctor__summary" aria-labelledby="doctor-summary-title">
+      <h2 id="doctor-summary-title" class="doctor__heading">Resumen</h2>
+      <ul class="kpis">
+        <li class="kpi">
+          <span class="kpi__label">Citas hoy</span>
+          <span class="kpi__value">{{ kpis().todayAppointments ?? '—' }}</span>
+        </li>
+        <li class="kpi">
+          <a class="kpi__link" routerLink="/dashboard/agenda">
+            <span class="kpi__label">Citas en los próximos 7 días</span>
+            <span class="kpi__value">{{ kpis().weekAppointments ?? '—' }}</span>
+            <span class="material-symbols-outlined kpi__go" aria-hidden="true">chevron_right</span>
+          </a>
+        </li>
+        <li class="kpi">
+          <a class="kpi__link" routerLink="/dashboard/pacientes" [queryParams]="{ mios: 1 }">
+            <span class="kpi__label">Mis pacientes</span>
+            <span class="kpi__value">{{ kpis().myPatients ?? '—' }}</span>
+            <span class="material-symbols-outlined kpi__go" aria-hidden="true">chevron_right</span>
+          </a>
+        </li>
+        <li class="kpi kpi--money" [class.kpi--owed]="(kpis().pendingBalance ?? 0) > 0">
+          <a class="kpi__link" routerLink="/dashboard/finanzas">
+            <span class="kpi__label">
               Por cobrar
               @if (kpis().debtors !== null) {
                 · {{ kpis().debtors }} {{ kpis().debtors === 1 ? 'paciente' : 'pacientes' }}
               }
-            </dt>
-            <dd class="kpi__value">
+            </span>
+            <span class="kpi__value">
               @if (kpis().pendingBalance !== null) {
                 Bs. {{ kpis().pendingBalance | number: '1.2-2' }}
               } @else {
                 —
               }
-            </dd>
-          </div>
-        </dl>
-      </section>
-    </div>
+            </span>
+            <span class="material-symbols-outlined kpi__go" aria-hidden="true">chevron_right</span>
+          </a>
+        </li>
+      </ul>
+    </section>
   </div>
-}
+</div>
 
-@if (activeNav() === 'schedule') {
-  <div class="page"><app-doctor-agenda /></div>
-}
-
-@if (activeNav() === 'finances') {
-  <div class="page"><app-finances-page /></div>
-}
-
-@if (activeNav() === 'settings') {
-  <div class="page"><app-doctor-settings /></div>
-}
-
-@if (activeNav() === 'patients') {
-  <div class="page">
-    @if (showInviteFlow()) {
-      <app-patient-invite-panel
-        [patientId]="selectedPatientForInvite()!.patientId"
-        [initialFirstName]="selectedPatientForInvite()!.firstName"
-        [initialLastNamePaternal]="selectedPatientForInvite()!.lastNamePaternal"
-        [initialPhone]="selectedPatientForInvite()!.phone"
-        [initialEmail]="selectedPatientForInvite()!.email"
-        (sent)="onInviteSent($event)"
-        (cancelled)="onInviteCancel()"
-      />
-    } @else if (showTreatmentFlow()) {
-      <app-register-treatment
-        [patientId]="selectedPatientForTreatment()!"
-        (done)="onTreatmentDone()"
-        (cancelled)="onTreatmentCancel()"
-      />
-    } @else if (showHistoryFlow()) {
-      <app-treatment-history
-        [patientId]="selectedPatientForHistory()!"
-        (closed)="onHistoryClose()"
-      />
-    } @else if (showClinicalRecordFlow()) {
-      <app-clinical-record-view
-        [patient]="selectedPatientForClinicalRecord()!"
-        (closed)="onClinicalRecordClose()"
-      />
-    } @else if (showQuoteFlow()) {
-      <app-quote-builder
-        [patientId]="selectedPatientForQuote()!"
-        (closed)="onQuoteClose()"
-      />
-    } @else if (showWizard()) {
-      <app-patient-wizard
-        [userId]="selectedUserId() ?? ''"
-        [existingPatientId]="selectedPatientId()"
-        [existingPatient]="selectedPatientForDiagnosis()"
-        [startStep]="wizardStartStep()"
-        [examMode]="wizardExamMode()"
-        [resume]="wizardResume()"
-        (wizardComplete)="onWizardComplete()"
-        (cancelled)="onWizardCancel()"
-      />
-    } @else {
-      <app-patients-list
-        (startWizard)="onStartWizard($event)"
-        (newPatient)="onNewPatient()"
-        (openOdontogram)="onOpenOdontogram($event)"
-        (newDiagnosis)="onNewDiagnosis($event)"
-        (registerDiagnosis)="onRegisterDiagnosis($event)"
-        (viewClinicalRecord)="onViewClinicalRecord($event)"
-        (registerTreatment)="onRegisterTreatment($event)"
-        (viewHistory)="onViewHistory($event)"
-        (buildQuote)="onBuildQuote($event)"
-        (sendInvite)="onSendInvite($event)"
-      />
-    }
-  </div>
+@if (detail(); as appt) {
+  <app-appointment-detail-dialog
+    [appointment]="appt"
+    (registerTreatment)="onRegisterTreatment($event)"
+    (reschedule)="onReschedule($event)"
+    (cancelled)="onCancelled()"
+    (attendanceChanged)="onAttendanceChanged($event)"
+    (closed)="closeDetail()"
+  />
 }

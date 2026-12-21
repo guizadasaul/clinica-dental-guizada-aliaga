@@ -1,8 +1,9 @@
 import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { DecimalPipe, Location } from '@angular/common';
+import { provideRouter, Router, RouterLink } from '@angular/router';
 import { NEVER, Observable, of, throwError } from 'rxjs';
-import { DecimalPipe } from '@angular/common';
 import { DoctorDashboardComponent } from './doctor-dashboard';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientsService } from '../../../patients/services/patients.service';
@@ -10,88 +11,20 @@ import { FinancesService } from '../../../finances/services/finances.service';
 import type { PatientBalance } from '../../../finances/models/finance.model';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
 import type { AppointmentAgendaItem } from '../../../appointments/models/appointment.model';
-import type { Patient, PatientInviteContact } from '../../../patients/models/patient.model';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+import { ToastService } from '../../../../shared/services/toast.service';
 
-// Hijos reemplazados por stubs con el mismo selector, inputs y outputs: acá se
-// prueba la orquestación del panel (qué flujo se muestra y con qué datos), no
-// cada pantalla, que tiene su propio spec.
-@Component({ selector: 'app-patients-list', standalone: true, template: 'lista' })
-class PatientsListStub {
-  readonly startWizard = output<string>();
-  readonly newPatient = output<void>();
-  readonly openOdontogram = output<string>();
-  readonly newDiagnosis = output<string>();
-  readonly registerDiagnosis = output<Patient>();
-  readonly viewClinicalRecord = output<Patient>();
+// La hoja de detalle tiene su propio spec: aquí se prueba cuándo se abre y qué
+// hace el inicio con lo que la hoja avisa.
+@Component({ selector: 'app-appointment-detail-dialog', standalone: true, template: 'detalle' })
+class DetailDialogStub {
+  readonly appointment = input<AppointmentAgendaItem | null>(null);
   readonly registerTreatment = output<string>();
-  readonly viewHistory = output<string>();
-  readonly buildQuote = output<string>();
-  readonly sendInvite = output<PatientInviteContact>();
-}
-
-@Component({ selector: 'app-patient-wizard', standalone: true, template: 'wizard' })
-class PatientWizardStub {
-  readonly userId = input('');
-  readonly existingPatientId = input<string | null>(null);
-  readonly existingPatient = input<Patient | null>(null);
-  readonly startStep = input(4);
-  readonly examMode = input('correct');
-  readonly resume = input(false);
-  readonly wizardComplete = output<void>();
+  readonly reschedule = output<AppointmentAgendaItem>();
   readonly cancelled = output<void>();
-}
-
-@Component({ selector: 'app-patient-invite-panel', standalone: true, template: 'invitación' })
-class InvitePanelStub {
-  readonly patientId = input('');
-  readonly initialFirstName = input('');
-  readonly initialLastNamePaternal = input('');
-  readonly initialPhone = input<string | null>(null);
-  readonly initialEmail = input<string | null>(null);
-  readonly sent = output<'email' | 'whatsapp'>();
-  readonly cancelled = output<void>();
-}
-
-@Component({ selector: 'app-register-treatment', standalone: true, template: 'tratamiento' })
-class RegisterTreatmentStub {
-  readonly patientId = input('');
-  readonly done = output<void>();
-  readonly cancelled = output<void>();
-}
-
-@Component({ selector: 'app-treatment-history', standalone: true, template: 'historial' })
-class TreatmentHistoryStub {
-  readonly patientId = input('');
+  readonly attendanceChanged = output<AppointmentAgendaItem>();
   readonly closed = output<void>();
 }
-
-@Component({ selector: 'app-clinical-record-view', standalone: true, template: 'historia clínica' })
-class ClinicalRecordStub {
-  readonly patient = input<Patient | null>(null);
-  readonly closed = output<void>();
-}
-
-@Component({ selector: 'app-quote-builder', standalone: true, template: 'presupuesto' })
-class QuoteBuilderStub {
-  readonly patientId = input('');
-  readonly closed = output<void>();
-}
-
-@Component({ selector: 'app-doctor-agenda', standalone: true, template: 'agenda' })
-class AgendaStub {}
-
-@Component({ selector: 'app-doctor-settings', standalone: true, template: 'configuración' })
-class SettingsStub {}
-
-
-const PATIENT = { id: 'patient-1', firstName: 'Ana' } as Patient;
-const INVITE: PatientInviteContact = {
-  patientId: 'patient-1',
-  firstName: 'Ana',
-  lastNamePaternal: 'Pérez',
-  phone: '+59170000000',
-  email: null,
-} as PatientInviteContact;
 
 function agendaItem(overrides: Partial<AppointmentAgendaItem> = {}): AppointmentAgendaItem {
   return {
@@ -121,7 +54,7 @@ function agendaItem(overrides: Partial<AppointmentAgendaItem> = {}): Appointment
 
 function setup(
   options: {
-    nav?: string;
+    cita?: string;
     displayName?: string | null;
     agenda?: Observable<AppointmentAgendaItem[]>;
     myPatients?: Observable<unknown[]>;
@@ -139,6 +72,7 @@ function setup(
   TestBed.configureTestingModule({
     imports: [DoctorDashboardComponent],
     providers: [
+      provideRouter([]),
       { provide: AppointmentsService, useValue: appointments },
       { provide: PatientsService, useValue: patients },
       { provide: FinancesService, useValue: finances },
@@ -146,23 +80,12 @@ function setup(
     ],
   });
   TestBed.overrideComponent(DoctorDashboardComponent, {
-    set: {
-      imports: [
-        PatientsListStub,
-        PatientWizardStub,
-        InvitePanelStub,
-        RegisterTreatmentStub,
-        TreatmentHistoryStub,
-        ClinicalRecordStub,
-        QuoteBuilderStub,
-        AgendaStub,
-        SettingsStub,
-        DecimalPipe,
-      ],
-    },
+    set: { imports: [DecimalPipe, RouterLink, DetailDialogStub, WhatsappIconComponent] },
   });
   const fixture = TestBed.createComponent(DoctorDashboardComponent);
-  fixture.componentRef.setInput('activeNav', options.nav ?? 'home');
+  if (options.cita) {
+    fixture.componentRef.setInput('cita', options.cita);
+  }
   return { fixture, appointments, patients, finances };
 }
 
@@ -176,12 +99,6 @@ function text(fixture: ReturnType<typeof setup>['fixture']): string {
   return (fixture.nativeElement as HTMLElement).textContent ?? '';
 }
 
-function child<T>(
-  fixture: ReturnType<typeof setup>['fixture'],
-  type: new (...args: never[]) => T,
-): T {
-  return fixture.debugElement.query(By.directive(type)).componentInstance as T;
-}
 
 describe('DoctorDashboardComponent', () => {
   afterEach(() => {
@@ -189,15 +106,16 @@ describe('DoctorDashboardComponent', () => {
   });
 
   describe('inicio', () => {
-    it('saluda al doctor con su título y su primer nombre y muestra sus citas confirmadas de hoy', async () => {
+    it('saluda al doctor con su título y su primer nombre y muestra sus citas de hoy', async () => {
       const { fixture, appointments } = setup();
       await render(fixture);
 
       expect(text(fixture)).toContain('Dr. Ariel');
-      const [[filters]] = appointments.getAgenda.mock.calls as [
-        [{ status: string; from: string; to: string }],
-      ];
-      expect(filters.status).toBe('confirmed');
+      // La jornada pide el día completo (sin filtrar por estado: también muestra "No asistió").
+      const [filters] = (appointments.getAgenda.mock.calls as [{ status?: string; from: string; to: string }][])
+        .map(([f]) => f)
+        .filter((f) => !f.status);
+      expect(filters).toBeDefined();
       // De hoy a mañana, en fechas de La Paz.
       expect(filters.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(new Date(filters.to).getTime() - new Date(filters.from).getTime()).toBe(
@@ -405,204 +323,109 @@ describe('DoctorDashboardComponent', () => {
     });
   });
 
-  it.each([
-    ['schedule', 'agenda'],
-    ['settings', 'configuración'],
-  ])('la sección "%s" muestra su pantalla', async (nav, content) => {
-    const { fixture } = setup({ nav });
-    await render(fixture);
+  describe('una cita se toca y abre su detalle', () => {
+    it('tocar la tarjeta pone la cita en la URL', async () => {
+      const { fixture } = setup();
+      await render(fixture);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-    expect(text(fixture)).toContain(content);
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.schedule-item__open')!.click();
+
+      expect(navigate).toHaveBeenCalledWith([], { queryParams: { cita: 'appt-1' } });
+    });
+
+    it('con ?cita= en la URL muestra la hoja de esa cita', async () => {
+      const { fixture } = setup({ cita: 'appt-1' });
+      await render(fixture);
+
+      const dialog = fixture.debugElement.query(By.directive(DetailDialogStub)).componentInstance as DetailDialogStub;
+      expect(dialog.appointment()?.id).toBe('appt-1');
+    });
+
+    it('una cita que no es de hoy no abre nada', async () => {
+      const { fixture } = setup({ cita: 'otra' });
+      await render(fixture);
+
+      expect(fixture.debugElement.query(By.directive(DetailDialogStub))).toBeNull();
+    });
+
+    it('cerrar la hoja que se abrió aquí vuelve atrás; si llegó por enlace, limpia la URL', async () => {
+      const { fixture } = setup({ cita: 'appt-1' });
+      await render(fixture);
+      const router = TestBed.inject(Router);
+      const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const back = vi.spyOn(TestBed.inject(Location), 'back').mockImplementation(() => undefined);
+      const dialog = () => fixture.debugElement.query(By.directive(DetailDialogStub)).componentInstance as DetailDialogStub;
+
+      dialog().closed.emit();
+      expect(navigate).toHaveBeenLastCalledWith([], { queryParams: { cita: null }, replaceUrl: true });
+      expect(back).not.toHaveBeenCalled();
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.schedule-item__open')!.click();
+      dialog().closed.emit();
+      expect(back).toHaveBeenCalled();
+    });
+
+    it('registrar tratamiento y reprogramar llevan a su pantalla', async () => {
+      const { fixture } = setup({ cita: 'appt-1' });
+      await render(fixture);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const dialog = fixture.debugElement.query(By.directive(DetailDialogStub)).componentInstance as DetailDialogStub;
+
+      dialog.registerTreatment.emit('patient-1');
+      dialog.reschedule.emit(agendaItem());
+
+      expect(navigate).toHaveBeenCalledWith(['/dashboard/pacientes', 'patient-1', 'tratamiento']);
+      expect(navigate).toHaveBeenCalledWith(['/dashboard/agenda'], { queryParams: { reprogramar: 'appt-1' } });
+    });
+
+    it('cancelar avisa, cierra la hoja y recarga la jornada', async () => {
+      const { fixture, appointments } = setup({ cita: 'appt-1' });
+      await render(fixture);
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const show = vi.spyOn(TestBed.inject(ToastService), 'show');
+      const calls = appointments.getAgenda.mock.calls.length;
+      const dialog = fixture.debugElement.query(By.directive(DetailDialogStub)).componentInstance as DetailDialogStub;
+
+      dialog.cancelled.emit();
+
+      expect(show).toHaveBeenCalledWith('Cita cancelada. El horario quedó libre.');
+      expect(appointments.getAgenda.mock.calls.length).toBe(calls + 1);
+    });
+
+    it('marcar "No asistió" se ve en la jornada sin recargar', async () => {
+      const { fixture } = setup({ cita: 'appt-1' });
+      await render(fixture);
+      const dialog = fixture.debugElement.query(By.directive(DetailDialogStub)).componentInstance as DetailDialogStub;
+
+      dialog.attendanceChanged.emit(agendaItem({ status: 'no_show' }));
+      fixture.detectChanges();
+
+      expect((fixture.nativeElement as HTMLElement).querySelector('.schedule-item__tag')?.textContent).toContain('No asistió');
+    });
   });
 
-  describe('pacientes', () => {
-    async function patients() {
-      const context = setup({ nav: 'patients' });
-      await render(context.fixture);
-      return { ...context, list: child(context.fixture, PatientsListStub) };
-    }
+  describe('contacto y cifras', () => {
+    it('la cita siguiente ofrece llamar y escribir por WhatsApp sin abrir nada', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-24T12:00:00.000Z'));
+      const { fixture } = setup();
+      await render(fixture);
 
-    it('arranca en la lista', async () => {
-      const { fixture } = await patients();
-
-      expect(text(fixture)).toContain('lista');
+      const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('.schedule-item__contact-btn')];
+      expect(buttons.map((b) => b.textContent?.trim())).toEqual([expect.stringContaining('Llamar'), expect.stringContaining('WhatsApp')]);
+      expect(buttons[0].getAttribute('href')).toBe('tel:+59170000000');
+      expect(decodeURIComponent(buttons[1].href)).toContain('Hola Ana, te escribimos de la Clínica Guizada Aliaga por tu cita de hoy a las 09:30.');
     });
 
-    it('registrar un paciente nuevo abre el wizard desde el paso 1 con su usuario', async () => {
-      const { fixture, list } = await patients();
+    it('cada cifra lleva a la lista que la explica', async () => {
+      const { fixture } = setup();
+      await render(fixture);
 
-      list.startWizard.emit('user-1');
-      fixture.detectChanges();
-
-      const wizard = child(fixture, PatientWizardStub);
-      expect(wizard.userId()).toBe('user-1');
-      expect(wizard.existingPatientId()).toBeNull();
-    });
-
-    it('"Nuevo paciente" abre el wizard sin ningún usuario, para alguien que llegó sin reserva (CLI-171)', async () => {
-      const { fixture, list } = await patients();
-
-      list.newPatient.emit();
-      fixture.detectChanges();
-
-      const wizard = child(fixture, PatientWizardStub);
-      expect(wizard.userId()).toBe('');
-      expect(wizard.existingPatientId()).toBeNull();
-    });
-
-    it('al terminar o cancelar el alta de un paciente nuevo vuelve a la lista y no queda en modo alta (CLI-171)', async () => {
-      const { fixture, list } = await patients();
-      list.newPatient.emit();
-      fixture.detectChanges();
-
-      child(fixture, PatientWizardStub).cancelled.emit();
-      fixture.detectChanges();
-
-      expect(text(fixture)).toContain('lista');
-    });
-
-    it('odontograma: abre el examen dental para corregir el vigente', async () => {
-      const { fixture, list } = await patients();
-
-      list.openOdontogram.emit('patient-1');
-      fixture.detectChanges();
-
-      const wizard = child(fixture, PatientWizardStub);
-      expect(wizard.existingPatientId()).toBe('patient-1');
-      expect(wizard.startStep()).toBe(4);
-      expect(wizard.examMode()).toBe('correct');
-    });
-
-    it('nuevo diagnóstico: abre el examen dental en blanco', async () => {
-      const { fixture, list } = await patients();
-
-      list.newDiagnosis.emit('patient-1');
-      fixture.detectChanges();
-
-      expect(child(fixture, PatientWizardStub).examMode()).toBe('new');
-    });
-
-    it('registrar diagnóstico: abre el wizard con la ficha precargada y retomando donde quedó (CLI-269)', async () => {
-      const { fixture, list } = await patients();
-
-      list.registerDiagnosis.emit(PATIENT);
-      fixture.detectChanges();
-
-      const wizard = child(fixture, PatientWizardStub);
-      expect(wizard.startStep()).toBe(1);
-      expect(wizard.existingPatient()).toBe(PATIENT);
-      expect(wizard.resume()).toBe(true);
-    });
-
-    it('el odontograma no retoma: va directo al examen dental', async () => {
-      const { fixture, list } = await patients();
-
-      list.openOdontogram.emit('patient-1');
-      fixture.detectChanges();
-
-      const wizard = child(fixture, PatientWizardStub);
-      expect(wizard.startStep()).toBe(4);
-      expect(wizard.resume()).toBe(false);
-    });
-
-    it.each([['wizardComplete'], ['cancelled']] as const)(
-      'el wizard vuelve a la lista al emitir %s',
-      async (event) => {
-        const { fixture, list } = await patients();
-        list.startWizard.emit('user-1');
-        fixture.detectChanges();
-
-        child(fixture, PatientWizardStub)[event].emit();
-        fixture.detectChanges();
-
-        expect(text(fixture)).toContain('lista');
-      },
-    );
-
-    it.each([
-      ['viewClinicalRecord', PATIENT, ClinicalRecordStub, 'closed'],
-      ['registerTreatment', 'patient-1', RegisterTreatmentStub, 'done'],
-      ['registerTreatment', 'patient-1', RegisterTreatmentStub, 'cancelled'],
-      ['viewHistory', 'patient-1', TreatmentHistoryStub, 'closed'],
-      ['buildQuote', 'patient-1', QuoteBuilderStub, 'closed'],
-      ['sendInvite', INVITE, InvitePanelStub, 'cancelled'],
-    ] as const)(
-      '%s abre su pantalla y "%s" vuelve a la lista',
-      async (listEvent, payload, screen, closeEvent) => {
-        const { fixture, list } = await patients();
-
-        (list[listEvent] as { emit(value: unknown): void }).emit(payload);
-        fixture.detectChanges();
-        const opened = child(
-          fixture,
-          screen as unknown as new (...args: never[]) => Record<string, { emit(): void }>,
-        );
-        expect(opened).toBeTruthy();
-        expect(text(fixture)).not.toContain('lista');
-
-        opened[closeEvent].emit();
-        fixture.detectChanges();
-
-        expect(text(fixture)).toContain('lista');
-      },
-    );
-
-    it('la invitación recibe los datos de contacto del paciente', async () => {
-      const { fixture, list } = await patients();
-
-      list.sendInvite.emit(INVITE);
-      fixture.detectChanges();
-
-      const panel = child(fixture, InvitePanelStub);
-      expect(panel.patientId()).toBe('patient-1');
-      expect(panel.initialFirstName()).toBe('Ana');
-      expect(panel.initialPhone()).toBe('+59170000000');
-    });
-
-    it.each([
-      ['email', 'Correo enviado correctamente'],
-      ['whatsapp', 'Mensaje de WhatsApp listo para enviar'],
-    ] as const)(
-      'al enviar por %s vuelve a la lista con un aviso que se va solo',
-      async (channel, message) => {
-        vi.useFakeTimers();
-        const { fixture, list } = await patients();
-        list.sendInvite.emit(INVITE);
-        fixture.detectChanges();
-
-        child(fixture, InvitePanelStub).sent.emit(channel);
-        fixture.detectChanges();
-        expect(text(fixture)).toContain(message);
-        expect(text(fixture)).toContain('lista');
-
-        vi.advanceTimersByTime(6000);
-        fixture.detectChanges();
-        expect(text(fixture)).not.toContain(message);
-      },
-    );
-
-    it('el aviso se puede cerrar antes, y un segundo envío reinicia su tiempo', async () => {
-      vi.useFakeTimers();
-      const { fixture } = await patients();
-      const send = (channel: 'email' | 'whatsapp') => {
-        child(fixture, PatientsListStub).sendInvite.emit(INVITE);
-        fixture.detectChanges();
-        child(fixture, InvitePanelStub).sent.emit(channel);
-        fixture.detectChanges();
-      };
-
-      send('email');
-      vi.advanceTimersByTime(5000);
-      send('whatsapp');
-      vi.advanceTimersByTime(5000);
-      fixture.detectChanges();
-      expect(text(fixture)).toContain('WhatsApp');
-
-      (fixture.nativeElement as HTMLElement)
-        .querySelector<HTMLButtonElement>('.invite-toast__close')!
-        .click();
-      fixture.detectChanges();
-      expect((fixture.nativeElement as HTMLElement).querySelector('.invite-toast')).toBeNull();
+      const links = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('.kpi__link')].map((a) =>
+        a.getAttribute('href'),
+      );
+      expect(links).toEqual(['/dashboard/agenda', '/dashboard/pacientes?mios=1', '/dashboard/finanzas']);
     });
   });
 });

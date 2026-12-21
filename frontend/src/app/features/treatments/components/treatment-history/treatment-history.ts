@@ -70,6 +70,9 @@ export class TreatmentHistoryComponent {
    * (CLI-102).
    */
   readonly mine = input(false);
+  /** Dentro de la ficha del paciente: sin encabezado propio ni "volver". */
+  readonly embedded = input(false);
+  readonly backLabel = input('Volver a la lista');
   readonly closed = output<void>();
 
   protected readonly treatments = toSignal(

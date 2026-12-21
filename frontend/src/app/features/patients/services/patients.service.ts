@@ -28,6 +28,16 @@ export class PatientsService {
   }
 
   /** CLI-266: ids de los pacientes que el doctor logueado atendió hace poco, el más reciente primero. */
+  /** La ficha con su cuenta, para la página del paciente en el panel. */
+  getById(patientId: string): Observable<PatientWithUser> {
+    return this.http.get<PatientWithUser>(`${this.base}/${patientId}`);
+  }
+
+  /** "Mis datos": el paciente corrige su teléfono o su correo. */
+  updateMyContact(data: { phone?: string; email?: string }): Observable<Patient> {
+    return this.http.patch<Patient>(`${this.base}/me/contact`, data);
+  }
+
   getRecentlyTreatedIds(): Observable<string[]> {
     return this.http.get<string[]>(`${this.base}/recently-treated`);
   }

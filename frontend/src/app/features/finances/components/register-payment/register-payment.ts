@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
@@ -46,8 +47,14 @@ export class RegisterPaymentComponent {
   protected readonly mode = signal<PaymentMode>('cash');
   /** Los que todavía deben algo: los únicos que se pueden elegir. */
   protected readonly payable = computed(() => this.lines().filter((l) => l.pending > 0));
-  /** Empieza vacío: con muchos tratamientos, lo común es cobrar uno o dos. "Todos" los marca de una. */
-  protected readonly selected = signal<ReadonlySet<string>>(new Set());
+  /**
+   * Empieza con lo ya realizado que se debe: lo común es cobrar lo que se
+   * acaba de hacer. Lo que todavía no se hizo queda sin marcar; la casilla de arriba marca
+   * de una lo pendiente.
+   */
+  protected readonly selected = linkedSignal<ReadonlySet<string>>(
+    () => new Set(this.payable().filter((l) => l.performedAt).map((l) => l.key)),
+  );
   protected readonly selectedTotal = computed(() =>
     this.payable()
       .filter((l) => this.selected().has(l.key))

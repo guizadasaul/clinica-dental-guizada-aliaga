@@ -1,0 +1,126 @@
+@switch (state().status) {
+  @case ('loading') {
+    <p class="fin__muted" aria-busy="true">Cargando cuentas...</p>
+  }
+  @case ('error') {
+    <div class="fin__error" role="alert">
+      No se pudo cargar lo que debe este paciente.
+      <button type="button" class="fin__retry" (click)="load()">Reintentar</button>
+    </div>
+  }
+  @default {
+    @if (detail(); as d) {
+      @if (showHeader()) {
+        <div class="fin__head">
+          <h2 class="fin__name">{{ d.patientName }}</h2>
+          <a class="fin__record-link" [routerLink]="['/dashboard/pacientes', d.patientId]">
+            Ver ficha
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+      }
+
+      @if (quotes().length > 0) {
+        <dl class="fin__cards">
+          <div class="fin__card">
+            <dt class="fin__card-label">Total presupuestado</dt>
+            <dd class="fin__card-value">Bs. {{ totals().total | number: '1.2-2' }}</dd>
+          </div>
+          <div class="fin__card">
+            <dt class="fin__card-label">Pagado</dt>
+            <dd class="fin__card-value">Bs. {{ totals().paid | number: '1.2-2' }}</dd>
+          </div>
+          <div class="fin__card fin__card--balance">
+            <dt class="fin__card-label">Saldo</dt>
+            <dd class="fin__card-value">Bs. {{ totals().balance | number: '1.2-2' }}</dd>
+          </div>
+        </dl>
+
+        @if (payingQuote(); as q) {
+          <app-register-payment
+            [quoteId]="q.id"
+            [lines]="q.lines"
+            (paid)="onPaid($event)"
+            (closed)="payingQuoteId.set(null)"
+          />
+        } @else {
+          <!-- CLI-265: cada pago va sobre un presupuesto; casi siempre hay uno solo con saldo. -->
+          @for (q of payableQuotes(); track q.id) {
+            <button type="button" class="fin__pay-btn" (click)="payingQuoteId.set(q.id)">
+              <span class="material-symbols-outlined" aria-hidden="true">add_card</span>
+              Cobrar
+              @if (payableQuotes().length > 1) {
+                (presupuesto del {{ q.createdAt | date: 'dd/MM/yyyy' }})
+              }
+            </button>
+          } @empty {
+            <p class="fin__success">Está al día: no debe nada.</p>
+          }
+        }
+
+        <h3 class="fin__section-title">Tratamientos</h3>
+        <ul class="fin__lines">
+          @for (line of lines(); track line.key) {
+            <li class="fin__line">
+              <span>
+                {{ line.treatmentName }}
+                @if (line.toothNumbers.length > 0) {
+                  <small class="fin__teeth">· pieza{{ line.toothNumbers.length === 1 ? '' : 's' }} {{ line.toothNumbers.join(', ') }}</small>
+                }
+                <small class="fin__line-status" [class.fin__line-status--done]="line.performedAt">
+                  @if (line.performedAt) {
+                    Realizado el {{ line.performedAt | date: 'dd/MM/yyyy' : 'UTC' }}
+                  } @else {
+                    Por realizar
+                  }
+                </small>
+              </span>
+              <span class="fin__line-amounts">
+                <strong>Bs. {{ line.total | number: '1.2-2' }}</strong>
+                @if (line.pending <= 0) {
+                  <small class="fin__line-paid">Pagado</small>
+                } @else if (line.paid > 0) {
+                  <small class="fin__line-owed">Pagó Bs. {{ line.paid | number: '1.2-2' }} · debe Bs. {{ line.pending | number: '1.2-2' }}</small>
+                } @else {
+                  <small class="fin__line-owed">Debe Bs. {{ line.pending | number: '1.2-2' }}</small>
+                }
+              </span>
+            </li>
+          }
+        </ul>
+
+        <h3 class="fin__section-title">Pagos</h3>
+        <!-- Una fila por pago: en el celular se lee igual que en escritorio, sin deslizar de costado. -->
+        <ul class="fin__payments">
+          @for (p of payments(); track p.id) {
+            <li class="fin__payment">
+              <div class="fin__payment-main">
+                <span class="fin__payment-date">{{ p.paymentDate | date: 'dd/MM/yyyy HH:mm' }}</span>
+                <span class="fin__payment-meta">{{ methodLabel(p.paymentMethod) }} · Recibo {{ p.receiptNumber }}</span>
+              </div>
+              <strong class="fin__payment-amount">Bs. {{ p.amount | number: '1.2-2' }}</strong>
+              <!-- CLI-262: a qué tratamientos se aplicó cada pago -->
+              @if (p.covered.length > 0 || p.notes) {
+                <p class="fin__payment-detail">
+                  @if (p.covered.length > 0) {
+                    Cubrió:
+                    @for (c of p.covered; track c.lineKey; let last = $last) {
+                      {{ c.treatmentName }} (Bs. {{ c.amount | number: '1.2-2' }}){{ last ? '' : ',' }}
+                    }
+                  }
+                  @if (p.notes) {
+                    <span class="fin__payment-notes">{{ p.notes }}</span>
+                  }
+                </p>
+              }
+            </li>
+          } @empty {
+            <li class="fin__muted">Todavía no hay pagos registrados.</li>
+          }
+        </ul>
+      } @else {
+        <p class="fin__muted">Este paciente no tiene presupuesto.</p>
+      }
+    }
+  }
+}

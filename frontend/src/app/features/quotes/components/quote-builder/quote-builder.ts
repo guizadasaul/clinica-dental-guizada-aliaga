@@ -60,6 +60,8 @@ export class QuoteBuilderComponent {
   private readonly diagnosesService = inject(DiagnosesService);
 
   readonly patientId = input.required<string>();
+  readonly patientName = input<string | null>(null);
+  readonly backLabel = input('Volver a la lista');
   readonly closed = output<void>();
 
   private readonly scopePicker = viewChild(TreatmentScopePickerComponent);

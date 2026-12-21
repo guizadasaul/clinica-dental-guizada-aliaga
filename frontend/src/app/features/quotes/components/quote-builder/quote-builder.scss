@@ -1,3 +1,5 @@
+@use 'responsive' as rsp;
+
 .qb {
   display: flex;
   flex-direction: column;
@@ -187,6 +189,7 @@
   &__remove-btn {
     display: flex;
     align-items: center;
+    justify-content: center;
     padding: 0.25rem;
     border: none;
     border-radius: 0.375rem;
@@ -198,6 +201,9 @@
     .material-symbols-outlined { font-size: 1.125rem; }
     &:hover:not(:disabled) { color: var(--color-error); background: var(--color-error-light); }
     &:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    // Celular: 44 px para tocar sin errar (el ícono queda igual).
+    @include rsp.tap-target;
   }
 
   &__empty {

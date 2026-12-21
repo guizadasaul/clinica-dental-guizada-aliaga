@@ -1,4 +1,5 @@
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { AppointmentDetailDialogComponent } from './appointment-detail-dialog';
 import { AppointmentsService } from '../../services/appointments.service';
@@ -47,6 +48,7 @@ function setup(
   TestBed.configureTestingModule({
     imports: [AppointmentDetailDialogComponent],
     providers: [
+      provideRouter([]),
       { provide: AppointmentsService, useValue: appointmentsService },
       {
         provide: PatientsService,
@@ -140,6 +142,36 @@ describe('AppointmentDetailDialogComponent (CLI-151)', () => {
 
     expect(button(fixture, 'Registrar tratamiento')!.disabled).toBe(true);
     expect(fixture.nativeElement.textContent).toContain('No se pudo verificar el diagnóstico');
+  });
+
+  it('sin diagnóstico lleva a registrarlo, en la ficha del paciente', async () => {
+    const { fixture } = setup(appointment(), undefined, null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('.detail-modal__hint-link')!;
+    expect(link.textContent).toContain('Registrar diagnóstico');
+    expect(link.getAttribute('href')).toBe('/dashboard/pacientes/p-1/diagnostico?modo=registrar');
+  });
+
+  it('llamar, WhatsApp con la cita escrita y la ficha, sin salir de la cita', () => {
+    const { fixture } = setup();
+    const links = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('.detail-modal__contact-btn')];
+
+    expect(links.map((l) => l.textContent?.trim())).toEqual([
+      expect.stringContaining('Llamar'),
+      expect.stringContaining('WhatsApp'),
+      expect.stringContaining('Ver ficha'),
+    ]);
+    expect(links[0].getAttribute('href')).toBe('tel:+59170011122');
+    expect(decodeURIComponent(links[1].href)).toContain('Hola Juana, te escribimos de la Clínica Guizada Aliaga por tu cita del');
+    expect(links[2].getAttribute('href')).toBe('/dashboard/pacientes/p-1');
+  });
+
+  it('un invitado sin teléfono ni ficha no muestra botones de contacto', () => {
+    const { fixture } = setup(appointment({ patientId: null, patientPhone: null, guestPhone: null }));
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.detail-modal__contact')).toBeNull();
   });
 
   it('una reserva sin ficha no ofrece registrar tratamiento', () => {

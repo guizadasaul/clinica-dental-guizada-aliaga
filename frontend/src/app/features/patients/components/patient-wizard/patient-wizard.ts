@@ -117,6 +117,8 @@ export class PatientWizardComponent implements OnInit {
   /** Textos para volver (CLI-264: desde la agenda vuelven a la agenda, no a la lista). */
   readonly backLabel = input('Volver a la lista');
   readonly finishLabel = input('Volver a la lista de pacientes');
+  /** Al editar una ficha, su nombre bajo el título. */
+  readonly patientName = input<string | null>(null);
   /** Al terminar, con el id de la ficha (CLI-264: la agenda le crea la cita). */
   readonly wizardComplete = output<string | null>();
   readonly cancelled = output<void>();

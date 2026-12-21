@@ -16,6 +16,30 @@
       <span class="material-symbols-outlined" aria-hidden="true">event</span>
       {{ when() }}
     </p>
+    <!-- Lo que se hace con el paciente sin salir de la cita -->
+    @if (callHref() || whatsappHref() || appointment().patientId) {
+      <div class="detail-modal__contact">
+        @if (callHref(); as href) {
+          <a class="detail-modal__contact-btn" [href]="href">
+            <span class="material-symbols-outlined" aria-hidden="true">call</span>
+            Llamar
+          </a>
+        }
+        @if (whatsappHref(); as href) {
+          <a class="detail-modal__contact-btn" [href]="href" target="_blank" rel="noopener noreferrer">
+            <app-whatsapp-icon class="detail-modal__wa-icon" />
+            WhatsApp
+          </a>
+        }
+        @if (appointment().patientId; as patientId) {
+          <a class="detail-modal__contact-btn" [routerLink]="['/dashboard/pacientes', patientId]">
+            <span class="material-symbols-outlined" aria-hidden="true">folder_shared</span>
+            Ver ficha
+          </a>
+        }
+      </div>
+    }
+
     @if (isNoShow()) {
       <p class="detail-modal__no-show">
         <span class="material-symbols-outlined" aria-hidden="true">person_off</span>
@@ -91,10 +115,17 @@
         <p class="detail-modal__error" role="alert">{{ error() }}</p>
       }
       @if (appointment().patientId && diagnosis() === 'missing') {
-        <output class="detail-modal__hint">
-          Este paciente aún no tiene diagnóstico. Regístralo desde Pacientes para poder cargar
-          tratamientos.
-        </output>
+        <div class="detail-modal__hint">
+          <p>Este paciente aún no tiene diagnóstico: hace falta para registrar tratamientos.</p>
+          <a
+            class="detail-modal__hint-link"
+            [routerLink]="['/dashboard/pacientes', appointment().patientId, 'diagnostico']"
+            [queryParams]="{ modo: 'registrar' }"
+          >
+            Registrar diagnóstico
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
       } @else if (appointment().patientId && diagnosis() === 'error') {
         <p class="detail-modal__error" role="alert">
           No se pudo verificar el diagnóstico del paciente. Cierra y vuelve a abrir la cita.

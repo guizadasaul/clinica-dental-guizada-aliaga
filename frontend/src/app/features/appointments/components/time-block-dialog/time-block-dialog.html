@@ -12,14 +12,14 @@
     </button>
 
     @if (block(); as existing) {
-      <h2 id="block-modal-title" class="block-modal__title">Horario reservado</h2>
+      <h2 id="block-modal-title" class="block-modal__title">Horario bloqueado</h2>
       <p class="block-modal__when">
         <span class="material-symbols-outlined" aria-hidden="true">event_busy</span>
         {{ existingWhen() }}
       </p>
       <p class="block-modal__reason">{{ existing.reason || 'Sin motivo' }}</p>
       <p class="block-modal__hint">
-        Mientras esté reservado, no se ofrece a los pacientes ni se pueden agendar citas en ese horario.
+        Mientras esté bloqueado, no se ofrece a los pacientes ni se pueden agendar citas en ese horario.
       </p>
 
       @if (error()) {
@@ -27,25 +27,25 @@
       }
 
       @if (confirmingRemove()) {
-        <p class="block-modal__confirm">¿Quitar esta reserva? El horario vuelve a quedar libre.</p>
+        <p class="block-modal__confirm">¿Desbloquear este horario? Vuelve a quedar libre.</p>
         <div class="block-modal__actions">
           <button type="button" class="block-modal__btn block-modal__btn--ghost" [disabled]="busy()" (click)="keep()">
             Volver
           </button>
           <button type="button" class="block-modal__btn block-modal__btn--danger" [disabled]="busy()" (click)="confirmRemove()">
-            {{ busy() ? 'Quitando...' : 'Sí, quitar reserva' }}
+            {{ busy() ? 'Desbloqueando...' : 'Sí, desbloquear' }}
           </button>
         </div>
       } @else {
         <div class="block-modal__actions">
           <button type="button" class="block-modal__btn block-modal__btn--ghost" (click)="close()">Cerrar</button>
           <button type="button" class="block-modal__btn block-modal__btn--danger-ghost" (click)="askRemove()">
-            Quitar reserva
+            Desbloquear
           </button>
         </div>
       }
     } @else {
-      <h2 id="block-modal-title" class="block-modal__title">Reservar horario</h2>
+      <h2 id="block-modal-title" class="block-modal__title">Bloquear horario</h2>
       <p class="block-modal__hint">
         Aparta un horario de tu agenda (una emergencia, un curso…): no se ofrece a los pacientes y no se
         pueden agendar citas encima.
@@ -95,7 +95,7 @@
         <div class="block-modal__actions">
           <button type="button" class="block-modal__btn block-modal__btn--ghost" (click)="close()">Cancelar</button>
           <button type="submit" class="block-modal__btn block-modal__btn--primary" [disabled]="busy() || !!rangeError()">
-            {{ busy() ? 'Reservando...' : 'Reservar horario' }}
+            {{ busy() ? 'Bloqueando...' : 'Bloquear horario' }}
           </button>
         </div>
       </form>
