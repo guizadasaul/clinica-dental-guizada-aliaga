@@ -22,6 +22,7 @@ import { ReportsModule } from './reports/reports.module';
 import { ChatbotModule } from './chatbot/chatbot.module';
 import { HealthModule } from './health/health.module';
 import { PasswordResetModule } from './password-reset/password-reset.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { PasswordResetModule } from './password-reset/password-reset.module';
     ChatbotModule,
     HealthModule,
     PasswordResetModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

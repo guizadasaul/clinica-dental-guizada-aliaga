@@ -425,6 +425,35 @@ model password_reset_links {
   @@index([user_id])
 }
 
+/// Dispositivos que aceptaron recibir avisos push (Web Push con VAPID). Uno por
+/// navegador o app instalada: el endpoint lo da el servicio de push del
+/// navegador (FCM, Apple, Mozilla) y es único. Si otra cuenta entra en el
+/// mismo dispositivo y activa los avisos, la fila pasa a esa cuenta.
+model push_subscriptions {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String   @db.Uuid
+  endpoint     String   @unique
+  p256dh       String   @db.VarChar(255)
+  auth         String   @db.VarChar(255)
+  user_agent   String?  @db.VarChar(255)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  last_seen_at DateTime @default(now()) @db.Timestamptz(6)
+  users        users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
+
+/// Avisos programados ya enviados (recordatorios, resumen del día): la fila se
+/// inserta antes de enviar y la clave única impide mandar dos veces el mismo
+/// aviso aunque el cron se repita o la API reinicie.
+model notification_dispatches {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dedup_key String   @unique @db.VarChar(200)
+  sent_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([sent_at])
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model payments {
   id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -817,6 +846,7 @@ model users {
   dental_exams            dental_exams[]
   patient_invites         patient_invites[]
   password_reset_links    password_reset_links[]
+  push_subscriptions      push_subscriptions[]
   chat_sessions           chat_sessions[]
   chat_channel_identities chat_channel_identities[]
   chat_link_codes         chat_link_codes[]

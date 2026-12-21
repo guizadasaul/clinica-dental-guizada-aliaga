@@ -1,7 +1,7 @@
 import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { DashboardPageComponent } from './dashboard-page';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
@@ -25,16 +25,29 @@ class AdminDashboardStub {
 @Component({ selector: 'app-chat-widget', standalone: true, template: 'asistente' })
 class ChatWidgetStub {}
 
+@Component({ selector: 'app-pwa-setup-card', standalone: true, template: 'tarjeta app' })
+class PwaSetupCardStub {
+  readonly role = input<string>();
+}
+
+@Component({ selector: 'app-pwa-sidebar-actions', standalone: true, template: '' })
+class PwaSidebarActionsStub {}
+
 type Role = 'patient' | 'odontologist' | 'admin';
 
-function setup(user: { role: Role; displayName?: string | null; photoURL?: string | null } | null) {
+function setup(
+  user: { role: Role; displayName?: string | null; photoURL?: string | null } | null,
+  query: Record<string, string> = {},
+) {
   const auth = { currentUser: signal(user), logout: vi.fn().mockResolvedValue(undefined) };
   const router = { navigate: vi.fn().mockResolvedValue(true) };
+  const route = { snapshot: { queryParamMap: convertToParamMap(query) } };
   TestBed.configureTestingModule({
     imports: [DashboardPageComponent],
     providers: [
       { provide: AuthService, useValue: auth },
       { provide: Router, useValue: router },
+      { provide: ActivatedRoute, useValue: route },
     ],
   });
   TestBed.overrideComponent(DashboardPageComponent, {
@@ -45,6 +58,8 @@ function setup(user: { role: Role; displayName?: string | null; photoURL?: strin
         AdminDashboardStub,
         LogoComponent,
         ChatWidgetStub,
+        PwaSetupCardStub,
+        PwaSidebarActionsStub,
       ],
     },
   });
@@ -53,8 +68,11 @@ function setup(user: { role: Role; displayName?: string | null; photoURL?: strin
   const root = fixture.nativeElement as HTMLElement;
   const navLabels = () =>
     Array.from(root.querySelectorAll('.sidebar__link')).map((b) => b.textContent?.trim());
-  return { fixture, root, auth, router, navLabels };
+  return { fixture, root, auth, router, route, navLabels };
 }
+
+const activeLabel = (root: HTMLElement) =>
+  root.querySelector('.sidebar__link--active')?.textContent?.trim();
 
 describe('DashboardPageComponent', () => {
   it('mientras no se sabe el rol, muestra "cargando" anunciado a lectores de pantalla', () => {
@@ -173,5 +191,75 @@ describe('DashboardPageComponent', () => {
 
     expect(auth.logout).toHaveBeenCalled();
     expect(router.navigate).toHaveBeenCalledWith(['/auth/login']);
+  });
+
+  describe('app instalable', () => {
+    it('la tarjeta de instalar y activar avisos va solo en Inicio, con el rol', () => {
+      const { fixture, root } = setup({ role: 'odontologist' });
+
+      const card = fixture.debugElement.query(By.directive(PwaSetupCardStub));
+      expect(card.componentInstance.role()).toBe('odontologist');
+
+      root.querySelectorAll<HTMLButtonElement>('.sidebar__link')[1].click();
+      fixture.detectChanges();
+      expect(root.textContent).not.toContain('tarjeta app');
+    });
+
+    it('mientras no se sabe el rol no muestra la tarjeta', () => {
+      const { root } = setup(null);
+
+      expect(root.textContent).not.toContain('tarjeta app');
+    });
+
+    it('las filas de notificaciones e instalar van en el pie del menú', () => {
+      const { root } = setup({ role: 'admin' });
+
+      expect(root.querySelector('.sidebar__footer app-pwa-sidebar-actions')).not.toBeNull();
+    });
+  });
+
+  describe('enlace directo a una sección (?seccion=, lo usan los avisos push)', () => {
+    it('abre la sección pedida y la quita de la URL sin sumar una entrada al historial', () => {
+      const { fixture, root, router, route } = setup(
+        { role: 'odontologist' },
+        { seccion: 'schedule' },
+      );
+      fixture.detectChanges();
+
+      expect(activeLabel(root)).toContain('Agenda');
+      expect(router.navigate).toHaveBeenCalledWith([], {
+        relativeTo: route,
+        queryParams: { seccion: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    });
+
+    it('una sección que no existe en el menú de ese rol deja Inicio', () => {
+      const { fixture, root, router } = setup({ role: 'patient' }, { seccion: 'finances' });
+      fixture.detectChanges();
+
+      expect(activeLabel(root)).toContain('Inicio');
+      expect(router.navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('espera a conocer el rol antes de elegir la sección', () => {
+      const { fixture, root, auth, router } = setup(null, { seccion: 'testimonials' });
+      fixture.detectChanges();
+      expect(router.navigate).not.toHaveBeenCalled();
+
+      auth.currentUser.set({ role: 'admin' });
+      fixture.detectChanges();
+
+      expect(activeLabel(root)).toContain('Comentarios');
+      expect(router.navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('sin ?seccion= no toca la URL', () => {
+      const { fixture, router } = setup({ role: 'admin' });
+      fixture.detectChanges();
+
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
   });
 });

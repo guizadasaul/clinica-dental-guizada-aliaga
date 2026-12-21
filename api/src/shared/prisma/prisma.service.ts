@@ -76,6 +76,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get password_reset_links() {
     return this._client.password_reset_links;
   }
+  get push_subscriptions() {
+    return this._client.push_subscriptions;
+  }
+  get notification_dispatches() {
+    return this._client.notification_dispatches;
+  }
   get testimonials() {
     return this._client.testimonials;
   }

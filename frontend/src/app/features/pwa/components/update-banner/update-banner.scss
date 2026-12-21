@@ -1,0 +1,125 @@
+@use 'breakpoints' as bp;
+@use 'responsive' as rsp;
+
+// Va en la raíz de la app (cualquier pantalla), centrado arriba. Encima del
+// contenido y del botón del chat, debajo de los diálogos y del menú móvil.
+:host {
+  position: fixed;
+  top: var(--space-4);
+  left: 0;
+  right: 0;
+  z-index: 70;
+  display: flex;
+  justify-content: center;
+  padding-inline: var(--space-4);
+  // Solo el aviso recibe toques: el resto del ancho deja pasar los clics.
+  pointer-events: none;
+
+  @include bp.down(md) {
+    // Debajo de la barra superior negra del panel en el celular (56 px).
+    top: calc(56px + var(--space-3));
+  }
+}
+
+.update {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 28rem;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: #fff;
+  // Flota sobre el contenido: necesita la sombra para separarse de él.
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-body);
+  transition: opacity 200ms ease;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      opacity 240ms var(--ease-out-strong),
+      transform 240ms var(--ease-out-strong);
+
+    @starting-style {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
+}
+
+.update__text {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+.update__btn {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4);
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--color-navy);
+  color: #fff;
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+
+  &:disabled {
+    opacity: 0.7;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:disabled) {
+      background: var(--color-gray-800);
+    }
+  }
+
+  @include rsp.tap-target;
+}
+
+.update__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-surface-dim);
+    }
+  }
+
+  @include rsp.tap-target;
+}

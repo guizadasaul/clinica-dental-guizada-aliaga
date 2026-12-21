@@ -3,16 +3,19 @@ import {
   ChangeDetectionStrategy,
   inject,
   computed,
+  effect,
   signal,
   HostListener,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientDashboardComponent } from '../patient-dashboard/patient-dashboard';
 import { DoctorDashboardComponent } from '../doctor-dashboard/doctor-dashboard';
 import { AdminDashboardComponent } from '../admin-dashboard/admin-dashboard';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
+import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
+import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
 
 interface NavItem {
   readonly icon: string;
@@ -53,6 +56,8 @@ const ADMIN_NAV: NavItem[] = [
     AdminDashboardComponent,
     LogoComponent,
     ChatWidgetComponent,
+    PwaSetupCardComponent,
+    PwaSidebarActionsComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -60,6 +65,7 @@ const ADMIN_NAV: NavItem[] = [
 export class DashboardPageComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly user = this.authService.currentUser;
   protected readonly activeNav = signal('home');
@@ -99,6 +105,31 @@ export class DashboardPageComponent {
     }
     return name.split(' ')[0];
   });
+
+  constructor() {
+    // Enlace directo a una sección (`/dashboard?seccion=schedule`): lo usan
+    // los avisos push para abrir donde está lo que avisan. Se aplica cuando
+    // se conoce el rol (la key tiene que existir en su menú) y se limpia de la
+    // URL, para que recargar o volver no fuerce otra vez esa sección.
+    const requested = this.route.snapshot.queryParamMap.get('seccion');
+    if (requested) {
+      const applied = effect(() => {
+        if (this.role() === null) {
+          return;
+        }
+        if (this.navItems().some((item) => item.key === requested)) {
+          this.activeNav.set(requested);
+        }
+        applied.destroy();
+        void this.router.navigate([], {
+          relativeTo: this.route,
+          queryParams: { seccion: null },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        });
+      });
+    }
+  }
 
   protected setActive(key: string): void {
     this.activeNav.set(key);

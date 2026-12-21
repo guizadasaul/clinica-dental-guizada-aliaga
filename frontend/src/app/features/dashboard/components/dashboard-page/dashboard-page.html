@@ -38,6 +38,7 @@
           <p class="sidebar__user-role">{{ roleLabel() }}</p>
         </div>
       </div>
+      <app-pwa-sidebar-actions />
       <button type="button" class="sidebar__logout" (click)="logout()" aria-label="Cerrar sesión">
         <span class="material-symbols-outlined" aria-hidden="true">logout</span>
         Cerrar sesión
@@ -54,6 +55,13 @@
       </button>
       <app-logo class="topbar__brand-symbol" tone="light-full" />
     </header>
+
+    <!-- App instalable: instalar y activar avisos, solo en Inicio -->
+    @if (role(); as currentRole) {
+      @if (activeNav() === 'home') {
+        <app-pwa-setup-card [role]="currentRole" />
+      }
+    }
 
     <!-- Dashboard content by role -->
     @if (role() === null) {

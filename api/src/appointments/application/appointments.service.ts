@@ -47,6 +47,7 @@ import type {
   DoctorScheduleBlock,
   IDoctorScheduleRepository,
 } from '../../doctors/domain/DoctorScheduleRepository.js';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 // Bolivia no tiene horario de verano (UTC-4 fijo), así que sumar días de
 // calendario en UTC es seguro para generar el rango de fechas a consultar.
@@ -183,6 +184,7 @@ export class AppointmentsService {
     private readonly doctorScheduleRepo: IDoctorScheduleRepository,
     @Inject(DoctorTimeBlockRepository)
     private readonly timeBlockRepo: IDoctorTimeBlockRepository,
+    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   // CLI-56: valida antes de tocar disponibilidad/agenda — un doctorId que no
@@ -435,7 +437,7 @@ export class AppointmentsService {
     await this.assertNoOverlap(doctorId, start, durationMinutes, now);
 
     try {
-      return await this.appointmentRepo.createByDoctor({
+      const created = await this.appointmentRepo.createByDoctor({
         doctorId,
         patientId: input.patientId,
         treatmentId: input.treatmentId ?? null,
@@ -443,6 +445,12 @@ export class AppointmentsService {
         durationMinutes,
         notes: input.notes?.trim() || null,
       });
+      // Aviso push al paciente. No en un paciente sin cita (walk-in, CLI-264):
+      // está en la clínica en ese momento.
+      if (!input.walkIn) {
+        void this.notificationEvents.appointmentScheduled(created.id);
+      }
+      return created;
     } catch (error) {
       if (error instanceof PatientNotFoundError) {
         throw new NotFoundException(
@@ -507,6 +515,7 @@ export class AppointmentsService {
         'Solo se puede reprogramar una cita confirmada',
       );
     }
+    void this.notificationEvents.appointmentRescheduled(updated.id);
     return updated;
   }
 
@@ -536,6 +545,7 @@ export class AppointmentsService {
       reason?.trim() || null,
     );
     if (cancelled) {
+      void this.notificationEvents.appointmentCancelled(cancelled.id);
       return cancelled;
     }
     // Cambió entre la lectura y el UPDATE: si ya quedó cancelada, es el

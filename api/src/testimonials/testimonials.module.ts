@@ -5,9 +5,10 @@ import { TestimonialsService } from './application/testimonials.service';
 import { TestimonialRepository } from './domain/TestimonialRepository';
 import { PrismaTestimonialsRepository } from './infrastructure/persistence/prisma-testimonials.repository';
 import { AuthModule } from '../auth/auth.module';
+import { NotificationsCoreModule } from '../notifications/notifications-core.module';
 
 @Module({
-  imports: [AuthModule],
+  imports: [NotificationsCoreModule, AuthModule],
   controllers: [TestimonialsController, AdminTestimonialsController],
   providers: [
     TestimonialsService,

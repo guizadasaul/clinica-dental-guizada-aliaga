@@ -9,6 +9,7 @@ import type { QuotesService } from '../../quotes/application/quotes.service';
 import type { IQuoteRepository } from '../../quotes/domain/QuoteRepository';
 import type { Quote } from '../../quotes/domain/Quote';
 import type { QrCharge } from '../../quotes/domain/QrCharge';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 const NOW = new Date('2026-09-27T12:00:00Z');
 
@@ -68,11 +69,13 @@ describe('FinancesService', () => {
     getQrStatus: jest.fn(),
     cancelQr: jest.fn(),
   };
+  const notificationEvents = { qrChargePaid: jest.fn() };
   const service = new FinancesService(
     quotesService as unknown as QuotesService,
     quoteRepo as unknown as IQuoteRepository,
     readRepo,
     gateway,
+    notificationEvents as unknown as NotificationEvents,
   );
 
   beforeEach(() => jest.resetAllMocks());
@@ -244,6 +247,7 @@ describe('FinancesService', () => {
         quote: updated,
       });
       expect(quoteRepo.settleQrCharge).toHaveBeenCalledWith('charge-1');
+      expect(notificationEvents.qrChargePaid).toHaveBeenCalledWith('charge-1');
     });
 
     it('si otra verificación simultánea ya lo registró, devuelve el presupuesto actual', async () => {
@@ -256,6 +260,8 @@ describe('FinancesService', () => {
         status: 'paid',
         quote: quote(),
       });
+      // El aviso lo mandó la verificación que sí lo registró.
+      expect(notificationEvents.qrChargePaid).not.toHaveBeenCalled();
     });
   });
 

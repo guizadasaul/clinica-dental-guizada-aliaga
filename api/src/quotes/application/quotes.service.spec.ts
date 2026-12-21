@@ -11,6 +11,18 @@ import { TreatmentRepository } from '../../treatments/domain/TreatmentRepository
 import type { Treatment } from '../../treatments/domain/Treatment';
 import { PatientRepository } from '../../patients/domain/PatientRepository';
 import { ExchangeRateProvider } from '../../exchange-rate/domain/ExchangeRateProvider';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
+
+const mockNotificationEvents = {
+  bookingConfirmed: jest.fn(),
+  appointmentScheduled: jest.fn(),
+  appointmentRescheduled: jest.fn(),
+  appointmentCancelled: jest.fn(),
+  quoteShared: jest.fn(),
+  qrChargePaid: jest.fn(),
+  testimonialSubmitted: jest.fn(),
+  doctorActivated: jest.fn(),
+};
 
 function fakeQuote(overrides: Partial<Quote> = {}): Quote {
   return {
@@ -111,6 +123,7 @@ describe('QuotesService', () => {
         { provide: TreatmentRepository, useValue: mockTreatmentRepo },
         { provide: PatientRepository, useValue: mockPatientRepo },
         { provide: ExchangeRateProvider, useValue: mockExchangeRateProvider },
+        { provide: NotificationEvents, useValue: mockNotificationEvents },
       ],
     }).compile();
     service = module.get(QuotesService);
@@ -546,6 +559,24 @@ describe('QuotesService', () => {
 
       expect(mockQuoteRepo.share).toHaveBeenCalledWith('quote-1');
       expect(shared.sharedAt).toBeInstanceOf(Date);
+      expect(mockNotificationEvents.quoteShared).toHaveBeenCalledWith(
+        'quote-1',
+      );
+    });
+
+    it('volver a compartir después de editar no avisa otra vez al paciente', async () => {
+      mockQuoteRepo.findById.mockResolvedValue({
+        ...withItem,
+        sharedAt: new Date('2026-12-01T12:00:00Z'),
+      });
+      mockQuoteRepo.share.mockResolvedValue({
+        ...withItem,
+        sharedAt: new Date('2026-12-01T12:00:00Z'),
+      });
+
+      await service.share('quote-1');
+
+      expect(mockNotificationEvents.quoteShared).not.toHaveBeenCalled();
     });
 
     it('share responde 404 si el presupuesto no existe', async () => {
