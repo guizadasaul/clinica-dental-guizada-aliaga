@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
 import { PwaSheetComponent } from '../pwa-sheet/pwa-sheet';
 
-/** Donde se dibuja la hoja de la app instalable: en la raíz, encima de todo. */
+/** Donde se dibuja la hoja de la app instalable: en la raíz, encima del resto de la pantalla. */
 @Component({
   selector: 'app-pwa-sheet-host',
   standalone: true,

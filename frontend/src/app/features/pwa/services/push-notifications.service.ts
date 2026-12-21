@@ -134,11 +134,9 @@ export class PushNotificationsService {
   }
 
   private async loadConfig(): Promise<PushConfig | null> {
-    if (!this.config) {
-      this.config = await firstValueFrom(this.http.get<PushConfig>(`${this.base}/config`)).catch(
-        () => null,
-      );
-    }
+    this.config ??= await firstValueFrom(this.http.get<PushConfig>(`${this.base}/config`)).catch(
+      () => null,
+    );
     return this.config;
   }
 

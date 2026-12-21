@@ -10,6 +10,10 @@ html {
   font-family: var(--font-body);
   background: var(--color-bg);
   color: var(--color-text);
+  // Sin el destello gris que el navegador pinta sobre lo que se toca: delata
+  // que es una web, y los botones ya tienen su propio estado al tocarlos.
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
 
 *, *::before, *::after {
@@ -23,13 +27,6 @@ body {
 }
 
 // === APP INSTALADA EN EL CELULAR (PWA) ===
-// Sin el destello gris que el navegador pinta sobre lo que se toca: delata
-// que es una web, y los botones ya tienen su propio estado al tocarlos.
-html {
-  -webkit-tap-highlight-color: transparent;
-  -webkit-text-size-adjust: 100%;
-}
-
 // Sin la espera del doble toque (zoom) antes del clic.
 a,
 button,
