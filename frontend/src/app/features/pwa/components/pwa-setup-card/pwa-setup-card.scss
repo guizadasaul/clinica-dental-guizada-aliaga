@@ -95,7 +95,7 @@
   flex-shrink: 0;
   gap: var(--space-2);
 
-  // En el celular la acción principal queda arriba y a todo el ancho.
+  // En el celular la acción principal queda arriba, de borde a borde.
   @include bp.down(md) {
     flex-direction: column-reverse;
     align-items: stretch;
