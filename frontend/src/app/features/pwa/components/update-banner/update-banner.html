@@ -1,0 +1,16 @@
+@if (updates.updateReady()) {
+  <div class="update" role="status">
+    <p class="update__text">Hay una versión nueva de la app.</p>
+    <button type="button" class="update__btn" [disabled]="updating()" (click)="update()">
+      {{ updating() ? 'Actualizando…' : 'Actualizar' }}
+    </button>
+    <button
+      type="button"
+      class="update__close"
+      aria-label="Cerrar aviso de versión nueva"
+      (click)="updates.dismiss()"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">close</span>
+    </button>
+  </div>
+}

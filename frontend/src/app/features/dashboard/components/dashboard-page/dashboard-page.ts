@@ -1,18 +1,25 @@
 import {
   Component,
   ChangeDetectionStrategy,
+  DOCUMENT,
+  DestroyRef,
   inject,
   computed,
+  effect,
   signal,
   HostListener,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientDashboardComponent } from '../patient-dashboard/patient-dashboard';
 import { DoctorDashboardComponent } from '../doctor-dashboard/doctor-dashboard';
 import { AdminDashboardComponent } from '../admin-dashboard/admin-dashboard';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
+import { UpdateBannerComponent } from '../../../pwa/components/update-banner/update-banner';
+
+/** Color de la barra del navegador en el panel: el negro de su barra superior. */
+const PANEL_THEME_COLOR = '#000000';
 
 interface NavItem {
   readonly icon: string;
@@ -53,6 +60,7 @@ const ADMIN_NAV: NavItem[] = [
     AdminDashboardComponent,
     LogoComponent,
     ChatWidgetComponent,
+    UpdateBannerComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -60,6 +68,7 @@ const ADMIN_NAV: NavItem[] = [
 export class DashboardPageComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly user = this.authService.currentUser;
   protected readonly activeNav = signal('home');
@@ -100,6 +109,33 @@ export class DashboardPageComponent {
     return name.split(' ')[0];
   });
 
+  constructor() {
+    this.useDarkThemeColor();
+
+    // Enlace directo a una sección (`/dashboard?seccion=schedule`): lo usan
+    // los avisos push para abrir donde está lo que avisan. Se aplica cuando
+    // se conoce el rol (la key tiene que existir en su menú) y se limpia de la
+    // URL, para que recargar o volver no fuerce otra vez esa sección.
+    const requested = this.route.snapshot.queryParamMap.get('seccion');
+    if (requested) {
+      const applied = effect(() => {
+        if (this.role() === null) {
+          return;
+        }
+        if (this.navItems().some((item) => item.key === requested)) {
+          this.activeNav.set(requested);
+        }
+        applied.destroy();
+        void this.router.navigate([], {
+          relativeTo: this.route,
+          queryParams: { seccion: null },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        });
+      });
+    }
+  }
+
   protected setActive(key: string): void {
     this.activeNav.set(key);
     this.sidebarOpen.set(false);
@@ -113,6 +149,23 @@ export class DashboardPageComponent {
   @HostListener('document:keydown.escape')
   protected closeSidebar(): void {
     this.sidebarOpen.set(false);
+  }
+
+  /**
+   * En el navegador del celular, la barra de arriba toma el negro del panel
+   * mientras se lo ve (la landing usa el crema de index.html) y lo devuelve al
+   * salir. Instalada, la app ya usa el negro (ver index.html).
+   */
+  private useDarkThemeColor(): void {
+    const meta = inject(DOCUMENT).querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]:not([media])',
+    );
+    if (!meta) {
+      return;
+    }
+    const previous = meta.content;
+    meta.content = PANEL_THEME_COLOR;
+    inject(DestroyRef).onDestroy(() => (meta.content = previous));
   }
 
   protected async logout(): Promise<void> {

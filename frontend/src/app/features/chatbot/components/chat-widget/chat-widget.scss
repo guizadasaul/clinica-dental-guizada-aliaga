@@ -7,7 +7,8 @@ $z-widget: 60;
 :host {
   position: fixed;
   right: var(--space-4);
-  bottom: var(--space-4);
+  // En la app instalada del iPhone, por encima de la barra de inicio.
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
   z-index: $z-widget;
   display: flex;
   flex-direction: column;

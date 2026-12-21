@@ -22,6 +22,39 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+// === APP INSTALADA EN EL CELULAR (PWA) ===
+// Sin el destello gris que el navegador pinta sobre lo que se toca: delata
+// que es una web, y los botones ya tienen su propio estado al tocarlos.
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+// Sin la espera del doble toque (zoom) antes del clic.
+a,
+button,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+// Mantener el dedo sobre un botón no selecciona su texto ni abre el menú de
+// copiar. Solo en controles: el texto de las páginas se sigue pudiendo copiar.
+button,
+[role='button'] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+// Instalada, la app no rebota ni recarga al tirar hacia abajo: el panel tiene
+// sus propias zonas con scroll. En el navegador la landing queda como siempre.
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+}
+
 // === CAMPOS EN EL CELULAR (CLI-247) ===
 // iOS hace zoom a la página al enfocar un campo con letra de menos de 16 px, y
 // no vuelve solo. !important porque cada componente fija su propio tamaño.
