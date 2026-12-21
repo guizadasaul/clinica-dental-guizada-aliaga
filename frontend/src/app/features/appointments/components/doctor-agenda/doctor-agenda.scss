@@ -124,7 +124,7 @@
     position: fixed;
     right: var(--space-6);
     // Por encima del botón flotante del chat, que ocupa la esquina.
-    bottom: calc(var(--space-6) + 4.5rem);
+    bottom: calc(var(--space-6) + 4.5rem + env(safe-area-inset-bottom, 0px));
     z-index: 50;
     display: flex;
     flex-direction: column;
@@ -181,7 +181,7 @@
   // Flotante: si empujara la grilla, al desaparecer la movería bajo el cursor.
   &__notice {
     position: fixed;
-    bottom: var(--space-6);
+    bottom: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
     left: 50%;
     z-index: 50;
     transform: translateX(-50%);

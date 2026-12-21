@@ -17,6 +17,7 @@ import { PatientInviteRepository } from '../patient-invites/domain/PatientInvite
 import { EmailSender } from '../patient-invites/domain/EmailSender';
 import { PrismaPatientInviteRepository } from '../patient-invites/infrastructure/persistence/prisma-patient-invite.repository';
 import { ResendEmailSender } from '../patient-invites/infrastructure/email/resend-email-sender';
+import { NotificationsCoreModule } from '../notifications/notifications-core.module';
 
 /**
  * patient-invites (CLI-13) vive acá adentro a propósito, sin su propio
@@ -28,6 +29,7 @@ import { ResendEmailSender } from '../patient-invites/infrastructure/email/resen
  * cambia dónde se registran sus providers/controllers en Nest.
  */
 @Module({
+  imports: [NotificationsCoreModule],
   controllers: [
     AuthController,
     PublicPhoneRegistrationController,

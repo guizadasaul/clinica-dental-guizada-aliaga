@@ -3,6 +3,18 @@ import { Test } from '@nestjs/testing';
 import { TestimonialsService } from './testimonials.service';
 import { TestimonialRepository } from '../domain/TestimonialRepository';
 import type { Testimonial } from '../domain/Testimonial';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
+
+const mockNotificationEvents = {
+  bookingConfirmed: jest.fn(),
+  appointmentScheduled: jest.fn(),
+  appointmentRescheduled: jest.fn(),
+  appointmentCancelled: jest.fn(),
+  quoteShared: jest.fn(),
+  qrChargePaid: jest.fn(),
+  testimonialSubmitted: jest.fn(),
+  doctorActivated: jest.fn(),
+};
 
 const mockRepo = {
   create: jest.fn(),
@@ -28,6 +40,7 @@ describe('TestimonialsService', () => {
       providers: [
         TestimonialsService,
         { provide: TestimonialRepository, useValue: mockRepo },
+        { provide: NotificationEvents, useValue: mockNotificationEvents },
       ],
     }).compile();
     service = module.get(TestimonialsService);
@@ -51,6 +64,10 @@ describe('TestimonialsService', () => {
 
       expect(mockRepo.create).toHaveBeenCalledWith(validRequest);
       expect(result).toBe(persisted);
+      // Aviso push al admin: queda uno por aprobar.
+      expect(mockNotificationEvents.testimonialSubmitted).toHaveBeenCalledWith(
+        'Laura',
+      );
     });
 
     it('no persiste y devuelve un testimonio sintético si el honeypot vino lleno', async () => {
@@ -76,6 +93,10 @@ describe('TestimonialsService', () => {
 
       expect(mockRepo.create).not.toHaveBeenCalled();
       expect(result.id).toBeDefined();
+      // Un bot no le manda avisos al admin.
+      expect(
+        mockNotificationEvents.testimonialSubmitted,
+      ).not.toHaveBeenCalled();
     });
 
     it('persiste si elapsedMs no vino (cliente sin JS / caller directo)', async () => {

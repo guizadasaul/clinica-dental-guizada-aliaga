@@ -17,6 +17,18 @@ import {
 } from '../../appointments/domain/Appointment';
 import { TreatmentRepository } from '../../treatments/domain/TreatmentRepository';
 import type { Treatment } from '../../treatments/domain/Treatment';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
+
+const mockNotificationEvents = {
+  bookingConfirmed: jest.fn(),
+  appointmentScheduled: jest.fn(),
+  appointmentRescheduled: jest.fn(),
+  appointmentCancelled: jest.fn(),
+  quoteShared: jest.fn(),
+  qrChargePaid: jest.fn(),
+  testimonialSubmitted: jest.fn(),
+  doctorActivated: jest.fn(),
+};
 
 const mockGateway = {
   generateQr: jest.fn(),
@@ -127,6 +139,7 @@ describe('PaymentsService', () => {
         },
         { provide: HoldExpiryScheduler, useValue: mockHoldExpiryScheduler },
         { provide: QrChargeReconciler, useValue: mockQrChargeReconciler },
+        { provide: NotificationEvents, useValue: mockNotificationEvents },
       ],
     }).compile();
     service = module.get(PaymentsService);
@@ -303,6 +316,11 @@ describe('PaymentsService', () => {
       await service.handleBanecoNotification('qr-1');
 
       expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledTimes(1);
+      // Aviso push al doctor y al paciente (PWA), una sola vez.
+      expect(mockNotificationEvents.bookingConfirmed).toHaveBeenCalledTimes(1);
+      expect(mockNotificationEvents.bookingConfirmed).toHaveBeenCalledWith(
+        'appt-1',
+      );
       expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
         expect.objectContaining({
           appointmentId: 'appt-1',
@@ -383,6 +401,8 @@ describe('PaymentsService', () => {
       await expect(
         service.handleBanecoNotification('qr-1'),
       ).resolves.toBeUndefined();
+      // La confirmación la hizo el primer webhook: el aviso ya salió.
+      expect(mockNotificationEvents.bookingConfirmed).not.toHaveBeenCalled();
     });
 
     it('flags for manual review and does NOT create User/Patient when paid after the hold expired', async () => {

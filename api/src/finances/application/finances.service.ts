@@ -26,6 +26,7 @@ import {
 import { FinancesReadRepository } from '../domain/FinancesReadRepository';
 import type { IFinancesReadRepository } from '../domain/FinancesReadRepository';
 import type { PatientBalance } from '../domain/PatientBalance';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 export interface PatientFinanceDetail {
   patientId: string;
@@ -89,6 +90,7 @@ export class FinancesService {
     private readonly readRepo: IFinancesReadRepository,
     @Inject(PaymentGateway)
     private readonly gateway: IPaymentGateway,
+    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   listPatients(search?: string): Promise<PatientBalance[]> {
@@ -345,11 +347,14 @@ export class FinancesService {
       );
       return null;
     }
-    // null = otra verificación simultánea ya lo registró: mismo resultado.
-    return (
-      (await this.quoteRepo.settleQrCharge(charge.id)) ??
-      (await this.quotesService.findById(charge.quoteId))
-    );
+    // null = otra verificación simultánea ya lo registró: mismo resultado
+    // (y el aviso ya lo mandó esa otra).
+    const settled = await this.quoteRepo.settleQrCharge(charge.id);
+    if (settled) {
+      void this.notificationEvents.qrChargePaid(charge.id);
+      return settled;
+    }
+    return this.quotesService.findById(charge.quoteId);
   }
 
   private async requireCharge(chargeId: string): Promise<QrCharge> {

@@ -1,11 +1,14 @@
-import { Component, signal } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { By } from '@angular/platform-browser';
 import { DashboardPageComponent } from './dashboard-page';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
+import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
+import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
 
 @Component({ selector: 'app-home-stub', standalone: true, template: 'inicio' })
 class HomeStub {}
@@ -13,6 +16,18 @@ class HomeStub {}
 class SectionStub {}
 @Component({ selector: 'app-chat-widget', standalone: true, template: 'asistente' })
 class ChatWidgetStub {}
+@Component({ selector: 'app-pwa-setup-card', standalone: true, template: 'tarjeta app' })
+class PwaSetupCardStub {
+  readonly role = input<string>();
+}
+@Component({
+  selector: 'app-pwa-sidebar-actions',
+  standalone: true,
+  template: '<button type="button" class="pwa-row">Notificaciones</button>',
+})
+class PwaSidebarActionsStub {
+  readonly variant = input<'sidebar' | 'menu'>('sidebar');
+}
 
 type Role = 'patient' | 'odontologist' | 'admin';
 
@@ -60,8 +75,8 @@ async function setup(options: SetupOptions = {}) {
     ],
   });
   TestBed.overrideComponent(DashboardPageComponent, {
-    remove: { imports: [ChatWidgetComponent] },
-    add: { imports: [ChatWidgetStub] },
+    remove: { imports: [ChatWidgetComponent, PwaSetupCardComponent, PwaSidebarActionsComponent] },
+    add: { imports: [ChatWidgetStub, PwaSetupCardStub, PwaSidebarActionsStub] },
   });
   const harness = await RouterTestingHarness.create(options.url ?? '/dashboard');
   await Promise.resolve();
@@ -190,6 +205,54 @@ describe('DashboardPageComponent', () => {
       open();
       await harness.navigateByUrl('/dashboard/agenda');
       harness.detectChanges();
+      expect(root.querySelector('.account__menu')).toBeNull();
+    });
+  });
+
+  describe('app instalable', () => {
+    it('en Inicio aparece la tarjeta para instalar la app y activar avisos, con el rol', async () => {
+      const { harness } = await setup({ role: 'patient' });
+
+      const card = harness.fixture.debugElement.query(By.directive(PwaSetupCardStub));
+      expect((card.componentInstance as PwaSetupCardStub).role()).toBe('patient');
+    });
+
+    it('en una sección no hay tarjeta', async () => {
+      const { root } = await setup({ url: '/dashboard/agenda' });
+
+      expect(root.querySelector('app-pwa-setup-card')).toBeNull();
+    });
+
+    it('al volver a Inicio desde una sección, la tarjeta vuelve', async () => {
+      const { root, harness } = await setup({ url: '/dashboard/agenda' });
+
+      await harness.navigateByUrl('/dashboard');
+      harness.detectChanges();
+
+      expect(root.querySelector('app-pwa-setup-card')).not.toBeNull();
+    });
+
+    it('en el pie del menú lateral, Notificaciones e Instalar app van justo antes de Cerrar sesión', async () => {
+      const { root } = await setup();
+
+      const actions = root.querySelector('.sidebar__footer app-pwa-sidebar-actions');
+      expect(actions).not.toBeNull();
+      expect(actions?.nextElementSibling?.classList.contains('sidebar__logout')).toBe(true);
+    });
+
+    it('en el menú de la cuenta del celular van como ítems de menú, y tocarlos lo cierra', async () => {
+      const { root, harness } = await setup();
+      root.querySelector<HTMLButtonElement>('.account__trigger')!.click();
+      harness.detectChanges();
+
+      const inMenu = harness.fixture.debugElement
+        .queryAll(By.directive(PwaSidebarActionsStub))
+        .find((el) => (el.componentInstance as PwaSidebarActionsStub).variant() === 'menu');
+      expect(inMenu?.nativeElement.closest('.account__menu')).not.toBeNull();
+
+      (inMenu!.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.pwa-row')!.click();
+      harness.detectChanges();
+
       expect(root.querySelector('.account__menu')).toBeNull();
     });
   });

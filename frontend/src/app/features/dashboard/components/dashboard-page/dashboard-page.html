@@ -52,6 +52,7 @@
           <p class="sidebar__user-role">{{ roleLabel() }}</p>
         </div>
       </div>
+      <app-pwa-sidebar-actions />
       <button type="button" class="sidebar__logout" (click)="logout()">
         <span class="material-symbols-outlined" aria-hidden="true">logout</span>
         Cerrar sesión
@@ -95,6 +96,7 @@
                 {{ item.label }}
               </a>
             }
+            <app-pwa-sidebar-actions variant="menu" (click)="closeAccount()" />
             <button type="button" class="account__item account__item--logout" role="menuitem" (click)="logout()">
               <span class="material-symbols-outlined" aria-hidden="true">logout</span>
               Cerrar sesión
@@ -118,6 +120,12 @@
             <div class="layout__spinner" aria-hidden="true"></div>
             <p>Cargando tu panel...</p>
           </div>
+        }
+      }
+      <!-- App instalable: instalar y activar avisos, solo en Inicio -->
+      @if (isHome()) {
+        @if (role(); as currentRole) {
+          <app-pwa-setup-card [role]="currentRole" />
         }
       }
       <router-outlet />

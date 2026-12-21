@@ -13,9 +13,11 @@ import { FinancesModule } from '../finances/finances.module';
 import { WebConsultationReconciler } from './application/web-consultation-reconciler.service';
 import { WebConsultationRepository } from './domain/WebConsultationRepository';
 import { PrismaWebConsultationRepository } from './infrastructure/persistence/prisma-web-consultation.repository';
+import { NotificationsCoreModule } from '../notifications/notifications-core.module';
 
 @Module({
   imports: [
+    NotificationsCoreModule,
     ScheduleModule.forRoot(),
     AppointmentsModule,
     TreatmentsModule,

@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AuthService } from './auth.service';
 import { SUPABASE_CLIENT } from '../../core/supabase/supabase.client';
+import { BEFORE_LOGOUT } from './before-logout.token';
 
 type AuthChangeCallback = (event: string, session: { user: { id: string } } | null) => void;
 
@@ -61,13 +62,14 @@ describe('AuthService', () => {
     localStorage.clear();
   });
 
-  function setup() {
+  function setup(beforeLogout: Array<() => Promise<void>> = []) {
     const fakeSupabase = createFakeSupabaseClient();
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: SUPABASE_CLIENT, useValue: fakeSupabase.client },
+        ...beforeLogout.map((task) => ({ provide: BEFORE_LOGOUT, multi: true, useValue: task })),
       ],
     });
     const service = TestBed.inject(AuthService);
@@ -353,6 +355,32 @@ describe('AuthService', () => {
       await service.logout();
 
       expect(await service.hasRecoverySession()).toBe(false);
+      expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'global' });
+    });
+
+    it('antes de cerrar sesión corre las tareas previas (con el token todavía válido)', async () => {
+      const order: string[] = [];
+      const { service, fakeSupabase } = setup([
+        async () => {
+          order.push('avisos');
+        },
+      ]);
+      const signOut = fakeSupabase.client.auth.signOut;
+      fakeSupabase.client.auth.signOut = async (options?: SignOutOptions) => {
+        order.push('signOut');
+        return signOut(options);
+      };
+
+      await service.logout();
+
+      expect(order).toEqual(['avisos', 'signOut']);
+    });
+
+    it('si una tarea previa falla, la sesión se cierra igual', async () => {
+      const { service, fakeSupabase } = setup([() => Promise.reject(new Error('sin red'))]);
+
+      await service.logout();
+
       expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'global' });
     });
 

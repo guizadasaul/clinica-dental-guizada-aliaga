@@ -22,6 +22,7 @@ import { ExchangeRateProvider } from '../../exchange-rate/domain/ExchangeRatePro
 import type { ExchangeRateProvider as IExchangeRateProvider } from '../../exchange-rate/domain/ExchangeRateProvider';
 import { buildQuoteLine, priceInBob } from './quote-pricing';
 import { chargedLines } from './charged-lines';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 interface AddQuoteItemInput {
   treatmentId: string;
@@ -48,6 +49,7 @@ export class QuotesService {
     private readonly patientRepo: IPatientRepository,
     @Inject(ExchangeRateProvider)
     private readonly exchangeRateProvider: IExchangeRateProvider,
+    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   async createForPatient(patientId: string, notes?: string): Promise<Quote> {
@@ -160,7 +162,13 @@ export class QuotesService {
         'No se puede compartir un presupuesto sin tratamientos',
       );
     }
-    return this.quoteRepo.share(quoteId);
+    const shared = await this.quoteRepo.share(quoteId);
+    // Aviso push al paciente solo la primera vez: volver a guardar y
+    // compartir después de editar no es un presupuesto nuevo.
+    if (!quote.sharedAt) {
+      void this.notificationEvents.quoteShared(quoteId);
+    }
+    return shared;
   }
 
   async removeItem(quoteId: string, itemId: string): Promise<Quote> {

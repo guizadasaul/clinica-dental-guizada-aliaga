@@ -22,6 +22,8 @@ import { AuthService } from '../../../../auth/application/auth.service';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
 import { ToastHostComponent } from '../../../../shared/ui/toast/toast-host';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
+import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
+import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 
 interface NavItem {
@@ -78,6 +80,11 @@ const ROLE_LABEL: Record<string, string> = {
   admin: 'Administrador',
 };
 
+/** ¿Es el Inicio del panel (/dashboard, sin sección)? */
+function isPanelHome(url: string): boolean {
+  return url.split(/[?#]/)[0] === '/dashboard';
+}
+
 /** ¿La pantalla abierta pide el margen de página? (`data: { page: true }` en su ruta). */
 function wantsPagePadding(root: ActivatedRouteSnapshot): boolean {
   let route: ActivatedRouteSnapshot | null = root;
@@ -98,6 +105,8 @@ function wantsPagePadding(root: ActivatedRouteSnapshot): boolean {
     LogoComponent,
     ChatWidgetComponent,
     ToastHostComponent,
+    PwaSetupCardComponent,
+    PwaSidebarActionsComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -158,6 +167,15 @@ export class DashboardPageComponent {
       map(() => wantsPagePadding(this.router.routerState.snapshot.root)),
     ),
     { initialValue: wantsPagePadding(this.router.routerState.snapshot.root) },
+  );
+
+  /** En Inicio va la tarjeta para instalar la app y activar los avisos. */
+  protected readonly isHome = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map(() => isPanelHome(this.router.url)),
+    ),
+    { initialValue: isPanelHome(this.router.url) },
   );
 
   protected readonly pendingTestimonials = this.testimonials.pendingCount;
