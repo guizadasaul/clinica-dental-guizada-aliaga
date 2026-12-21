@@ -6,7 +6,7 @@ import type { IPushSubscriptionRepository } from '../domain/PushSubscriptionRepo
 import type { PushMessage } from '../domain/PushMessage';
 
 /**
- * Manda un aviso push a todos los dispositivos de unas personas. Nunca lanza:
+ * Manda un aviso push a cada dispositivo de unas personas. Nunca lanza:
  * un aviso que no sale no puede romper la reserva, el pago ni nada de lo que
  * lo disparó. Los dispositivos que ya no existen se olvidan.
  */

@@ -69,7 +69,7 @@ export class PushSubscriptionsService {
     await this.subscriptions.deleteForUser(user.id, endpoint);
   }
 
-  /** «Enviar aviso de prueba» a todos los dispositivos de la persona. */
+  /** «Enviar aviso de prueba» a cada dispositivo de la persona. */
   async sendTest(authUserId: string): Promise<{ delivered: number }> {
     this.requireEnabled();
     const user = await this.requireUser(authUserId);

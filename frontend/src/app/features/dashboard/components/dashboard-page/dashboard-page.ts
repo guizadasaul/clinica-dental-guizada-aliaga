@@ -17,6 +17,9 @@ import { AdminDashboardComponent } from '../admin-dashboard/admin-dashboard';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
 import { UpdateBannerComponent } from '../../../pwa/components/update-banner/update-banner';
+import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
+import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
+import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 
 /** Color de la barra del navegador en el panel: el negro de su barra superior. */
 const PANEL_THEME_COLOR = '#000000';
@@ -61,6 +64,8 @@ const ADMIN_NAV: NavItem[] = [
     LogoComponent,
     ChatWidgetComponent,
     UpdateBannerComponent,
+    PwaSetupCardComponent,
+    PwaSidebarActionsComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -69,6 +74,7 @@ export class DashboardPageComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly push = inject(PushNotificationsService);
 
   protected readonly user = this.authService.currentUser;
   protected readonly activeNav = signal('home');
@@ -169,6 +175,9 @@ export class DashboardPageComponent {
   }
 
   protected async logout(): Promise<void> {
+    // Antes de cerrar la sesión (el borrado necesita el token): este
+    // dispositivo deja de recibir los avisos de la cuenta.
+    await this.push.forgetDevice();
     await this.authService.logout();
     await this.router.navigate(['/auth/login']);
   }

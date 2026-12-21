@@ -1,6 +1,6 @@
 @if (updates.updateReady()) {
-  <div class="update" role="status">
-    <p class="update__text">Hay una versión nueva de la app.</p>
+  <output class="update">
+    <span class="update__text">Hay una versión nueva de la app.</span>
     <button type="button" class="update__btn" [disabled]="updating()" (click)="update()">
       {{ updating() ? 'Actualizando…' : 'Actualizar' }}
     </button>
@@ -12,5 +12,5 @@
     >
       <span class="material-symbols-outlined" aria-hidden="true">close</span>
     </button>
-  </div>
+  </output>
 }

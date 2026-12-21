@@ -1,0 +1,78 @@
+@if (variant()) {
+  <div class="wrap">
+    @switch (variant()) {
+      @case ('install') {
+        <section class="card" aria-labelledby="pwa-card-title">
+          <div class="card__text">
+            <h2 id="pwa-card-title" class="card__title">
+              <span class="material-symbols-outlined card__icon" aria-hidden="true"
+                >install_mobile</span
+              >
+              Instala la app para recibir avisos
+            </h2>
+            <p class="card__body">
+              En el iPhone, los avisos llegan solo a la app instalada en la pantalla de inicio.
+              {{ benefit() }}
+            </p>
+          </div>
+          <div class="card__actions">
+            <button type="button" class="card__text-btn" (click)="notNow()">Ahora no</button>
+            <button type="button" class="card__primary" (click)="installSheetOpen.set(true)">
+              Cómo instalarla
+            </button>
+          </div>
+        </section>
+      }
+      @case ('enable') {
+        <section class="card" aria-labelledby="pwa-card-title">
+          <div class="card__text">
+            <h2 id="pwa-card-title" class="card__title">
+              <span class="material-symbols-outlined card__icon" aria-hidden="true"
+                >notifications</span
+              >
+              Activa los avisos
+            </h2>
+            <p class="card__body">{{ benefit() }}</p>
+          </div>
+          <div class="card__actions">
+            <button type="button" class="card__text-btn" (click)="notNow()">Ahora no</button>
+            @if (install.canPromptInstall()) {
+              <button type="button" class="card__ghost" (click)="installApp()">Instalar app</button>
+            }
+            <button type="button" class="card__primary" [disabled]="push.busy()" (click)="enable()">
+              {{ push.busy() ? 'Activando…' : 'Activar avisos' }}
+            </button>
+          </div>
+        </section>
+      }
+      @case ('enabled') {
+        <output class="card card--compact">
+          <span class="card__body card__body--strong">
+            <span class="material-symbols-outlined card__icon" aria-hidden="true"
+              >check_circle</span
+            >
+            Listo, te avisaremos en este dispositivo.
+          </span>
+          <button type="button" class="card__close" aria-label="Cerrar" (click)="closeOutcome()">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </output>
+      }
+      @case ('blocked') {
+        <output class="card card--compact">
+          <span class="card__body">
+            Los avisos quedaron bloqueados. Puedes activarlos en el menú, en
+            <strong>Notificaciones</strong>.
+          </span>
+          <button type="button" class="card__close" aria-label="Cerrar" (click)="closeOutcome()">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </output>
+      }
+    }
+  </div>
+}
+
+@if (installSheetOpen()) {
+  <app-pwa-sheet mode="install" (closed)="installSheetOpen.set(false)" />
+}

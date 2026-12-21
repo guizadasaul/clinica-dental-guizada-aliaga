@@ -28,8 +28,9 @@ describe('UpdateBannerComponent', () => {
   it('con versión nueva la anuncia sin robar el foco', () => {
     const { root } = setup(true);
 
+    // <output>: rol status nativo, se anuncia sin mover el foco.
     const banner = root.querySelector('.update');
-    expect(banner?.getAttribute('role')).toBe('status');
+    expect(banner?.tagName).toBe('OUTPUT');
     expect(banner?.textContent).toContain('Hay una versión nueva de la app.');
   });
 

@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { DashboardPageComponent } from './dashboard-page';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
+import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 
 @Component({ selector: 'app-patient-dashboard', standalone: true, template: 'panel paciente' })
 class PatientDashboardStub {
@@ -28,6 +29,14 @@ class ChatWidgetStub {}
 @Component({ selector: 'app-update-banner', standalone: true, template: '' })
 class UpdateBannerStub {}
 
+@Component({ selector: 'app-pwa-setup-card', standalone: true, template: 'tarjeta app' })
+class PwaSetupCardStub {
+  readonly role = input<string>();
+}
+
+@Component({ selector: 'app-pwa-sidebar-actions', standalone: true, template: '' })
+class PwaSidebarActionsStub {}
+
 type Role = 'patient' | 'odontologist' | 'admin';
 
 function setup(
@@ -37,12 +46,14 @@ function setup(
   const auth = { currentUser: signal(user), logout: vi.fn().mockResolvedValue(undefined) };
   const router = { navigate: vi.fn().mockResolvedValue(true) };
   const route = { snapshot: { queryParamMap: convertToParamMap(query) } };
+  const push = { forgetDevice: vi.fn().mockResolvedValue(undefined) };
   TestBed.configureTestingModule({
     imports: [DashboardPageComponent],
     providers: [
       { provide: AuthService, useValue: auth },
       { provide: Router, useValue: router },
       { provide: ActivatedRoute, useValue: route },
+      { provide: PushNotificationsService, useValue: push },
     ],
   });
   TestBed.overrideComponent(DashboardPageComponent, {
@@ -54,6 +65,8 @@ function setup(
         LogoComponent,
         ChatWidgetStub,
         UpdateBannerStub,
+        PwaSetupCardStub,
+        PwaSidebarActionsStub,
       ],
     },
   });
@@ -62,7 +75,7 @@ function setup(
   const root = fixture.nativeElement as HTMLElement;
   const navLabels = () =>
     Array.from(root.querySelectorAll('.sidebar__link')).map((b) => b.textContent?.trim());
-  return { fixture, root, auth, router, route, navLabels };
+  return { fixture, root, auth, router, route, push, navLabels };
 }
 
 const activeLabel = (root: HTMLElement) =>
@@ -182,9 +195,51 @@ describe('DashboardPageComponent', () => {
     root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
     await Promise.resolve();
     await Promise.resolve();
+    await Promise.resolve();
 
     expect(auth.logout).toHaveBeenCalled();
     expect(router.navigate).toHaveBeenCalledWith(['/auth/login']);
+  });
+
+  it('al cerrar sesión, el dispositivo deja de recibir avisos antes de perder el token', async () => {
+    const { root, auth, push } = setup({ role: 'patient' });
+    const order: string[] = [];
+    push.forgetDevice.mockImplementation(async () => {
+      order.push('avisos');
+    });
+    auth.logout.mockImplementation(async () => {
+      order.push('logout');
+    });
+
+    root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+    await vi.waitFor(() => expect(auth.logout).toHaveBeenCalled());
+
+    expect(order).toEqual(['avisos', 'logout']);
+  });
+
+  describe('app instalable', () => {
+    it('la tarjeta de instalar y activar avisos va solo en Inicio, con el rol', () => {
+      const { fixture, root } = setup({ role: 'odontologist' });
+
+      const card = fixture.debugElement.query(By.directive(PwaSetupCardStub));
+      expect(card.componentInstance.role()).toBe('odontologist');
+
+      root.querySelectorAll<HTMLButtonElement>('.sidebar__link')[1].click();
+      fixture.detectChanges();
+      expect(root.textContent).not.toContain('tarjeta app');
+    });
+
+    it('mientras no se sabe el rol no muestra la tarjeta', () => {
+      const { root } = setup(null);
+
+      expect(root.textContent).not.toContain('tarjeta app');
+    });
+
+    it('las filas de notificaciones e instalar van en el pie del menú', () => {
+      const { root } = setup({ role: 'admin' });
+
+      expect(root.querySelector('.sidebar__footer app-pwa-sidebar-actions')).not.toBeNull();
+    });
   });
 
   describe('enlace directo a una sección (?seccion=, lo usan los avisos push)', () => {
