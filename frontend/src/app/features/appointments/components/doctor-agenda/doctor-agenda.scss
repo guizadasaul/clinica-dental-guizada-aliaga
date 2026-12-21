@@ -91,6 +91,8 @@
     align-items: center;
     gap: var(--space-3);
     padding: 0.625rem 0.875rem 0.625rem 1rem;
+    width: max-content;
+    max-width: calc(100vw - 2rem);
     border-radius: var(--radius-full);
     background: var(--color-text);
     color: var(--color-cream);
@@ -99,6 +101,19 @@
 
     .material-symbols-outlined {
       font-size: 1.125rem;
+    }
+
+    // Celular: una franja a lo ancho arriba (con left: 50% se encogía a la
+    // mitad de la pantalla y el texto quedaba de a una palabra por línea).
+    @media (max-width: 767px) {
+      top: var(--space-2);
+      right: var(--space-3);
+      left: var(--space-3);
+      justify-content: space-between;
+      width: auto;
+      max-width: none;
+      border-radius: var(--radius-xl);
+      transform: none;
     }
   }
 
@@ -123,8 +138,9 @@
   &__followup {
     position: fixed;
     right: var(--space-6);
-    // Por encima del botón flotante del chat, que ocupa la esquina.
-    bottom: calc(var(--space-6) + 4.5rem + env(safe-area-inset-bottom, 0px));
+    // Por encima del botón flotante del chat, que ocupa la esquina (y en el
+    // celular está sobre la barra inferior).
+    bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-6) + 4.5rem + env(safe-area-inset-bottom, 0px));
     z-index: 50;
     display: flex;
     flex-direction: column;

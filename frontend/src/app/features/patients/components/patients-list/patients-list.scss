@@ -484,9 +484,28 @@
     font-size: var(--font-size-sm);
   }
 
+  // La acción que sigue, a lo ancho; "Ficha" y ⋮ juntos en la línea de abajo.
+  .patients-list__cell--actions > .patients-list__btn:first-child {
+    flex-basis: 100%;
+  }
+
   .patients-list__menu-trigger {
     width: 44px;
     height: 44px;
+  }
+
+  // Nombre y teléfono se tocan: 44 px de alto, no solo la línea de texto.
+  .patients-list__name-link,
+  .patients-list__phone {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .patients-list__phone {
+    border-bottom: 0;
+    text-decoration: underline dotted var(--color-gray-400);
+    text-underline-offset: 3px;
   }
 
   .patients-list__menu {

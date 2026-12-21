@@ -264,7 +264,8 @@ export class DoctorDashboardComponent implements OnInit {
       const shown = result.filter((a) => JOURNEY_STATUSES.has(a.status));
       this.items.set(shown);
       this.agendaFailed.set(false);
-      this.patchKpis({ todayAppointments: shown.filter((a) => a.status === 'confirmed').length });
+      // Las mismas que se ven en la jornada (y que cuenta el saludo): también las ya atendidas.
+      this.patchKpis({ todayAppointments: shown.length });
     } catch {
       this.items.set([]);
       this.agendaFailed.set(true);

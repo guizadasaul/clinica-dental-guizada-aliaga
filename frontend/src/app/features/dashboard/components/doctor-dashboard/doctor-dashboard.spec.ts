@@ -156,6 +156,21 @@ describe('DoctorDashboardComponent', () => {
         expect(patients.getAll).toHaveBeenCalledWith('doc-1');
       });
 
+      it('"Citas hoy" cuenta las mismas citas que la jornada y el saludo, también las ya atendidas', async () => {
+        const { fixture } = setup({
+          agenda: of([
+            agendaItem({ id: 'a', status: 'attended' }),
+            agendaItem({ id: 'b', status: 'no_show' }),
+            agendaItem({ id: 'c' }),
+            agendaItem({ id: 'd', status: 'cancelled' }),
+          ]),
+        });
+        await render(fixture);
+
+        expect(kpiText(fixture)[0]).toContain('3');
+        expect(text(fixture)).toContain('3 citas hoy');
+      });
+
       it('la KPI de la semana pide 7 días desde hoy', async () => {
         const { fixture, appointments } = setup();
         await render(fixture);
