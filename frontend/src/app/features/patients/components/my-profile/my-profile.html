@@ -1,6 +1,6 @@
 <div class="page">
   <div class="profile">
-    <app-page-header title="Mi perfil" [subtitle]="subtitle()" />
+    <app-page-header title="Mis datos" subtitle="Tu contacto y tu historia clínica inicial." />
 
     @switch (state().status) {
       @case ('loading') {
@@ -20,9 +20,20 @@
       }
       @default {
         @if (record(); as r) {
+          <app-my-contact [patient]="r.patient" />
+
+          <div class="profile__record-head">
+            <h2 class="section-title">Tu historia clínica inicial</h2>
+            @if (recordedLine(); as line) {
+              <p class="profile__muted">{{ line }}</p>
+            }
+          </div>
           <div class="profile__grid">
-            <section class="card" aria-labelledby="personal-title">
-              <h2 id="personal-title" class="section-title">Datos personales</h2>
+            <details class="card fold">
+              <summary class="fold__summary">
+                <h3 id="personal-title" class="fold__title">Datos personales</h3>
+                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
+              </summary>
               @if (personalFacts().length > 0) {
                 <dl class="facts">
                   @for (f of personalFacts(); track f.label) {
@@ -35,10 +46,13 @@
               } @else {
                 <p class="profile__muted">Sin datos registrados.</p>
               }
-            </section>
+            </details>
 
-            <section class="card" aria-labelledby="medical-title">
-              <h2 id="medical-title" class="section-title">Antecedentes médicos</h2>
+            <details class="card fold">
+              <summary class="fold__summary">
+                <h3 id="medical-title" class="fold__title">Antecedentes médicos</h3>
+                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
+              </summary>
               @if (r.medicalHistory; as mh) {
                 <dl class="facts">
                   <div class="facts__row">
@@ -81,10 +95,13 @@
               } @else {
                 <p class="profile__muted">Sin antecedentes registrados.</p>
               }
-            </section>
+            </details>
 
-            <section class="card" aria-labelledby="hygiene-title">
-              <h2 id="hygiene-title" class="section-title">Hábitos de higiene</h2>
+            <details class="card fold">
+              <summary class="fold__summary">
+                <h3 id="hygiene-title" class="fold__title">Hábitos de higiene</h3>
+                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
+              </summary>
               @if (r.hygieneHabits; as h) {
                 <dl class="facts">
                   @if (brushingLabel(h.brushingFrequency); as freq) {
@@ -103,10 +120,13 @@
               } @else {
                 <p class="profile__muted">Sin hábitos registrados.</p>
               }
-            </section>
+            </details>
 
-            <section class="card" aria-labelledby="exam-title">
-              <h2 id="exam-title" class="section-title">Examen clínico</h2>
+            <details class="card fold">
+              <summary class="fold__summary">
+                <h3 id="exam-title" class="fold__title">Examen clínico</h3>
+                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
+              </summary>
               @if (r.clinicalExam; as exam) {
                 <dl class="facts">
                   @for (f of clinicalFindings; track f.key) {
@@ -123,11 +143,14 @@
               } @else {
                 <p class="profile__muted">Sin examen clínico registrado.</p>
               }
-            </section>
+            </details>
           </div>
 
-          <section class="card" aria-labelledby="diagnosis-title">
-            <h2 id="diagnosis-title" class="section-title">Diagnóstico inicial</h2>
+          <details class="card fold">
+            <summary class="fold__summary">
+              <h3 id="diagnosis-title" class="fold__title">Diagnóstico inicial</h3>
+              <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
+            </summary>
             @if (r.initialDiagnosis; as dx) {
               <div class="diagnosis__chart">
                 <app-odontogram-chart
@@ -163,9 +186,14 @@
             } @else {
               <p class="profile__muted">Todavía no hay un diagnóstico registrado.</p>
             }
-          </section>
+          </details>
         }
       }
     }
+
+    <button type="button" class="profile__logout" (click)="logout()">
+      <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+      Cerrar sesión
+    </button>
   </div>
 </div>

@@ -29,6 +29,12 @@ export class AdminTestimonialsController {
     return this.testimonialsService.findPending();
   }
 
+  /** Los publicados, para poder ocultar uno que ya se aprobó. */
+  @Get('approved')
+  findApproved(): Promise<Testimonial[]> {
+    return this.testimonialsService.findApproved();
+  }
+
   @Patch(':id/status')
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,

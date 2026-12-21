@@ -1,0 +1,32 @@
+import type { Routes } from '@angular/router';
+import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
+
+/** Panel del administrador: Inicio (con los reportes) · Doctores · Comentarios. */
+export const adminRoutes: Routes = [
+  {
+    path: '',
+    title: 'Inicio',
+    loadComponent: () =>
+      import('../components/admin-dashboard/admin-dashboard').then((c) => c.AdminDashboardComponent),
+  },
+  // Reportes se unió con el inicio: los enlaces viejos llevan ahí.
+  { path: 'reportes', redirectTo: '' },
+  {
+    path: 'doctores',
+    title: 'Doctores',
+    data: { page: true },
+    canDeactivate: [unsavedChangesGuard],
+    loadComponent: () =>
+      import('../../admin/components/admin-doctors/admin-doctors').then((c) => c.AdminDoctorsComponent),
+  },
+  {
+    path: 'comentarios',
+    title: 'Comentarios',
+    data: { page: true },
+    loadComponent: () =>
+      import('../../testimonials/components/testimonial-review/testimonial-review').then(
+        (c) => c.TestimonialReviewComponent,
+      ),
+  },
+  { path: '**', redirectTo: '' },
+];

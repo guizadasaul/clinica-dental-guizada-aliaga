@@ -1,265 +1,285 @@
 import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { DashboardPageComponent } from './dashboard-page';
 import { AuthService } from '../../../../auth/application/auth.service';
-import { LogoComponent } from '../../../../shared/ui/logo/logo';
+import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
+import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
+import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
+import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
 
-@Component({ selector: 'app-patient-dashboard', standalone: true, template: 'panel paciente' })
-class PatientDashboardStub {
-  readonly activeNav = input('home');
-  readonly navChange = output<string>();
-}
-@Component({ selector: 'app-doctor-dashboard', standalone: true, template: 'panel doctor' })
-class DoctorDashboardStub {
-  readonly activeNav = input('home');
-  readonly navChange = output<string>();
-}
-@Component({ selector: 'app-admin-dashboard', standalone: true, template: 'panel admin' })
-class AdminDashboardStub {
-  readonly activeNav = input('home');
-  readonly navChange = output<string>();
-}
-
+@Component({ selector: 'app-home-stub', standalone: true, template: 'inicio' })
+class HomeStub {}
+@Component({ selector: 'app-section-stub', standalone: true, template: 'sección' })
+class SectionStub {}
 @Component({ selector: 'app-chat-widget', standalone: true, template: 'asistente' })
 class ChatWidgetStub {}
-
 @Component({ selector: 'app-pwa-setup-card', standalone: true, template: 'tarjeta app' })
 class PwaSetupCardStub {
   readonly role = input<string>();
 }
-
-@Component({ selector: 'app-pwa-sidebar-actions', standalone: true, template: '' })
-class PwaSidebarActionsStub {}
+@Component({
+  selector: 'app-pwa-sidebar-actions',
+  standalone: true,
+  template: '<button type="button" class="pwa-row" (click)="picked.emit()">Notificaciones</button>',
+})
+class PwaSidebarActionsStub {
+  readonly variant = input<'sidebar' | 'menu'>('sidebar');
+  readonly picked = output<void>();
+}
 
 type Role = 'patient' | 'odontologist' | 'admin';
 
-function setup(
-  user: { role: Role; displayName?: string | null; photoURL?: string | null } | null,
-  query: Record<string, string> = {},
-) {
-  const auth = { currentUser: signal(user), logout: vi.fn().mockResolvedValue(undefined) };
-  const router = { navigate: vi.fn().mockResolvedValue(true) };
-  const route = { snapshot: { queryParamMap: convertToParamMap(query) } };
+interface SetupOptions {
+  role?: Role | null;
+  displayName?: string | null;
+  photoURL?: string | null;
+  pendingTestimonials?: number | null;
+  /** El /auth/sync no termina nunca (sigue cargando). */
+  syncPending?: boolean;
+  url?: string;
+}
+
+async function setup(options: SetupOptions = {}) {
+  const role = options.role === undefined ? 'odontologist' : options.role;
+  const auth = {
+    currentUser: signal(
+      role === null
+        ? null
+        : { role, displayName: options.displayName ?? 'Ana Pérez', photoURL: options.photoURL ?? null },
+    ),
+    logout: vi.fn().mockResolvedValue(undefined),
+    waitForSync: vi.fn(() => (options.syncPending ? new Promise<void>(() => undefined) : Promise.resolve())),
+  };
+  const testimonials = {
+    pendingCount: signal<number | null>(options.pendingTestimonials ?? null),
+    refreshPendingCount: vi.fn(),
+  };
   TestBed.configureTestingModule({
-    imports: [DashboardPageComponent],
     providers: [
+      provideRouter([
+        {
+          path: 'dashboard',
+          component: DashboardPageComponent,
+          children: [
+            { path: '', component: HomeStub },
+            { path: 'agenda', component: SectionStub, data: { page: true } },
+            { path: 'citas', component: SectionStub, data: { page: true } },
+          ],
+        },
+        { path: 'auth/login', component: SectionStub },
+      ]),
       { provide: AuthService, useValue: auth },
-      { provide: Router, useValue: router },
-      { provide: ActivatedRoute, useValue: route },
+      { provide: TestimonialsService, useValue: testimonials },
     ],
   });
   TestBed.overrideComponent(DashboardPageComponent, {
-    set: {
-      imports: [
-        PatientDashboardStub,
-        DoctorDashboardStub,
-        AdminDashboardStub,
-        LogoComponent,
-        ChatWidgetStub,
-        PwaSetupCardStub,
-        PwaSidebarActionsStub,
-      ],
-    },
+    remove: { imports: [ChatWidgetComponent, PwaSetupCardComponent, PwaSidebarActionsComponent] },
+    add: { imports: [ChatWidgetStub, PwaSetupCardStub, PwaSidebarActionsStub] },
   });
-  const fixture = TestBed.createComponent(DashboardPageComponent);
-  fixture.detectChanges();
-  const root = fixture.nativeElement as HTMLElement;
-  const navLabels = () =>
-    Array.from(root.querySelectorAll('.sidebar__link')).map((b) => b.textContent?.trim());
-  return { fixture, root, auth, router, route, navLabels };
+  const harness = await RouterTestingHarness.create(options.url ?? '/dashboard');
+  await Promise.resolve();
+  harness.detectChanges();
+  const labels = (selector: string) =>
+    [...(harness.fixture.nativeElement as HTMLElement).querySelectorAll(selector)].map((l) =>
+      (l.querySelector('.sidebar__label, .bottom-nav__label') ?? l).textContent?.replace(/\s+/g, ' ').trim(),
+    );
+  return { harness, root: harness.fixture.nativeElement as HTMLElement, auth, testimonials, labels };
 }
 
-const activeLabel = (root: HTMLElement) =>
-  root.querySelector('.sidebar__link--active')?.textContent?.trim();
-
 describe('DashboardPageComponent', () => {
-  it('mientras no se sabe el rol, muestra "cargando" anunciado a lectores de pantalla', () => {
-    const { root } = setup(null);
+  it('mientras no se sabe el rol, dice que está cargando, anunciado a lectores de pantalla', async () => {
+    const { root } = await setup({ role: null, syncPending: true });
 
-    const loading = root.querySelector('.layout__loading');
-    expect(loading?.getAttribute('aria-live')).toBe('polite');
-    expect(root.textContent).toContain('Usuario');
+    const state = root.querySelector('.layout__state');
+    expect(state?.getAttribute('aria-live')).toBe('polite');
+    expect(state?.textContent).toContain('Cargando tu panel');
+  });
+
+  it('si el sync termina sin rol, explica que no se pudo cargar y deja reintentar', async () => {
+    const { root } = await setup({ role: null });
+
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('No pudimos cargar tu panel');
+    expect(root.querySelector('.layout__retry')).not.toBeNull();
   });
 
   it.each([
-    ['patient', 'panel paciente', 'Paciente', 'Mis Citas'],
-    ['odontologist', 'panel doctor', 'Odontólogo', 'Agenda'],
-    ['admin', 'panel admin', 'Administrador', 'Doctores'],
-  ] as const)(
-    'con rol %s muestra su panel, su etiqueta y su menú',
-    (role, panel, label, navItem) => {
-      const { root, navLabels } = setup({ role, displayName: 'Ana Pérez' });
+    ['odontologist', ['Inicio', 'Agenda', 'Pacientes', 'Finanzas'], 'Odontólogo'],
+    ['admin', ['Inicio', 'Doctores', 'Comentarios'], 'Administrador'],
+    ['patient', ['Inicio', 'Citas', 'Tratamientos', 'Pagos', 'Mis datos'], 'Paciente'],
+  ] as const)('con rol %s, el menú lateral y la barra inferior tienen los mismos destinos', async (role, items, label) => {
+    const { root, labels } = await setup({ role });
 
-      expect(root.textContent).toContain(panel);
-      expect(root.textContent).toContain(label);
-      expect(root.textContent).toContain('Ana');
-      expect(navLabels().join(' ')).toContain(navItem);
-    },
-  );
-
-  it('monta el asistente virtual en el panel', () => {
-    const { root } = setup({ role: 'patient' });
-
-    expect(root.querySelector('app-chat-widget')).not.toBeNull();
+    expect(labels('.sidebar__nav:not(.sidebar__nav--secondary) .sidebar__link')).toEqual(items);
+    expect(labels('.bottom-nav__item')).toEqual(items);
+    expect(root.querySelector('.bottom-nav')?.getAttribute('style')).toContain(`--nav-count: ${items.length}`);
+    expect(root.querySelector('.sidebar__user-role')?.textContent).toContain(label);
+    expect(root.querySelector('.sidebar__user-name')?.textContent).toContain('Ana Pérez');
   });
 
-  it('elegir una sección del menú la marca activa, se la pasa al panel y cierra el menú mobile', () => {
-    const { fixture, root } = setup({ role: 'odontologist' });
-    root.querySelector<HTMLButtonElement>('.topbar__menu-btn')!.click();
-    fixture.detectChanges();
-    expect(root.querySelector('.layout__overlay')).not.toBeNull();
+  it('Configuración del doctor va aparte, abajo en el menú lateral (no en la barra inferior)', async () => {
+    const { labels } = await setup();
 
-    const agenda = Array.from(root.querySelectorAll<HTMLButtonElement>('.sidebar__link')).find(
-      (b) => b.textContent?.includes('Agenda'),
-    )!;
-    agenda.click();
-    fixture.detectChanges();
-
-    expect(agenda.classList).toContain('sidebar__link--active');
-    expect(
-      fixture.debugElement.query(By.directive(DoctorDashboardStub)).componentInstance.activeNav(),
-    ).toBe('schedule');
-    expect(root.querySelector('.layout__overlay')).toBeNull();
+    expect(labels('.sidebar__nav--secondary .sidebar__link')).toEqual(['Configuración']);
+    expect(labels('.bottom-nav__item')).not.toContain('Configuración');
   });
 
-  // CLI-187: los reportes son solo del administrador.
-  it('el menú del doctor no tiene Reportes y el del administrador sí', () => {
-    const labels = (role: 'odontologist' | 'admin') => {
-      const { fixture } = setup({ role });
-      return [...(fixture.nativeElement as HTMLElement).querySelectorAll('.sidebar__link')].map(
-        (l) => l.textContent?.trim() ?? '',
-      );
-    };
+  it('marca la sección donde está, también en la barra inferior', async () => {
+    const { root } = await setup({ url: '/dashboard/agenda' });
 
-    expect(labels('odontologist').some((l) => l.includes('Reportes'))).toBe(false);
-    TestBed.resetTestingModule();
-    expect(labels('admin').some((l) => l.includes('Reportes'))).toBe(true);
-  });
-
-  it('el panel puede pedir cambiar de sección', () => {
-    const { fixture } = setup({ role: 'admin' });
-    const panel = fixture.debugElement.query(By.directive(AdminDashboardStub))
-      .componentInstance as AdminDashboardStub;
-
-    panel.navChange.emit('reports');
-    fixture.detectChanges();
-
-    expect(panel.activeNav()).toBe('reports');
-  });
-
-  it('el fondo oscuro del menú mobile lo cierra con click o con Escape', () => {
-    const { fixture, root } = setup({ role: 'patient' });
-    const open = () => {
-      root.querySelector<HTMLButtonElement>('.topbar__menu-btn')!.click();
-      fixture.detectChanges();
-    };
-
-    open();
-    root.querySelector<HTMLElement>('.layout__overlay')!.click();
-    fixture.detectChanges();
-    expect(root.querySelector('.layout__overlay')).toBeNull();
-
-    open();
-    root
-      .querySelector('.layout__overlay')!
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    fixture.detectChanges();
-    expect(root.querySelector('.layout__overlay')).toBeNull();
-
-    open();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    fixture.detectChanges();
-    expect(root.querySelector('.layout__overlay')).toBeNull();
-  });
-
-  it('muestra la foto del usuario si tiene', () => {
-    const { root } = setup({ role: 'patient', photoURL: 'https://foto/ana.png' });
-
-    expect(root.querySelector('.sidebar__avatar')?.getAttribute('src')).toBe(
-      'https://foto/ana.png',
+    const current = [...root.querySelectorAll('.bottom-nav__item[aria-current="page"] .bottom-nav__label')].map((a) =>
+      a.textContent?.trim(),
     );
+    expect(current).toEqual(['Agenda']);
+    expect(root.querySelector('.bottom-nav__item--active')?.textContent).toContain('Agenda');
+    // Inicio solo se marca en /dashboard.
+    expect(root.querySelector('.sidebar__link[aria-current="page"]')?.textContent).toContain('Agenda');
   });
 
-  it('cerrar sesión desloguea y lleva al login', async () => {
-    const { root, auth, router } = setup({ role: 'patient' });
+  it('las pantallas de sección llevan el margen de página; el inicio arma el suyo', async () => {
+    const home = await setup();
+    expect(home.root.querySelector('.layout__content')?.classList).not.toContain('page');
+    TestBed.resetTestingModule();
 
-    root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
-    await Promise.resolve();
-    await Promise.resolve();
+    const section = await setup({ url: '/dashboard/agenda' });
+    expect(section.root.querySelector('.layout__content')?.classList).toContain('page');
+  });
 
-    expect(auth.logout).toHaveBeenCalled();
-    expect(router.navigate).toHaveBeenCalledWith(['/auth/login']);
+  it('al admin le muestra cuántos comentarios hay por revisar', async () => {
+    const { root, testimonials } = await setup({ role: 'admin', pendingTestimonials: 3 });
+
+    expect(testimonials.refreshPendingCount).toHaveBeenCalled();
+    expect(root.querySelector('.bottom-nav .nav-badge')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('3 por revisar');
+  });
+
+  it('el doctor y el paciente no piden la cuenta de comentarios', async () => {
+    const { testimonials } = await setup({ role: 'patient' });
+
+    expect(testimonials.refreshPendingCount).not.toHaveBeenCalled();
+  });
+
+  describe('menú de la cuenta (celular)', () => {
+    it('el avatar lo abre con el nombre, el rol, Configuración y Cerrar sesión', async () => {
+      const { root, harness, labels } = await setup();
+      const trigger = root.querySelector<HTMLButtonElement>('.account__trigger')!;
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+      trigger.click();
+      harness.detectChanges();
+
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(root.querySelector('.account__who')?.textContent).toContain('Ana Pérez');
+      expect(labels('.account__item')).toEqual(['settings Configuración', 'logout Cerrar sesión']);
+    });
+
+    it('el paciente no tiene Configuración', async () => {
+      const { root, harness, labels } = await setup({ role: 'patient' });
+
+      root.querySelector<HTMLButtonElement>('.account__trigger')!.click();
+      harness.detectChanges();
+
+      expect(labels('.account__item')).toEqual(['logout Cerrar sesión']);
+    });
+
+    it('se cierra con Escape, tocando afuera o al navegar', async () => {
+      const { root, harness } = await setup();
+      const open = () => {
+        root.querySelector<HTMLButtonElement>('.account__trigger')!.click();
+        harness.detectChanges();
+      };
+
+      open();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      harness.detectChanges();
+      expect(root.querySelector('.account__menu')).toBeNull();
+
+      open();
+      root.querySelector<HTMLElement>('.account__menu')!.click();
+      harness.detectChanges();
+      expect(root.querySelector('.account__menu')).not.toBeNull();
+      document.body.click();
+      harness.detectChanges();
+      expect(root.querySelector('.account__menu')).toBeNull();
+
+      open();
+      await harness.navigateByUrl('/dashboard/agenda');
+      harness.detectChanges();
+      expect(root.querySelector('.account__menu')).toBeNull();
+    });
   });
 
   describe('app instalable', () => {
-    it('la tarjeta de instalar y activar avisos va solo en Inicio, con el rol', () => {
-      const { fixture, root } = setup({ role: 'odontologist' });
+    it('en Inicio aparece la tarjeta para instalar la app y activar avisos, con el rol', async () => {
+      const { harness } = await setup({ role: 'patient' });
 
-      const card = fixture.debugElement.query(By.directive(PwaSetupCardStub));
-      expect(card.componentInstance.role()).toBe('odontologist');
-
-      root.querySelectorAll<HTMLButtonElement>('.sidebar__link')[1].click();
-      fixture.detectChanges();
-      expect(root.textContent).not.toContain('tarjeta app');
+      const card = harness.fixture.debugElement.query(By.directive(PwaSetupCardStub));
+      expect((card.componentInstance as PwaSetupCardStub).role()).toBe('patient');
     });
 
-    it('mientras no se sabe el rol no muestra la tarjeta', () => {
-      const { root } = setup(null);
+    it('en una sección no hay tarjeta', async () => {
+      const { root } = await setup({ url: '/dashboard/agenda' });
 
-      expect(root.textContent).not.toContain('tarjeta app');
+      expect(root.querySelector('app-pwa-setup-card')).toBeNull();
     });
 
-    it('las filas de notificaciones e instalar van en el pie del menú', () => {
-      const { root } = setup({ role: 'admin' });
+    it('al volver a Inicio desde una sección, la tarjeta vuelve', async () => {
+      const { root, harness } = await setup({ url: '/dashboard/agenda' });
 
-      expect(root.querySelector('.sidebar__footer app-pwa-sidebar-actions')).not.toBeNull();
+      await harness.navigateByUrl('/dashboard');
+      harness.detectChanges();
+
+      expect(root.querySelector('app-pwa-setup-card')).not.toBeNull();
+    });
+
+    it('en el pie del menú lateral, Notificaciones e Instalar app van justo antes de Cerrar sesión', async () => {
+      const { root } = await setup();
+
+      const actions = root.querySelector('.sidebar__footer app-pwa-sidebar-actions');
+      expect(actions).not.toBeNull();
+      expect(actions?.nextElementSibling?.classList.contains('sidebar__logout')).toBe(true);
+    });
+
+    it('en el menú de la cuenta del celular van como ítems de menú, y tocarlos lo cierra', async () => {
+      const { root, harness } = await setup();
+      root.querySelector<HTMLButtonElement>('.account__trigger')!.click();
+      harness.detectChanges();
+
+      const inMenu = harness.fixture.debugElement
+        .queryAll(By.directive(PwaSidebarActionsStub))
+        .find((el) => (el.componentInstance as PwaSidebarActionsStub).variant() === 'menu');
+      expect(inMenu?.nativeElement.closest('.account__menu')).not.toBeNull();
+
+      (inMenu!.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.pwa-row')!.click();
+      harness.detectChanges();
+
+      expect(root.querySelector('.account__menu')).toBeNull();
     });
   });
 
-  describe('enlace directo a una sección (?seccion=, lo usan los avisos push)', () => {
-    it('abre la sección pedida y la quita de la URL sin sumar una entrada al historial', () => {
-      const { fixture, root, router, route } = setup(
-        { role: 'odontologist' },
-        { seccion: 'schedule' },
-      );
-      fixture.detectChanges();
+  it('sin foto muestra las iniciales sin el "Dr."; con foto, la foto', async () => {
+    const initials = await setup({ displayName: 'Dra. Lucía Mamani' });
+    expect(initials.root.querySelector('.account__avatar--initials')?.textContent?.trim()).toBe('LM');
+    TestBed.resetTestingModule();
 
-      expect(activeLabel(root)).toContain('Agenda');
-      expect(router.navigate).toHaveBeenCalledWith([], {
-        relativeTo: route,
-        queryParams: { seccion: null },
-        queryParamsHandling: 'merge',
-        replaceUrl: true,
-      });
-    });
+    const photo = await setup({ photoURL: 'https://example.com/foto.jpg' });
+    expect(photo.root.querySelector('img.account__avatar')?.getAttribute('src')).toBe('https://example.com/foto.jpg');
+  });
 
-    it('una sección que no existe en el menú de ese rol deja Inicio', () => {
-      const { fixture, root, router } = setup({ role: 'patient' }, { seccion: 'finances' });
-      fixture.detectChanges();
+  it('monta el asistente virtual en el panel', async () => {
+    const { root } = await setup();
 
-      expect(activeLabel(root)).toContain('Inicio');
-      expect(router.navigate).toHaveBeenCalledTimes(1);
-    });
+    expect(root.querySelector('app-chat-widget')?.textContent).toContain('asistente');
+  });
 
-    it('espera a conocer el rol antes de elegir la sección', () => {
-      const { fixture, root, auth, router } = setup(null, { seccion: 'testimonials' });
-      fixture.detectChanges();
-      expect(router.navigate).not.toHaveBeenCalled();
+  it('cerrar sesión desloguea y lleva al ingreso', async () => {
+    const { root, auth, harness } = await setup();
 
-      auth.currentUser.set({ role: 'admin' });
-      fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+    await harness.fixture.whenStable();
 
-      expect(activeLabel(root)).toContain('Comentarios');
-      expect(router.navigate).toHaveBeenCalledTimes(1);
-    });
-
-    it('sin ?seccion= no toca la URL', () => {
-      const { fixture, router } = setup({ role: 'admin' });
-      fixture.detectChanges();
-
-      expect(router.navigate).not.toHaveBeenCalled();
-    });
+    expect(auth.logout).toHaveBeenCalled();
+    expect(TestBed.inject(Router).url).toBe('/auth/login');
   });
 });

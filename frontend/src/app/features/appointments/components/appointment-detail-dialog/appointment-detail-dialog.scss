@@ -53,8 +53,10 @@
   color: var(--color-text-muted);
   cursor: pointer;
 
-  &:hover {
-    background: var(--color-surface-var);
+  @media (hover: hover) {
+    &:hover {
+      background: var(--color-surface-var);
+    }
   }
 
   &:focus-visible {
@@ -71,6 +73,63 @@
   font-family: var(--font-headline);
   font-size: var(--font-size-xl);
   color: var(--color-text);
+}
+
+.detail-modal__contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+
+.detail-modal__contact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-decoration: none;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+
+  &:active {
+    background: var(--color-surface-dim);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+.detail-modal__wa-icon {
+  font-size: 1.125rem;
+  color: #128c4a;
+}
+
+.detail-modal__hint-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+
+  .material-symbols-outlined {
+    font-size: 1rem;
+  }
 }
 
 .detail-modal__no-show {
@@ -189,6 +248,10 @@
   margin: 0;
   font-size: var(--font-size-sm);
   color: #92400e;
+
+  p {
+    margin: 0;
+  }
 }
 
 .detail-modal__actions {

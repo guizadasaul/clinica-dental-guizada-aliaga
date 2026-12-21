@@ -1,6 +1,6 @@
 <div class="page">
   <div class="history">
-    <app-page-header title="Mi historial" subtitle="Los tratamientos que recibiste en la clínica.">
+    <app-page-header title="Tratamientos" subtitle="Los tratamientos que recibiste en la clínica.">
       @if (categories().length > 1) {
         <label actions class="history__filter">
           <span class="history__sr">Filtrar por tipo de tratamiento</span>
@@ -16,6 +16,14 @@
 
     @if (loading()) {
       <p class="history__muted" aria-busy="true">Cargando tu historial...</p>
+    } @else if (noRecord()) {
+      <div class="history-empty">
+        <span class="material-symbols-outlined history-empty__icon" aria-hidden="true">assignment_ind</span>
+        <div>
+          <p class="history-empty__text">Todavía no tienes una ficha</p>
+          <p class="history-empty__sub">En tu primera visita el doctor la registra. Desde ahí verás aquí cada tratamiento.</p>
+        </div>
+      </div>
     } @else if (failed()) {
       <p class="history__error" role="alert">No pudimos cargar tu historial. Prueba de nuevo en un momento.</p>
     } @else if (total() === 0) {

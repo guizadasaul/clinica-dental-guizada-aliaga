@@ -52,6 +52,8 @@ export class RegisterTreatmentComponent {
   readonly patientId = input.required<string>();
   /** Texto del botón de volver: cambia según desde dónde se abrió (lista de pacientes o agenda). */
   readonly backLabel = input('Volver a la lista');
+  /** Para no registrar nada en la ficha equivocada: el nombre va bajo el título. */
+  readonly patientName = input<string | null>(null);
   readonly done = output<void>();
   readonly cancelled = output<void>();
 

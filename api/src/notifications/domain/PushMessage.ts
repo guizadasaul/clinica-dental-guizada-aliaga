@@ -5,7 +5,7 @@
 export interface PushMessage {
   title: string;
   body: string;
-  /** Adónde lleva tocarlo, dentro de la app (`/dashboard?seccion=…`). */
+  /** Adónde lleva tocarlo, dentro de la app (`/dashboard/agenda`, `/dashboard/citas`…). */
   url: string;
   /** Avisos con el mismo tag se reemplazan en el celular en vez de apilarse. */
   tag?: string;

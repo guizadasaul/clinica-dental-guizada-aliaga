@@ -1,6 +1,8 @@
 <div class="th">
 
-  <app-page-header title="Historial de tratamientos" backLabel="Volver a la lista" (back)="onClose()" />
+  @if (!embedded()) {
+    <app-page-header title="Historial de tratamientos" [backLabel]="backLabel()" (back)="onClose()" />
+  }
 
   @if (loading()) {
     <div class="th__state">

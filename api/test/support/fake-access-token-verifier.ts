@@ -10,11 +10,16 @@ import type { AuthenticatedUser } from '../../src/auth/domain/AuthenticatedUser'
 export class FakeAccessTokenVerifier implements AccessTokenVerifier {
   private readonly users = new Map<string, AuthenticatedUser>();
 
-  register(token: string, authUserId: string): void {
+  /** `claims`: el correo o teléfono con que entra esa cuenta, como en el JWT real. */
+  register(
+    token: string,
+    authUserId: string,
+    claims: { email?: string; phone?: string } = {},
+  ): void {
     this.users.set(token, {
       uid: authUserId,
-      email: null,
-      phone: null,
+      email: claims.email ?? null,
+      phone: claims.phone ?? null,
       displayName: null,
       photoUrl: null,
     });

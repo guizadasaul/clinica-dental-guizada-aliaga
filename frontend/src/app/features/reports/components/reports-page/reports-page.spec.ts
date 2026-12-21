@@ -177,8 +177,13 @@ describe('ReportsPageComponent', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 9, 5, 10));
+    // El último período elegido se recuerda: cada prueba arranca sin recuerdo.
+    localStorage.removeItem('cga.reportes.periodo');
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('arranca con los últimos 30 días, todos los doctores, y pide también el período anterior', async () => {
     const { fixture, reportsService, root } = setup();
@@ -344,5 +349,57 @@ describe('ReportsPageComponent', () => {
     root.querySelector<HTMLButtonElement>('.reports-page__retry')!.click();
     await settle(fixture);
     expect(reportsService.getOperational).toHaveBeenCalled();
+  });
+
+  describe('filtros en la URL y período recordado', () => {
+    it('con filtros iniciales arranca en ese período, doctor y pestaña', async () => {
+      const { fixture, reportsService, root } = setup();
+      fixture.componentRef.setInput('initialFilters', {
+        preset: 'custom',
+        from: '2026-09-01',
+        to: '2026-09-15',
+        doctorId: 'doctor-2',
+        tab: 'financial',
+      });
+      await settle(fixture);
+
+      expect(reportsService.getFinancial).toHaveBeenCalledWith({ from: '2026-09-01', to: '2026-09-15', doctorId: 'doctor-2' });
+      expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Financiero');
+    });
+
+    it('un rango personalizado inválido en la URL se ignora', async () => {
+      const { fixture, reportsService } = setup();
+      fixture.componentRef.setInput('initialFilters', { preset: 'custom', from: '2026-09-20', to: '2026-09-01' });
+      await settle(fixture);
+
+      expect(reportsService.getOperational).toHaveBeenCalledWith({ from: '2026-09-06', to: '2026-10-05' });
+    });
+
+    it('cada cambio avisa los filtros y recuerda el período para la próxima vez', async () => {
+      const { fixture, root } = setup();
+      const emitted: unknown[] = [];
+      fixture.componentInstance.filtersChange.subscribe((f) => emitted.push(f));
+      await settle(fixture);
+
+      buttonWithText(root, '.reports-page__preset', '7 días').click();
+      await settle(fixture);
+
+      expect(emitted.at(-1)).toEqual({ preset: '7d', from: null, to: null, doctorId: null, tab: 'operational' });
+      expect(localStorage.getItem('cga.reportes.periodo')).toBe('7d');
+
+      TestBed.resetTestingModule();
+      const again = setup();
+      await settle(again.fixture);
+      expect(again.root.querySelector('.reports-page__preset[aria-pressed="true"]')?.textContent).toContain('7 días');
+    });
+
+    it('incrustado en el inicio del admin, el título es una sección y no la cabecera de página', async () => {
+      const { fixture, root } = setup();
+      fixture.componentRef.setInput('embedded', true);
+      await settle(fixture);
+
+      expect(root.querySelector('app-page-header')).toBeNull();
+      expect(root.querySelector('h2')?.textContent).toContain('Cómo va la clínica');
+    });
   });
 });

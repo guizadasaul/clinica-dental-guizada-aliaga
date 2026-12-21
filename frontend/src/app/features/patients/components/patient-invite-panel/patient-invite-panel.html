@@ -2,7 +2,7 @@
   <app-page-header
     title="Enviar registro de paciente"
     subtitle="Le mandamos un link para que complete su registro. Al usarlo queda vinculado a esta ficha."
-    backLabel="Volver a la lista"
+    [backLabel]="backLabel()"
     (back)="onCancel()"
   />
 

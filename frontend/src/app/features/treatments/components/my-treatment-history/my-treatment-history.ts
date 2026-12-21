@@ -130,16 +130,22 @@ function toApplications(procedures: ToothProcedure[]): (ApplicationView & { iso:
 export class MyTreatmentHistoryComponent {
   private readonly treatmentsService = inject(TreatmentsService);
 
+  /** Todavía no tiene ficha (404): no es un error, se explica qué pasa. */
+  protected readonly noRecord = signal(false);
+
   /** undefined mientras carga; null si falló. */
   private readonly applications = toSignal(
     this.treatmentsService.getMyToothProcedures().pipe(
       map(toApplications),
-      catchError(() => of(null)),
+      catchError((error: { status?: number }) => {
+        this.noRecord.set(error?.status === 404);
+        return of(null);
+      }),
     ),
   );
 
   protected readonly loading = computed(() => this.applications() === undefined);
-  protected readonly failed = computed(() => this.applications() === null);
+  protected readonly failed = computed(() => this.applications() === null && !this.noRecord());
   protected readonly total = computed(() => this.applications()?.length ?? 0);
 
   /** Tipos presentes, en el orden en que aparecen, para el filtro. */

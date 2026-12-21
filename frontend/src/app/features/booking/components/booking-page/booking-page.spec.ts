@@ -6,6 +6,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { BookingPageComponent } from './booking-page';
 import { BookingService } from '../../services/booking.service';
 import type { Doctor } from '../../models/booking.model';
+import { signal } from '@angular/core';
+import { AuthService } from '../../../../auth/application/auth.service';
 
 const DOCTOR: Doctor = {
   id: 'doctor-1',
@@ -44,11 +46,13 @@ function createActivatedRouteStub(queryParams: Record<string, string> = {}) {
 function setup(
   bookingService: ReturnType<typeof createBookingServiceStub>,
   queryParams: Record<string, string> = {},
+  user: { role: string; displayName: string | null } | null = null,
 ) {
   TestBed.configureTestingModule({
     imports: [BookingPageComponent],
     providers: [
       provideTranslateService({ defaultLanguage: 'es' }),
+      { provide: AuthService, useValue: { currentUser: signal(user) } },
       { provide: BookingService, useValue: bookingService },
       { provide: ActivatedRoute, useValue: createActivatedRouteStub(queryParams) },
     ],
@@ -230,5 +234,57 @@ describe('BookingPageComponent', () => {
     expect(bookingService.getDoctors).toHaveBeenCalledTimes(1);
     expect(bookingService.holdSlot).toHaveBeenCalledWith(SLOT_ISO, 'doctor-1');
     expect(fixture.componentInstance['step']()).toBe('contact');
+  });
+
+  describe('con sesión iniciada', () => {
+    // 5 de enero de 2027, 10:00 en Bolivia.
+    const PATIENT_SLOT = '2027-01-05T14:00:00.000Z';
+
+    async function choosePatientSlot() {
+      const bookingService = createBookingServiceStub();
+      const fixture = setup(bookingService, {}, { role: 'patient', displayName: 'Ana Pérez' });
+      await settle(fixture);
+      fixture.componentInstance['onDoctorSelected']('doctor-1');
+      await settle(fixture);
+      await fixture.componentInstance['onSlotSelected'](PATIENT_SLOT);
+      await settle(fixture);
+      return { fixture, bookingService, root: fixture.nativeElement as HTMLElement };
+    }
+
+    it('"Volver" lleva al panel, no a la página de la clínica', async () => {
+      const fixture = setup(createBookingServiceStub(), {}, { role: 'odontologist', displayName: 'Dr. X' });
+      await settle(fixture);
+
+      const back = (fixture.nativeElement as HTMLElement).querySelector('.booking-page__home-link')!;
+      expect(back.textContent).toContain('Volver a tu panel');
+      expect(back.getAttribute('href')).toBe('/dashboard');
+    });
+
+    it('un paciente con cuenta no reserva como invitado: pide ese horario por WhatsApp, ya escrito', async () => {
+      const { root, bookingService, fixture } = await choosePatientSlot();
+
+      expect(bookingService.holdSlot).not.toHaveBeenCalled();
+      expect(fixture.componentInstance['step']()).toBe('slot');
+      expect(root.querySelector('.booking-page__patient-when')?.textContent).toContain(
+        'Dra. Ejemplo · martes, 5 de enero a las 10:00',
+      );
+      const cta = root.querySelector<HTMLAnchorElement>('.booking-page__patient-cta')!;
+      expect(new URL(cta.href).searchParams.get('text')).toBe(
+        'Hola, soy Ana Pérez. Quiero pedir una cita con Dra. Ejemplo el martes, 5 de enero a las 10:00.',
+      );
+    });
+
+    it('"Elegir otro horario" vuelve a los horarios; cambiar de doctor también lo descarta', async () => {
+      const { root, fixture } = await choosePatientSlot();
+
+      root.querySelector<HTMLButtonElement>('.booking-page__patient-back')!.click();
+      await settle(fixture);
+      expect(root.querySelector('.booking-page__patient')).toBeNull();
+
+      await fixture.componentInstance['onSlotSelected'](PATIENT_SLOT);
+      fixture.componentInstance['onChangeDoctor']();
+      await settle(fixture);
+      expect(fixture.componentInstance['patientSlot']()).toBeNull();
+    });
   });
 });

@@ -12,12 +12,25 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AppointmentsService } from '../../services/appointments.service';
 import { PatientsService } from '../../../patients/services/patients.service';
 import { ScrollLockService } from '../../../../shared/services/scroll-lock.service';
 import type { AppointmentAgendaItem } from '../../models/appointment.model';
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
+import { telHref, whatsappHref } from '../../../../shared/utils/contact-links.util';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+
+const TIME_FORMATTER = new Intl.DateTimeFormat('es-BO', {
+  timeZone: 'America/La_Paz',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 const WHEN_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
@@ -45,6 +58,7 @@ const SOURCE_LABELS: Record<string, string> = {
   selector: 'app-appointment-detail-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, WhatsappIconComponent],
   templateUrl: './appointment-detail-dialog.html',
   styleUrl: './appointment-detail-dialog.scss',
 })
@@ -73,6 +87,16 @@ export class AppointmentDetailDialogComponent {
     return `${text.charAt(0).toUpperCase()}${text.slice(1)} · ${this.appointment().durationMinutes} min`;
   });
   protected readonly origin = computed(() => SOURCE_LABELS[this.appointment().source] ?? 'Reserva');
+  protected readonly callHref = computed(() => telHref(this.phone()));
+  /** WhatsApp con el saludo y la cita ya escritos (sin emoji: wa.me los rompe). */
+  protected readonly whatsappHref = computed(() => {
+    const first = this.patient().split(' ')[0];
+    const when = TIME_FORMATTER.format(new Date(this.appointment().appointmentDatetime));
+    return whatsappHref(
+      this.phone(),
+      `Hola ${first}, te escribimos de la Clínica Guizada Aliaga por tu cita del ${when}.`,
+    );
+  });
   /** Solo una cita futura y confirmada se puede mover o cancelar. */
   protected readonly editable = computed(
     () =>

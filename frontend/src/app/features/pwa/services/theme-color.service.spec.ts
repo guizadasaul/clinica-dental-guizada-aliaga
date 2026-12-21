@@ -28,7 +28,7 @@ describe('ThemeColorService', () => {
   it('en el panel la barra del navegador va negra y fuera de él vuelve al crema', () => {
     const { end } = setup();
 
-    end('/dashboard?seccion=schedule');
+    end('/dashboard/agenda');
     expect(meta.content).toBe(PANEL_THEME_COLOR);
 
     end('/auth/login');

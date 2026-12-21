@@ -355,6 +355,53 @@ describe('PrismaPatientsRepository.createToothProcedureGroup', () => {
   });
 });
 
+describe('PrismaPatientsRepository.findWithUserByPatientId', () => {
+  it('busca la cuenta activa dueña de esa ficha, sin fichas dadas de baja', async () => {
+    const mockPrisma = {
+      users: { findFirst: jest.fn().mockResolvedValue(null) },
+    };
+    const repo = new PrismaPatientsRepository(mockPrisma as never);
+
+    await expect(repo.findWithUserByPatientId('patient-1')).resolves.toBeNull();
+    expect(mockPrisma.users.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          role: 'patient',
+          is_active: true,
+          patients: { id: 'patient-1', deleted_at: null },
+        },
+      }),
+    );
+  });
+
+  it('mapea la fila igual que la lista', async () => {
+    const now = new Date();
+    const mockPrisma = {
+      users: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'user-1',
+          auth_user_id: 'auth-1',
+          email: 'ana@example.com',
+          phone: '+59170000000',
+          display_name: 'Ana',
+          created_at: now,
+          patients: null,
+        }),
+      },
+    };
+    const repo = new PrismaPatientsRepository(mockPrisma as never);
+
+    const found = await repo.findWithUserByPatientId('patient-1');
+
+    expect(found).toMatchObject({
+      userId: 'user-1',
+      email: 'ana@example.com',
+      hasAccount: true,
+      dentalExamsCount: 0,
+    });
+  });
+});
+
 // CLI-58: doctorId es un filtro de conveniencia sobre el paciente asignado,
 // no de seguridad — sin él, la consulta sigue trayendo todos los pacientes.
 describe('PrismaPatientsRepository.findAllWithUsers', () => {

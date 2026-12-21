@@ -11,10 +11,12 @@ import {
   ElementRef,
   HostListener,
   Injector,
+  OnInit,
   afterNextRender,
   viewChild,
 } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
+import { Location, NgTemplateOutlet } from '@angular/common';
+import { Router } from '@angular/router';
 import { firstValueFrom, forkJoin, map } from 'rxjs';
 import { AppointmentsService } from '../../services/appointments.service';
 import { AuthService } from '../../../../auth/application/auth.service';
@@ -38,6 +40,8 @@ import { appointmentPatientLabel } from '../../models/appointment-patient-label'
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PatientWizardComponent } from '../../../patients/components/patient-wizard/patient-wizard';
 import { ViewportService } from '../../../../shared/services/viewport.service';
+import { PatientsService } from '../../../patients/services/patients.service';
+import type { PatientWithUser } from '../../../patients/models/patient.model';
 
 const TIME_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
@@ -240,9 +244,27 @@ function assignLanes(
   templateUrl: './doctor-agenda.html',
   styleUrl: './doctor-agenda.scss',
 })
-export class DoctorAgendaComponent {
+export class DoctorAgendaComponent implements OnInit {
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly authService = inject(AuthService);
+  private readonly patientsService = inject(PatientsService);
+  private readonly router = inject(Router);
+  private readonly location = inject(Location);
+
+  /**
+   * En /dashboard/agenda (data.syncUrl de la ruta) el día y la cita abierta
+   * van en la URL: recargar deja el mismo día y Atrás cierra la cita. Desde
+   * el inicio o la ficha llegan ?reprogramar= (una cita) o ?agendar= (un
+   * paciente) para elegir el horario directo. Embebida en el panel del admin
+   * no toca la URL.
+   */
+  readonly syncUrl = input(false);
+  readonly dia = input<string | undefined>(undefined);
+  readonly cita = input<string | undefined>(undefined);
+  readonly reprogramar = input<string | undefined>(undefined);
+  readonly agendar = input<string | undefined>(undefined);
+  /** La hoja de detalle se abrió desde esta pantalla: cerrarla es volver atrás. */
+  private detailOpenedHere = false;
 
   // CLI-64: cuando viene seteado (panel de admin), la agenda mostrada es la
   // de ESE doctor en vez de la del usuario logueado; readOnly apaga cualquier
@@ -617,6 +639,19 @@ export class DoctorAgendaComponent {
       { allowSignalWrites: true },
     );
     inject(DestroyRef).onDestroy(() => clearTimeout(this.noticeTimer));
+    this.syncDetailWithUrl();
+    // ?reprogramar=: apenas carga la cita, la agenda espera el horario nuevo.
+    effect(() => {
+      const id = this.reprogramar();
+      const list = this.appointments();
+      untracked(() => {
+        const found = id ? list.find((a) => a.id === id) : undefined;
+        if (found && this.rescheduling()?.id !== id) {
+          this.onStartReschedule(found);
+          this.clearQueryParam('reprogramar');
+        }
+      });
+    });
     effect(
       () => {
         if (this.canBook()) {
@@ -625,6 +660,84 @@ export class DoctorAgendaComponent {
       },
       { allowSignalWrites: true },
     );
+  }
+
+  ngOnInit(): void {
+    const day = this.dia();
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      this.focusDate.set(day);
+      this.selectedDate.set(mondayOf(day));
+    }
+    const patientId = this.agendar();
+    if (patientId && this.canBook()) {
+      void this.startBookingFor(patientId);
+    }
+  }
+
+  /** ?agendar=: desde la ficha del paciente, la agenda espera el horario de su cita. */
+  private async startBookingFor(patientId: string): Promise<void> {
+    try {
+      const record = await firstValueFrom(this.patientsService.getById(patientId));
+      this.scope.set('mine');
+      this.followUpPick.set(bookingOriginFor(record));
+    } catch {
+      this.showNotice('No encontramos a ese paciente. Elige el horario y búscalo al agendar.');
+    } finally {
+      this.clearQueryParam('agendar');
+    }
+  }
+
+  /** La cita abierta va en la URL (?cita=): Atrás la cierra y un enlace la abre. */
+  private syncDetailWithUrl(): void {
+    effect(() => {
+      const open = this.detailAppointment();
+      untracked(() => {
+        if (!this.syncUrl()) {
+          return;
+        }
+        const inUrl = this.cita();
+        if (open && inUrl !== open.id) {
+          this.detailOpenedHere = true;
+          void this.router.navigate([], { queryParams: { cita: open.id }, queryParamsHandling: 'merge' });
+        } else if (!open && inUrl) {
+          if (this.detailOpenedHere) {
+            this.detailOpenedHere = false;
+            this.location.back();
+          } else {
+            this.clearQueryParam('cita');
+          }
+        }
+      });
+    });
+    effect(() => {
+      const id = this.cita();
+      const list = this.appointments();
+      untracked(() => {
+        if (!this.syncUrl()) {
+          return;
+        }
+        const open = this.detailAppointment();
+        if (!id && open) {
+          this.detailOpenedHere = false;
+          this.detailAppointment.set(null);
+        } else if (id && !open) {
+          const found = list.find((a) => a.id === id);
+          if (found) {
+            this.detailAppointment.set(found);
+          }
+        }
+      });
+    });
+  }
+
+  private clearQueryParam(name: string): void {
+    if (this.syncUrl()) {
+      void this.router.navigate([], {
+        queryParams: { [name]: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
   }
 
   /** Pone el scroll de la grilla (y el de cada panel de fin de semana) en la hora por defecto. */
@@ -974,6 +1087,7 @@ export class DoctorAgendaComponent {
   /** Muestra ese día y, si cae en otra semana, carga esa semana. */
   private showDay(date: string): void {
     this.focusDate.set(date);
+    this.rememberDay(date);
     const monday = mondayOf(date);
     if (monday !== this.selectedDate()) {
       this.selectedDate.set(monday);
@@ -981,10 +1095,25 @@ export class DoctorAgendaComponent {
     }
   }
 
+  /** El día a la vista queda en la URL (sin sumar entradas al historial). */
+  private rememberDay(date: string): void {
+    if (!this.syncUrl()) {
+      return;
+    }
+    const today = laPazDateString(new Date());
+    void this.router.navigate([], {
+      queryParams: { dia: date === today ? null : date },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   /** Cambio de semana del escritorio: el día de celular queda en hoy o en el lunes. */
   private showWeek(monday: string): void {
     const today = laPazDateString(new Date());
-    this.focusDate.set(mondayOf(today) === monday ? today : monday);
+    const day = mondayOf(today) === monday ? today : monday;
+    this.focusDate.set(day);
+    this.rememberDay(day);
     this.selectedDate.set(monday);
     void this.load();
   }
@@ -1056,13 +1185,43 @@ export class DoctorAgendaComponent {
     this.followUpOffer.set(null);
     this.scope.set('mine');
     this.followUpPick.set(offer.origin);
-    this.selectedDate.set(
-      addDaysToDateString(mondayOf(laPazDateString(new Date(offer.origin.appointmentDatetime))), 7),
-    );
-    void this.load();
+    // El mismo día de la semana siguiente. Antes solo cambiaba la semana y, en
+    // el celular, el día a la vista quedaba fuera de ella: sin franjas para tocar.
+    this.showDay(addDaysToDateString(laPazDateString(new Date(offer.origin.appointmentDatetime)), 7));
   }
 
   protected onDismissFollowUp(): void {
     this.followUpOffer.set(null);
   }
+}
+
+/**
+ * Agendar desde la ficha: la agenda usa el mismo modo que "Agendar la próxima
+ * cita" (paciente fijo, se elige el horario), con una cita de origen armada
+ * con los datos de la ficha.
+ */
+function bookingOriginFor(record: PatientWithUser): AppointmentAgendaItem {
+  const p = record.patient;
+  return {
+    id: `ficha-${p?.id ?? record.userId}`,
+    appointmentDatetime: new Date().toISOString(),
+    status: 'confirmed',
+    patientId: p?.id ?? null,
+    patientFirstName: p?.firstName ?? record.displayName,
+    patientLastNamePaternal: p?.lastNamePaternal ?? null,
+    patientPhone: p?.phone ?? record.phone,
+    patientEmail: record.email,
+    guestFirstName: null,
+    guestLastNamePaternal: null,
+    guestPhone: null,
+    doctorId: '',
+    doctorName: null,
+    doctorColor: null,
+    durationMinutes: 30,
+    source: 'doctor',
+    treatmentId: null,
+    treatmentName: null,
+    notes: null,
+    cancelledAt: null,
+  };
 }

@@ -12,17 +12,28 @@ import {
   OnInit,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { DecimalPipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { PatientsService } from '../../services/patients.service';
 import { BookingService } from '../../../booking/services/booking.service';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PasswordResetLinkService } from '../../../../auth/application/password-reset-link.service';
-import type { Patient, PatientWithUser, PatientInviteContact } from '../../models/patient.model';
+import type { Patient, PatientWithUser } from '../../models/patient.model';
 import type { Doctor } from '../../../booking/models/booking.model';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PaginationComponent, PAGE_SIZE } from '../../../../shared/ui/pagination/pagination';
 import { clampPage, pageSlice } from '../../../../shared/utils/pagination.util';
 import { PatientDeleteDialogComponent } from '../patient-delete-dialog/patient-delete-dialog';
+import { FinancesService } from '../../../finances/services/finances.service';
+import { telHref } from '../../../../shared/utils/contact-links.util';
+
+/** Lo que la lista deja en la URL para volver a ella tal como estaba. */
+export interface PatientsListState {
+  readonly q: string;
+  readonly mine: boolean;
+  readonly page: number;
+}
 
 /** Abre hacia abajo (`top`) o, cerca del borde inferior, hacia arriba (`bottom`). */
 type MenuPosition = { top?: number; bottom?: number; right: number };
@@ -34,7 +45,7 @@ const MENU_MIN_SPACE_BELOW = 320;
   selector: 'app-patients-list',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, PatientDeleteDialogComponent, PaginationComponent],
+  imports: [PageHeaderComponent, PatientDeleteDialogComponent, PaginationComponent, RouterLink, DecimalPipe],
   templateUrl: './patients-list.html',
   styleUrl: './patients-list.scss',
 })
@@ -43,6 +54,7 @@ export class PatientsListComponent implements OnInit {
   private readonly bookingService = inject(BookingService);
   private readonly authService = inject(AuthService);
   private readonly resetLinks = inject(PasswordResetLinkService);
+  private readonly financesService = inject(FinancesService);
 
   // CLI-64: panel de admin viendo a un doctor puntual — reemplaza la lógica
   // de onlyMine y oculta el toggle "Solo mis pacientes" (no aplica en modo
@@ -51,20 +63,13 @@ export class PatientsListComponent implements OnInit {
   readonly readOnly = input(false);
 
   readonly startWizard = output<string>();
-  /** "Nuevo paciente": alguien que llegó sin reserva previa (CLI-171). */
   readonly newPatient = output<void>();
-  readonly openOdontogram = output<string>();
-  /** Diagnóstico nuevo desde cero para un paciente que ya tiene uno (CLI-109). */
-  readonly newDiagnosis = output<string>();
-  // Emite el Patient completo (no solo el id): step-patient-data lo usa para
-  // precargar el paso 1 en vez de abrirlo en blanco sobre una ficha existente
-  // ("Registrar diagnóstico" no crea un paciente, edita uno que ya tiene datos).
   readonly registerDiagnosis = output<Patient>();
-  readonly viewClinicalRecord = output<Patient>();
   readonly registerTreatment = output<string>();
-  readonly viewHistory = output<string>();
-  readonly buildQuote = output<string>();
-  readonly sendInvite = output<PatientInviteContact>();
+  /** Búsqueda, filtro y página al entrar (vienen de la URL). */
+  readonly initialState = input<PatientsListState>({ q: '', mine: false, page: 1 });
+  /** Cambió la búsqueda, el filtro o la página: quien la usa lo guarda en la URL. */
+  readonly stateChange = output<PatientsListState>();
 
   protected readonly openMenuFor = signal<string | null>(null);
   // El menú se posiciona con `fixed` + coordenadas calculadas en JS (no
@@ -121,7 +126,39 @@ export class PatientsListComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    const initial = this.initialState();
+    this.filter.set(initial.q);
+    this.onlyMine.set(initial.mine);
+    this.requestedPage.set(initial.page);
     void this.loadDoctors();
+    if (!this.readOnly()) {
+      void this.loadBalances();
+    }
+  }
+
+  /** Saldo por paciente (Finanzas), para verlo en la lista sin entrar a la ficha. */
+  protected readonly balances = signal<ReadonlyMap<string, number>>(new Map());
+
+  private async loadBalances(): Promise<void> {
+    try {
+      const list = await firstValueFrom(this.financesService.listPatients());
+      this.balances.set(new Map(list.map((b) => [b.patientId, b.balance])));
+    } catch {
+      // Sin saldos la lista sigue sirviendo; la columna queda en blanco.
+    }
+  }
+
+  protected balanceOf(p: PatientWithUser): number | null {
+    const balance = p.patient ? this.balances().get(p.patient.id) : undefined;
+    return balance && balance > 0 ? balance : null;
+  }
+
+  protected callHref(p: PatientWithUser): string | null {
+    return telHref(p.patient?.phone ?? p.phone);
+  }
+
+  private emitState(): void {
+    this.stateChange.emit({ q: this.filter(), mine: this.onlyMine(), page: this.currentPage() });
   }
 
   protected askDelete(patient: PatientWithUser): void {
@@ -180,6 +217,7 @@ export class PatientsListComponent implements OnInit {
   protected toggleOnlyMine(): void {
     this.onlyMine.update((v) => !v);
     this.requestedPage.set(1);
+    this.emitState();
     void this.loadPatients();
   }
 
@@ -216,11 +254,13 @@ export class PatientsListComponent implements OnInit {
   protected onFilter(value: string): void {
     this.filter.set(value);
     this.requestedPage.set(1);
+    this.emitState();
   }
 
   protected goToPage(page: number): void {
     this.closeMenu();
     this.requestedPage.set(page);
+    this.emitState();
   }
 
   protected fullName(p: PatientWithUser): string {
@@ -238,25 +278,13 @@ export class PatientsListComponent implements OnInit {
     this.startWizard.emit(userId);
   }
 
-  protected onOpenOdontogram(patientId: string): void {
-    this.openMenuFor.set(null);
-    this.openOdontogram.emit(patientId);
-  }
 
-  protected onNewDiagnosis(patientId: string): void {
-    this.openMenuFor.set(null);
-    this.newDiagnosis.emit(patientId);
-  }
 
   protected onRegisterDiagnosis(patient: Patient): void {
     this.openMenuFor.set(null);
     this.registerDiagnosis.emit(patient);
   }
 
-  protected onViewClinicalRecord(patient: Patient): void {
-    this.openMenuFor.set(null);
-    this.viewClinicalRecord.emit(patient);
-  }
 
   protected toggleMenu(userId: string, trigger: HTMLElement): void {
     const isClosing = this.openMenuFor() === userId;
@@ -276,24 +304,8 @@ export class PatientsListComponent implements OnInit {
     this.menuPosition.set({ top: rect.bottom + 8, right });
   }
 
-  /** Tratamiento y presupuesto solo con ficha y diagnóstico terminado (CLI-189); no depende de la cuenta. */
-  protected canTreat(p: PatientWithUser): boolean {
-    return !!p.patient && p.dentalExamsCount > 0;
-  }
 
-  protected onMenuRegisterTreatment(p: PatientWithUser): void {
-    this.closeMenu();
-    if (p.patient && this.canTreat(p)) {
-      this.registerTreatment.emit(p.patient.id);
-    }
-  }
 
-  protected onMenuBuildQuote(p: PatientWithUser): void {
-    this.closeMenu();
-    if (p.patient && this.canTreat(p)) {
-      this.buildQuote.emit(p.patient.id);
-    }
-  }
 
   private closeMenu(): void {
     this.openMenuFor.set(null);
@@ -304,26 +316,8 @@ export class PatientsListComponent implements OnInit {
     this.registerTreatment.emit(patientId);
   }
 
-  protected onViewHistory(patientId: string): void {
-    this.viewHistory.emit(patientId);
-  }
 
-  protected onBuildQuote(patientId: string): void {
-    this.buildQuote.emit(patientId);
-  }
 
-  protected onSendInvite(p: PatientWithUser): void {
-    if (!p.patient) {
-      return;
-    }
-    this.sendInvite.emit({
-      patientId: p.patient.id,
-      firstName: p.patient.firstName,
-      lastNamePaternal: p.patient.lastNamePaternal,
-      phone: p.patient.phone,
-      email: p.email,
-    });
-  }
 
   /**
    * "Link para nueva contraseña" (CLI-244): para quien se registró con

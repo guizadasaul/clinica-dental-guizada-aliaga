@@ -1,16 +1,24 @@
 <div class="page">
   <section class="mq" aria-labelledby="mq-title">
-    <app-page-header title="Mi presupuesto" subtitle="Lo que debes, lo que pagaste y a qué tratamiento se aplicó cada pago." />
+    <app-page-header title="Pagos" subtitle="Lo que debes, lo que pagaste y a qué tratamiento se aplicó cada pago." />
 
     @if (notice(); as n) {
       <output class="mq__success">{{ n }}</output>
     }
+    <!-- Un QR que sigue vigente: se cerró la hoja (o se fue a la app del banco) sin anularlo -->
+    @if (charge() && !qrOpen()) {
+      <output class="mq__pending-qr">
+        <span class="material-symbols-outlined" aria-hidden="true">qr_code_2</span>
+        <span class="mq__pending-qr-text">Tienes un QR de <strong>{{ bs(charge()!.amount) }}</strong> sin pagar.</span>
+        <button type="button" class="mq__btn mq__btn--primary" (click)="openQr()">Ver QR</button>
+      </output>
+    }
     @switch (state().status) {
       @case ('loading') {
-        <p class="mq__muted">Cargando tu presupuesto...</p>
+        <p class="mq__muted">Cargando tus pagos...</p>
       }
       @case ('error') {
-        <p class="mq__error" role="alert">No pudimos cargar tu presupuesto. Intenta de nuevo en un momento.</p>
+        <p class="mq__error" role="alert">No pudimos cargar tus pagos. Intenta de nuevo en un momento.</p>
       }
       @default {
         @if (views().length === 0) {
@@ -51,59 +59,56 @@
 
               <h3 class="mq__section-title">Tratamientos</h3>
               @if (view.quote.balance > 0) {
-                <p class="mq__hint">Elige los tratamientos que quieres pagar con QR.</p>
+                <p class="mq__hint">Marca lo que quieres pagar con QR. Ya está marcado todo lo que debes.</p>
               }
-              <table class="mq__table">
-                <caption class="mq__sr">Tratamientos del presupuesto con lo pagado y lo pendiente</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" class="mq__check">
-                      @if (view.quote.balance > 0) {
-                        <input
-                          type="checkbox"
-                          aria-label="Elegir todos los tratamientos con saldo"
-                          [checked]="allSelected(view)"
-                          (change)="toggleAll(view)"
-                        />
-                      }
-                    </th>
-                    <th scope="col">Tratamiento</th>
-                    <th scope="col" class="mq__num">Precio</th>
-                    <th scope="col" class="mq__num">Pendiente</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (l of pagedLines(view); track l.key) {
-                    <tr class="mq__line" [class.mq__line--selected]="isSelected(view, l)">
-                      <td class="mq__check">
-                        @if (l.pending > 0) {
-                          <input
-                            type="checkbox"
-                            [attr.aria-label]="'Pagar ' + l.treatmentName"
-                            [checked]="isSelected(view, l)"
-                            (change)="toggleLine(view, l)"
-                          />
-                        }
-                      </td>
-                      <td>
-                        {{ l.treatmentName }}
-                        @if (l.toothNumbers.length > 0) {
-                          <small class="mq__teeth">· pieza{{ l.toothNumbers.length === 1 ? '' : 's' }} {{ l.toothNumbers.join(', ') }}</small>
-                        }
-                        <small class="mq__status" [class.mq__status--done]="l.performedAt">{{ performedLabel(l.performedAt) }}</small>
-                      </td>
-                      <td class="mq__num">{{ bs(l.total) }}</td>
-                      <td class="mq__num">
-                        @if (l.pending <= 0) {
-                          <span class="mq__paid">Pagado</span>
-                        } @else {
+              <ul class="mq__lines">
+                @if (view.quote.balance > 0 && pendingCount(view) > 1) {
+                  <li>
+                    <label class="mq__line mq__line--all">
+                      <input type="checkbox" [checked]="allSelected(view)" (change)="toggleAll(view)" />
+                      <span class="mq__line-name">Todo lo que debo</span>
+                    </label>
+                  </li>
+                }
+                @for (l of pagedLines(view); track l.key) {
+                  <li>
+                    @if (l.pending > 0) {
+                      <!-- Toda la fila marca o desmarca: el dedo no tiene que apuntar a la casilla -->
+                      <label class="mq__line" [class.mq__line--selected]="isSelected(view, l)">
+                        <input type="checkbox" [checked]="isSelected(view, l)" (change)="toggleLine(view, l)" />
+                        <span class="mq__line-name">
+                          {{ l.treatmentName }}
+                          @if (l.toothNumbers.length > 0) {
+                            <small class="mq__teeth">· pieza{{ l.toothNumbers.length === 1 ? '' : 's' }} {{ l.toothNumbers.join(', ') }}</small>
+                          }
+                          <small class="mq__status" [class.mq__status--done]="l.performedAt">{{ performedLabel(l.performedAt) }}</small>
+                        </span>
+                        <span class="mq__line-amount">
                           <strong>{{ bs(l.pending) }}</strong>
-                        }
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+                          @if (l.pending < l.total) {
+                            <small class="mq__teeth">de {{ bs(l.total) }}</small>
+                          }
+                        </span>
+                      </label>
+                    } @else {
+                      <div class="mq__line mq__line--paid">
+                        <span class="material-symbols-outlined mq__line-check" aria-hidden="true">check_circle</span>
+                        <span class="mq__line-name">
+                          {{ l.treatmentName }}
+                          @if (l.toothNumbers.length > 0) {
+                            <small class="mq__teeth">· pieza{{ l.toothNumbers.length === 1 ? '' : 's' }} {{ l.toothNumbers.join(', ') }}</small>
+                          }
+                          <small class="mq__status" [class.mq__status--done]="l.performedAt">{{ performedLabel(l.performedAt) }}</small>
+                        </span>
+                        <span class="mq__line-amount">
+                          <span class="mq__paid">Pagado</span>
+                          <small class="mq__teeth">{{ bs(l.total) }}</small>
+                        </span>
+                      </div>
+                    }
+                  </li>
+                }
+              </ul>
               <app-pagination
                 [total]="view.quote.lines.length"
                 [page]="linePage(view)"
@@ -112,13 +117,16 @@
 
               @if (selectedCount(view) > 0) {
                 <div class="mq__paybar">
-                  <span>
-                    {{ selectedCount(view) }} {{ selectedCount(view) === 1 ? 'tratamiento elegido' : 'tratamientos elegidos' }}
-                    · <strong>{{ bs(selectedTotal(view)) }}</strong>
+                  <span class="mq__paybar-text">
+                    {{ selectedCount(view) }} {{ selectedCount(view) === 1 ? 'tratamiento' : 'tratamientos' }}
                   </span>
-                  <button type="button" class="mq__btn mq__btn--primary" [disabled]="busy()" (click)="payWithQr(view)">
+                  <button type="button" class="mq__btn mq__btn--primary mq__btn--pay" [disabled]="busy()" (click)="payWithQr(view)">
                     <span class="material-symbols-outlined" aria-hidden="true">qr_code_2</span>
-                    {{ busy() ? 'Generando QR...' : 'Pagar con QR' }}
+                    @if (busy()) {
+                      Generando QR...
+                    } @else {
+                      Pagar {{ bs(selectedTotal(view)) }} con QR
+                    }
                   </button>
                 </div>
               }
@@ -127,43 +135,32 @@
               @if (view.payments.length === 0) {
                 <p class="mq__muted">Todavía no hay pagos registrados.</p>
               } @else {
-                <table class="mq__table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Fecha</th>
-                      <th scope="col">Método</th>
-                      <th scope="col">Recibo</th>
-                      <th scope="col" class="mq__num">Monto</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (p of pagedPayments(view); track p.id) {
-                      <tr class="mq__payment" [class.mq__payment--detailed]="p.covered.length > 0 || p.notes">
-                        <td>{{ paymentDate(p.paymentDate) }}</td>
-                        <td>{{ methodLabel(p.paymentMethod) }}</td>
-                        <td>{{ p.receiptNumber }}</td>
-                        <td class="mq__num">{{ bs(p.amount) }}</td>
-                      </tr>
+                <ul class="mq__payments">
+                  @for (p of pagedPayments(view); track p.id) {
+                    <li class="mq__payment">
+                      <div class="mq__payment-main">
+                        <span>{{ paymentDate(p.paymentDate) }}</span>
+                        <small class="mq__teeth">{{ methodLabel(p.paymentMethod) }} · Recibo {{ p.receiptNumber }}</small>
+                      </div>
+                      <strong class="mq__payment-amount">{{ bs(p.amount) }}</strong>
                       @if (p.covered.length > 0 || p.notes) {
-                        <tr class="mq__payment-detail">
-                          <td colspan="4">
-                            @if (p.covered.length > 0) {
-                              <span class="mq__covered">
-                                Cubrió:
-                                @for (c of p.covered; track c.lineKey; let last = $last) {
-                                  {{ c.treatmentName }} ({{ bs(c.amount) }}){{ last ? '' : ',' }}
-                                }
-                              </span>
-                            }
-                            @if (p.notes) {
-                              <span class="mq__notes">{{ p.notes }}</span>
-                            }
-                          </td>
-                        </tr>
+                        <p class="mq__payment-detail">
+                          @if (p.covered.length > 0) {
+                            <span class="mq__covered">
+                              Cubrió:
+                              @for (c of p.covered; track c.lineKey; let last = $last) {
+                                {{ c.treatmentName }} ({{ bs(c.amount) }}){{ last ? '' : ',' }}
+                              }
+                            </span>
+                          }
+                          @if (p.notes) {
+                            <span class="mq__notes">{{ p.notes }}</span>
+                          }
+                        </p>
                       }
-                    }
-                  </tbody>
-                </table>
+                    </li>
+                  }
+                </ul>
                 <app-pagination
                   [total]="view.payments.length"
                   [page]="paymentPage(view)"
@@ -181,15 +178,32 @@
 @if (qrOpen() && charge(); as c) {
   <div class="qr-modal" (click)="onBackdropClick($event)" (keydown.escape)="closeQr()">
     <dialog open class="qr-modal__panel" aria-modal="true" aria-labelledby="qr-modal-title">
-      <button type="button" class="qr-modal__close" aria-label="Cerrar y anular el QR" [disabled]="busy()" (click)="closeQr()">
+      <button type="button" class="qr-modal__close" aria-label="Cerrar (el QR sigue vigente)" [disabled]="busy()" (click)="closeQr()">
         <span class="material-symbols-outlined" aria-hidden="true">close</span>
       </button>
       <h2 id="qr-modal-title" class="qr-modal__title">Paga con QR</h2>
-      <p class="qr-modal__hint">
-        Escanéalo desde la app de tu banco. Después presiona "Ya pagué, verificar". Si cierras esta ventana, el QR se anula.
-      </p>
-      <img class="qr-modal__img" [src]="'data:image/png;base64,' + c.qrImageBase64" alt="QR de pago BANECO" />
       <p class="qr-modal__amount">{{ bs(c.amount) }}</p>
+      <img class="qr-modal__img" [src]="'data:image/png;base64,' + c.qrImageBase64" alt="QR de pago BANECO" />
+      <p class="qr-modal__hint">
+        Desde este celular: guarda o comparte el QR y ábrelo en la app de tu banco. Desde otro: escanéalo.
+        Después vuelve y presiona "Ya pagué, verificar".
+      </p>
+      <div class="qr-modal__save">
+        <a
+          class="mq__btn mq__btn--ghost"
+          [href]="'data:image/png;base64,' + c.qrImageBase64"
+          download="qr-pago-clinica-guizada-aliaga.png"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">download</span>
+          Descargar QR
+        </a>
+        @if (canShareQr()) {
+          <button type="button" class="mq__btn mq__btn--ghost" (click)="shareQr()">
+            <span class="material-symbols-outlined" aria-hidden="true">ios_share</span>
+            Compartir
+          </button>
+        }
+      </div>
       <ul class="qr-modal__lines">
         @for (l of chargeLines(); track l.key) {
           <li>

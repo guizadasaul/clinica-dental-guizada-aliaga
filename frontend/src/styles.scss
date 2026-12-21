@@ -184,3 +184,10 @@ input[type='time'] {
 
   html { scroll-behavior: auto; }
 }
+
+// === BOTÓN DEL CHAT CON UN DIÁLOGO ABIERTO ===
+// Mientras hay un diálogo u hoja abierta (agendar, el QR de pago...), el botón
+// flotante del chat se esconde: en el celular tapaba los botones de abajo.
+body:has(dialog[open]:not(.chat-panel)) app-chat-widget {
+  visibility: hidden;
+}

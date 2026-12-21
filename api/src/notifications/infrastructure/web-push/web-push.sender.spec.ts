@@ -37,7 +37,7 @@ const DEVICE = new PushSubscription(
 const MESSAGE: PushMessage = {
   title: 'Nueva cita reservada',
   body: 'Juan Pérez · Mañana a las 10:30',
-  url: '/dashboard?seccion=schedule',
+  url: '/dashboard/agenda',
   tag: 'appointment-1',
   urgency: 'high',
 };
@@ -159,11 +159,11 @@ describe('WebPushSender', () => {
           tag: 'appointment-1',
           renotify: true,
           data: {
-            url: '/dashboard?seccion=schedule',
+            url: '/dashboard/agenda',
             onActionClick: {
               default: {
                 operation: 'navigateLastFocusedOrOpen',
-                url: '/dashboard?seccion=schedule',
+                url: '/dashboard/agenda',
               },
             },
           },

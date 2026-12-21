@@ -116,6 +116,7 @@ function fakeTreatment(overrides: Partial<Treatment> = {}): Treatment {
 
 const mockPatientRepo = {
   findAllWithUsers: jest.fn(),
+  findWithUserByPatientId: jest.fn(),
   findRecentlyTreatedIds: jest.fn(),
   findPatientById: jest.fn(),
   findByUserId: jest.fn(),
@@ -2020,6 +2021,111 @@ describe('PatientsService', () => {
       await expect(service.findMyPatient(PATIENT_AUTH_ID)).rejects.toThrow(
         'No tienes un perfil de paciente registrado',
       );
+    });
+  });
+
+  describe('findOneWithUser', () => {
+    it('devuelve la ficha con su cuenta', async () => {
+      const row = { userId: 'user-1', patient: fakePatient() };
+      mockPatientRepo.findWithUserByPatientId.mockResolvedValue(row);
+
+      await expect(service.findOneWithUser('patient-1')).resolves.toBe(row);
+      expect(mockPatientRepo.findWithUserByPatientId).toHaveBeenCalledWith(
+        'patient-1',
+      );
+    });
+
+    it('responde 404 si no existe o está dada de baja', async () => {
+      mockPatientRepo.findWithUserByPatientId.mockResolvedValue(null);
+
+      await expect(service.findOneWithUser('patient-x')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('updateMyContact', () => {
+    const emailLogin = {
+      uid: PATIENT_AUTH_ID,
+      email: 'juana@gmail.com',
+      phone: null,
+      displayName: 'Juana',
+      photoUrl: null,
+    };
+    const phoneLogin = { ...emailLogin, email: null, phone: '59170011122' };
+
+    beforeEach(() => {
+      mockUserRepo.findByAuthUserId.mockResolvedValue(
+        makeAppUser(UserRole.PATIENT, 'user-1'),
+      );
+      mockPatientRepo.findByUserId.mockResolvedValue(fakePatient());
+      mockPatientRepo.findPatientById.mockResolvedValue(fakePatient());
+      mockPatientRepo.updatePatient.mockResolvedValue(fakePatient());
+      mockUserRepo.findById.mockResolvedValue(
+        makeAppUser(UserRole.PATIENT, 'user-1'),
+      );
+      mockSupabaseAdminService.setConfirmedPhone.mockResolvedValue({
+        ok: true,
+      });
+    });
+
+    it('quien entra con correo no puede cambiar ese correo', async () => {
+      await expect(
+        service.updateMyContact(emailLogin, { email: 'otro@gmail.com' }),
+      ).rejects.toThrow('Entras a tu cuenta con este correo');
+      expect(mockPatientRepo.updatePatient).not.toHaveBeenCalled();
+    });
+
+    it('quien entra con teléfono no puede cambiar ese teléfono', async () => {
+      await expect(
+        service.updateMyContact(phoneLogin, { phone: '+59171234567' }),
+      ).rejects.toThrow('Entras a tu cuenta con este teléfono');
+      expect(mockPatientRepo.updatePatient).not.toHaveBeenCalled();
+    });
+
+    it('quien entra con correo cambia su teléfono como lo haría la clínica', async () => {
+      await service.updateMyContact(emailLogin, { phone: '+59171234567' });
+
+      expect(mockSupabaseAdminService.setConfirmedPhone).toHaveBeenCalled();
+      expect(mockUserRepo.updateContactInfo).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ phone: '+59171234567' }),
+      );
+    });
+
+    it('quien entra con teléfono agrega su correo si nadie más lo usa', async () => {
+      mockUserRepo.findByEmail.mockResolvedValue(null);
+
+      await service.updateMyContact(phoneLogin, { email: 'juana@gmail.com' });
+
+      expect(mockUserRepo.updateContactInfo).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ email: 'juana@gmail.com' }),
+      );
+    });
+
+    it('un correo de otra cuenta se rechaza sin decir de quién es', async () => {
+      mockUserRepo.findByEmail.mockResolvedValue(
+        makeAppUser(UserRole.PATIENT, 'someone-else'),
+      );
+
+      const attempt = service.updateMyContact(phoneLogin, {
+        email: 'ajeno@gmail.com',
+      });
+      await expect(attempt).rejects.toThrow(ConflictException);
+      await expect(attempt).rejects.toThrow(
+        'Ese correo ya está en uso en otra cuenta.',
+      );
+    });
+
+    it('sin cambios devuelve la ficha y no escribe nada', async () => {
+      const result = await service.updateMyContact(emailLogin, {
+        email: 'Juana@gmail.com',
+        phone: '70011122',
+      });
+
+      expect(result.id).toBe('patient-1');
+      expect(mockPatientRepo.updatePatient).not.toHaveBeenCalled();
     });
   });
 

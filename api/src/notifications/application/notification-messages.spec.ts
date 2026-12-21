@@ -61,7 +61,7 @@ describe('notification-messages', () => {
       expect(m.bookingForDoctor(appointment(), NOW)).toEqual({
         title: 'Nueva cita reservada',
         body: 'Juan Pérez · Mañana a las 10:30',
-        url: '/dashboard?seccion=schedule',
+        url: '/dashboard/agenda?dia=2026-12-23&cita=appt-1',
         tag: 'appointment-appt-1',
         urgency: 'high',
       });
@@ -86,7 +86,7 @@ describe('notification-messages', () => {
       ).toMatchObject({
         title: 'Pago recibido',
         body: 'Juan Pérez pagó Bs. 350,00 con QR.',
-        url: '/dashboard?seccion=finances',
+        url: '/dashboard/finanzas',
       });
     });
 
@@ -100,7 +100,7 @@ describe('notification-messages', () => {
       ).toMatchObject({
         title: 'Tu día de hoy',
         body: 'Tienes 3 citas. La primera, a las 8:30.',
-        url: '/dashboard?seccion=home',
+        url: '/dashboard',
       });
     });
   });
@@ -126,7 +126,7 @@ describe('notification-messages', () => {
       expect(m.appointmentScheduledForPatient(later, NOW)).toMatchObject({
         title: 'Tienes una cita nueva',
         body: 'El miércoles 30 de diciembre a las 10:00 con el Dr. Ariel Guizada.',
-        url: '/dashboard?seccion=appointments',
+        url: '/dashboard/citas',
       });
       expect(m.appointmentRescheduledForPatient(later, NOW).body).toBe(
         'Ahora es el miércoles 30 de diciembre a las 10:00 con el Dr. Ariel Guizada.',
@@ -157,7 +157,7 @@ describe('notification-messages', () => {
       expect(m.quoteSharedForPatient('quote-1')).toEqual({
         title: 'Tienes un presupuesto nuevo',
         body: 'Revisa los tratamientos y los precios en la app.',
-        url: '/dashboard?seccion=quote',
+        url: '/dashboard/pagos',
         tag: 'quote-quote-1',
       });
       expect(
@@ -191,7 +191,7 @@ describe('notification-messages', () => {
       expect(m.doctorActivatedForAdmin('Dra. Ana Rojas')).toEqual({
         title: 'Cuenta activada',
         body: 'La Dra. Ana Rojas ya puede entrar a su panel.',
-        url: '/dashboard?seccion=doctors',
+        url: '/dashboard/doctores',
       });
       expect(m.doctorActivatedForAdmin(null).body).toBe(
         'Un doctor nuevo ya puede entrar a su panel.',
@@ -202,7 +202,7 @@ describe('notification-messages', () => {
   it('aviso de prueba', () => {
     expect(m.testMessage()).toMatchObject({
       title: 'Avisos activados',
-      url: '/dashboard?seccion=home',
+      url: '/dashboard',
     });
   });
 });

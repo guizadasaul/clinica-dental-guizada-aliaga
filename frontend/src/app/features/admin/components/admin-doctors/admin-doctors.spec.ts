@@ -4,6 +4,8 @@ import { of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideTranslateService } from '@ngx-translate/core';
 import { By } from '@angular/platform-browser';
+import { provideRouter, Router } from '@angular/router';
+import { FinancesService } from '../../../finances/services/finances.service';
 import { AdminDoctorsComponent } from './admin-doctors';
 import { PhoneInputComponent } from '../../../../shared/ui/phone-input/phone-input';
 import { AdminDoctorsService } from '../../services/admin-doctors.service';
@@ -117,6 +119,8 @@ function setup(
   TestBed.configureTestingModule({
     imports: [AdminDoctorsComponent],
     providers: [
+      provideRouter([]),
+      { provide: FinancesService, useValue: { listPatients: () => of([]) } },
       { provide: AdminDoctorsService, useValue: adminDoctorsService },
       { provide: BookingService, useValue: bookingService },
       { provide: AppointmentsService, useValue: appointmentsService },
@@ -723,27 +727,60 @@ describe('AdminDoctorsComponent', () => {
       await settle(fixture);
 
       expect(appointmentsService.getAgenda).toHaveBeenCalledWith(expect.objectContaining({ scope: 'all' }));
-      expect(el(fixture, 'app-doctor-picker')).toBeFalsy();
+      expect(el(fixture, '#admin-detail-doctor')).toBeFalsy();
     });
 
-    it('picking a different doctor from the picker switches the selected doctor', async () => {
-      const OTHER_PICKER_DOCTOR: Doctor = { ...PICKER_DOCTOR, id: 'doctor-2', displayName: 'Dra. Otra' };
-      const { fixture, appointmentsService } = setup(
-        [DOCTOR_SUMMARY],
-        [PICKER_DOCTOR, OTHER_PICKER_DOCTOR],
-      );
+    it('el título dice de quién es la agenda, y el selector cambia de doctor (también a uno pendiente)', async () => {
+      const PENDING: AdminDoctorSummary = {
+        ...DOCTOR_SUMMARY,
+        id: 'doctor-2',
+        displayName: 'Dra. Otra',
+        registrationStatus: 'pending',
+      };
+      const { fixture, appointmentsService } = setup([DOCTOR_SUMMARY, PENDING]);
       await settle(fixture);
 
       el<HTMLButtonElement>(fixture, '.admin-doctors__cell--actions .admin-doctors__btn--outline').click();
       await settle(fixture);
+      expect(el(fixture, '.admin-doctors__detail h1')?.textContent).toContain(`Agenda y pacientes de ${DOCTOR_SUMMARY.displayName}`);
+      // Ya no es el selector de la reserva ("¿Con quién quieres reservar?").
+      expect(el(fixture, 'app-doctor-picker')).toBeFalsy();
 
-      const cards = allEls<HTMLButtonElement>(fixture, '.doctor-picker__card');
-      cards[1].click();
+      const select = el<HTMLSelectElement>(fixture, '#admin-detail-doctor');
+      expect([...select.options].map((o) => o.textContent?.trim())).toEqual([
+        DOCTOR_SUMMARY.displayName,
+        'Dra. Otra (pendiente de registro)',
+      ]);
+      select.value = 'doctor-2';
+      select.dispatchEvent(new Event('change'));
       await settle(fixture);
 
       expect(appointmentsService.getAgenda).toHaveBeenCalledWith(
         expect.objectContaining({ doctorId: 'doctor-2' }),
       );
+    });
+
+    it('cada pantalla queda en la URL: abrir suma una entrada y "Volver" regresa', async () => {
+      const { fixture } = setup();
+      await settle(fixture);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+      el<HTMLButtonElement>(fixture, '.admin-doctors__cell--actions .admin-doctors__btn--outline').click();
+
+      expect(navigate).toHaveBeenCalledWith([], {
+        queryParams: { vista: 'agenda', doctor: DOCTOR_SUMMARY.id },
+        replaceUrl: false,
+      });
+    });
+
+    it('con ?vista=editar en la URL (recarga) abre la edición de ese doctor', async () => {
+      const { fixture, adminDoctorsService } = setup();
+      fixture.componentRef.setInput('vista', 'editar');
+      fixture.componentRef.setInput('doctor', DOCTOR_SUMMARY.id);
+      await settle(fixture);
+
+      expect(adminDoctorsService.getById).toHaveBeenCalledTimes(1);
+      expect(el(fixture, '.admin-doctors__form')).toBeTruthy();
     });
 
     it('"Volver" returns to the doctors list', async () => {
@@ -758,6 +795,70 @@ describe('AdminDoctorsComponent', () => {
       await settle(fixture);
 
       expect(el(fixture, '.admin-doctors__table')).toBeTruthy();
+    });
+  });
+
+  describe('formulario del doctor', () => {
+    async function openEditForm() {
+      const context = setup();
+      await settle(context.fixture);
+      allEls<HTMLButtonElement>(context.fixture, '.admin-doctors__cell--actions button')
+        .find((b) => b.textContent?.includes('Editar'))!
+        .click();
+      await settle(context.fixture);
+      return context;
+    }
+
+    it('"Dr." o "Dra." arman el nombre público con un toque', async () => {
+      const { fixture } = setup();
+      await settle(fixture);
+      el<HTMLButtonElement>(fixture, '.admin-doctors__header-actions .admin-doctors__btn--primary').click();
+      await settle(fixture);
+      fillInput(fixture, '#admin-doctor-first-name', 'marylu');
+      fillInput(fixture, '#admin-doctor-last-name-paternal', 'aliaga');
+      await settle(fixture);
+
+      allEls<HTMLButtonElement>(fixture, '.admin-doctors__title-chip')[1].click();
+      await settle(fixture);
+
+      expect(el<HTMLInputElement>(fixture, '#admin-doctor-name').value).toBe('Dra. Marylu Aliaga');
+      expect(allEls<HTMLButtonElement>(fixture, '.admin-doctors__title-chip').map((b) => b.getAttribute('aria-pressed'))).toEqual([
+        'false',
+        'true',
+      ]);
+    });
+
+    it('al editar se puede sacar al doctor de la reserva web, y se guarda', async () => {
+      const { fixture, adminDoctorsService } = await openEditForm();
+
+      const toggle = el<HTMLInputElement>(fixture, '.admin-doctors__switch input');
+      expect(toggle.checked).toBe(true);
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change'));
+      submitForm(fixture);
+      await settle(fixture);
+
+      expect(adminDoctorsService.update).toHaveBeenCalledWith(DOCTOR_SUMMARY.id, expect.objectContaining({ isBookable: false }));
+    });
+
+    it('sabe si hay cambios sin guardar, y "Volver" pregunta antes de perderlos', async () => {
+      const { fixture } = await openEditForm();
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+
+      el<HTMLFormElement>(fixture, '.admin-doctors__form').dispatchEvent(new Event('input'));
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+      el<HTMLButtonElement>(fixture, '.admin-doctors__form-panel .page-header__back').click();
+      await settle(fixture);
+      expect(confirm).toHaveBeenCalled();
+      expect(el(fixture, '.admin-doctors__form')).toBeTruthy();
+
+      confirm.mockReturnValue(true);
+      el<HTMLButtonElement>(fixture, '.admin-doctors__form-panel .page-header__back').click();
+      await settle(fixture);
+      expect(el(fixture, '.admin-doctors__table')).toBeTruthy();
+      confirm.mockRestore();
     });
   });
 });

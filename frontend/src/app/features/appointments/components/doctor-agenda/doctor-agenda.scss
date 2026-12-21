@@ -508,6 +508,15 @@
   text-overflow: ellipsis;
 }
 
+.agenda-slot__treatment {
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .agenda-slot__source {
   font-size: 0.75rem;
   vertical-align: -0.125rem;
@@ -673,8 +682,8 @@
   }
 
   .agenda__nav-today {
-    min-height: 32px;
-    padding: 0.25rem 0.75rem;
+    min-height: 44px;
+    padding: 0.25rem 1rem;
   }
 
   .agenda__block-btn {

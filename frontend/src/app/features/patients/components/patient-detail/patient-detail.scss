@@ -1,0 +1,237 @@
+@use 'panel';
+@use 'responsive' as rsp;
+
+.ficha {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 960px;
+}
+
+// ─── Resumen ────────────────────────────────────────────────────────────────
+
+.ficha__summary {
+  @include panel.surface;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4) var(--space-6);
+  padding: var(--space-5);
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+    padding: var(--space-4);
+  }
+}
+
+.ficha__contact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ficha__phone {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.ficha__email {
+  overflow-wrap: anywhere;
+}
+
+.ficha__contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.ficha__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-decoration: none;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+
+  &:active {
+    background: var(--color-surface-dim);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+}
+
+.ficha__wa-icon {
+  font-size: 1.125rem;
+  color: #128c4a;
+}
+
+.ficha__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.ficha__fact {
+  dt {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    font-size: var(--font-size-base);
+    font-weight: 600;
+    color: var(--color-text);
+  }
+}
+
+.ficha__fact--owed dd {
+  font-size: var(--font-size-lg);
+  color: var(--color-primary-dark);
+}
+
+// ─── Acciones ───────────────────────────────────────────────────────────────
+
+.ficha__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+
+  // En el celular: la principal a lo ancho y las demás en dos columnas.
+  @media (max-width: 640px) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ficha__action {
+  @extend %press;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+
+  .material-symbols-outlined {
+    font-size: 1.25rem;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 640px) {
+    padding: 0 var(--space-3);
+  }
+}
+
+.ficha__action--primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+
+  @media (max-width: 640px) {
+    grid-column: 1 / -1;
+  }
+}
+
+.ficha__notice {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-light);
+  color: #92400e;
+  font-size: var(--font-size-sm);
+}
+
+// ─── Secciones ──────────────────────────────────────────────────────────────
+
+.ficha__section {
+  @include panel.surface;
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  // Que "Cobrar" no deje el título debajo del borde de la pantalla.
+  scroll-margin-top: var(--space-4);
+
+  @media (max-width: 640px) {
+    padding: var(--space-4);
+  }
+}
+
+.ficha__heading {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-lg);
+  font-weight: 400;
+  color: var(--color-text);
+}
+
+.ficha__muted {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.ficha__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.ficha__link {
+  @extend %action-link;
+
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+}
+
+// La historia clínica es larga y se consulta de vez en cuando: plegada.
+.ficha__summary-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  justify-content: center;
+  cursor: pointer;
+  list-style-position: outside;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 4px;
+    border-radius: var(--radius-md);
+  }
+}

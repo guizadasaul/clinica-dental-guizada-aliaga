@@ -1,11 +1,13 @@
 <div class="record">
 
-  <app-page-header
-    title="Historia clínica"
-    [subtitle]="fullName(patient())"
-    backLabel="Volver a la lista"
-    (back)="onClose()"
-  />
+  @if (!embedded()) {
+    <app-page-header
+      title="Historia clínica"
+      [subtitle]="fullName(patient())"
+      [backLabel]="backLabel()"
+      (back)="onClose()"
+    />
+  }
 
   @if (loading()) {
     <div class="record__state">

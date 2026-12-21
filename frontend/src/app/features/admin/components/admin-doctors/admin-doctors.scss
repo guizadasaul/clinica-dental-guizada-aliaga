@@ -258,6 +258,9 @@
       background: var(--color-surface-dim);
       color: #b91c1c;
     }
+
+    // Celular: 44 px para tocar sin errar (el ícono queda igual).
+    @include rsp.tap-target;
   }
 
   &__empty {
@@ -391,6 +394,91 @@
     display: flex;
     justify-content: flex-end;
     padding-top: var(--space-2);
+
+    // En el celular el formulario es largo: "Guardar" queda pegado abajo,
+    // encima de la barra de navegación, sin tener que bajar hasta el final.
+    @media (max-width: 767px) {
+      position: sticky;
+      bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-2));
+      z-index: 2;
+      padding: var(--space-3);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-xl);
+      background: #fff;
+      box-shadow: var(--shadow-md);
+
+      button {
+        flex: 1;
+        min-height: 48px;
+      }
+    }
+  }
+
+  &__titles {
+    display: flex;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0 0 var(--space-2);
+    padding: 0;
+    border: 0;
+  }
+
+  &__title-chip {
+    min-width: 64px;
+    min-height: 40px;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-full);
+    background: #fff;
+    color: var(--color-text);
+    font-family: var(--font-body);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    cursor: pointer;
+
+    &[aria-pressed='true'] {
+      border-color: var(--color-primary);
+      background: var(--color-primary-light);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-primary-dark);
+      outline-offset: 2px;
+    }
+  }
+
+  &__switch {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: #fff;
+    cursor: pointer;
+
+    input {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      margin-top: 2px;
+      accent-color: var(--color-primary-dark);
+    }
+
+    span {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: var(--font-size-sm);
+    }
+
+    small {
+      color: var(--color-text-muted);
+    }
+  }
+
+  &__doctor-select {
+    max-width: 24rem;
   }
 
   // ─── Vista de detalle (agenda/pacientes de un doctor, CLI-64) ──────────────

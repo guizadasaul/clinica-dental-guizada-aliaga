@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
@@ -28,12 +28,20 @@ export class PwaSidebarActionsComponent {
   protected readonly sheet = inject(PwaSheetService);
 
   readonly variant = input<'sidebar' | 'menu'>('sidebar');
+  /** Se eligió una fila: el menú de la cuenta se cierra (también con Enter o Espacio). */
+  readonly picked = output<void>();
   protected readonly itemRole = computed(() => (this.variant() === 'menu' ? 'menuitem' : null));
 
   /** null: en este navegador no hay avisos que configurar (o hay que instalar antes). */
   protected readonly statusLabel = computed(() => STATUS_LABEL[this.push.status()] ?? null);
 
+  protected openNotifications(): void {
+    this.picked.emit();
+    this.sheet.open('notifications');
+  }
+
   protected async onInstall(): Promise<void> {
+    this.picked.emit();
     if (this.install.canPromptInstall()) {
       await this.install.promptInstall();
     } else {

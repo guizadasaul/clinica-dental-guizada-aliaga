@@ -68,7 +68,7 @@ describe('NotificationScheduler', () => {
       expect(notifier.notifyUsers).toHaveBeenCalledWith(['doctor-1'], {
         title: 'Tu día de hoy',
         body: 'Tienes 2 citas. La primera, a las 8:30.',
-        url: '/dashboard?seccion=home',
+        url: '/dashboard',
         tag: 'daily-summary',
       });
       expect(notifier.notifyUsers).toHaveBeenCalledWith(

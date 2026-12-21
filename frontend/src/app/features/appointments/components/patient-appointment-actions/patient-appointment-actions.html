@@ -1,0 +1,22 @@
+@if (showAddress()) {
+  <p class="appt-actions__address">
+    <span class="material-symbols-outlined" aria-hidden="true">location_on</span>
+    <span>{{ clinic.address }}, {{ clinic.city }}</span>
+  </p>
+}
+<div class="appt-actions">
+  <a class="appt-actions__btn" [href]="changeHref()" target="_blank" rel="noopener noreferrer">
+    <app-whatsapp-icon class="appt-actions__wa" />
+    Cambiar o cancelar
+  </a>
+  <a class="appt-actions__btn" [href]="clinic.mapsUrl" target="_blank" rel="noopener noreferrer">
+    <span class="material-symbols-outlined" aria-hidden="true">directions</span>
+    Cómo llegar
+  </a>
+  @if (callHref) {
+    <a class="appt-actions__btn" [href]="callHref">
+      <span class="material-symbols-outlined" aria-hidden="true">call</span>
+      Llamar
+    </a>
+  }
+</div>

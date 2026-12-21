@@ -71,6 +71,13 @@ describe('controllers de comentarios', () => {
       await expect(controller.findPending()).resolves.toEqual([]);
     });
 
+    it('findApproved lista los publicados', async () => {
+      service.findApproved.mockResolvedValue([]);
+
+      await expect(controller.findApproved()).resolves.toEqual([]);
+      expect(service.findApproved).toHaveBeenCalled();
+    });
+
     it('updateStatus aprueba o rechaza', async () => {
       await controller.updateStatus('testimonial-1', { status: 'approved' });
 
@@ -82,14 +89,17 @@ describe('controllers de comentarios', () => {
   });
 
   describe('UpdateTestimonialStatusDto', () => {
-    it.each(['approved', 'rejected'])('acepta %s', async (status) => {
-      await expect(
-        validate(plainToInstance(UpdateTestimonialStatusDto, { status })),
-      ).resolves.toEqual([]);
-    });
+    it.each(['pending', 'approved', 'rejected'])(
+      'acepta %s',
+      async (status) => {
+        await expect(
+          validate(plainToInstance(UpdateTestimonialStatusDto, { status })),
+        ).resolves.toEqual([]);
+      },
+    );
 
-    it.each(['pending', 'borrado', undefined])(
-      'rechaza %p (solo se modera a aprobado o rechazado)',
+    it.each(['borrado', 'hidden', undefined])(
+      'rechaza %p (solo pendiente, aprobado o rechazado)',
       async (status) => {
         const errors = await validate(
           plainToInstance(UpdateTestimonialStatusDto, { status }),

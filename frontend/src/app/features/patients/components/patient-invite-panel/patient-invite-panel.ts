@@ -34,6 +34,7 @@ export class PatientInvitePanelComponent {
   readonly initialLastNamePaternal = input('');
   readonly initialPhone = input<string | null>(null);
   readonly initialEmail = input<string | null>(null);
+  readonly backLabel = input('Volver a la lista');
   readonly sent = output<InviteChannel>();
   readonly cancelled = output<void>();
 

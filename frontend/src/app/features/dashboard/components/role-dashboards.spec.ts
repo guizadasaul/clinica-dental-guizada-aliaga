@@ -1,34 +1,18 @@
-import { Component, signal } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
+import { provideRouter, Router } from '@angular/router';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import { PatientDashboardComponent } from './patient-dashboard/patient-dashboard';
-import { AppointmentTicketComponent } from '../../../shared/ui/appointment-ticket/appointment-ticket';
-import { WhatsappIconComponent } from '../../../shared/ui/whatsapp-icon/whatsapp-icon';
 import { AdminDashboardComponent } from './admin-dashboard/admin-dashboard';
 import { AuthService } from '../../../auth/application/auth.service';
-import { PatientsService } from '../../patients/services/patients.service';
 import { AppointmentsService } from '../../appointments/services/appointments.service';
 import type { PatientAppointment } from '../../appointments/models/appointment.model';
 import { QuotesService } from '../../quotes/services/quotes.service';
 import type { Quote, QuoteLine } from '../../quotes/models/quote.model';
-import { LogoComponent } from '../../../shared/ui/logo/logo';
-import { ReportsService } from '../../reports/services/reports.service';
-import { KpiCardComponent } from '../../reports/components/kpi-card/kpi-card';
-import type { FinancialReport, OperationalReport } from '../../reports/models/report.model';
-
-@Component({ selector: 'app-my-treatment-history', standalone: true, template: 'historial' })
-class MyTreatmentHistoryStub {}
-@Component({ selector: 'app-my-visits', standalone: true, template: 'mis citas' })
-class MyVisitsStub {}
-@Component({ selector: 'app-my-profile', standalone: true, template: 'mi perfil' })
-class MyProfileStub {}
-@Component({ selector: 'app-admin-doctors', standalone: true, template: 'doctores' })
-class AdminDoctorsStub {}
-@Component({ selector: 'app-reports-page', standalone: true, template: 'reportes' })
-class ReportsStub {}
-@Component({ selector: 'app-testimonial-review', standalone: true, template: 'comentarios' })
-class TestimonialReviewStub {}
+import { ReportsPageComponent, type ReportFilters } from '../../reports/components/reports-page/reports-page';
+import { AdminDoctorsService } from '../../admin/services/admin-doctors.service';
+import { TestimonialsService } from '../../testimonials/services/testimonials.service';
+import type { AdminDoctorSummary } from '../../admin/models/admin-doctor.model';
 
 function auth(displayName: string | null) {
   return { provide: AuthService, useValue: { currentUser: signal({ displayName }) } };
@@ -36,23 +20,18 @@ function auth(displayName: string | null) {
 
 describe('PatientDashboardComponent', () => {
   interface SetupOptions {
-    patient?: { id: string } | null;
     name?: string | null;
     upcoming?: Observable<PatientAppointment[]>;
     past?: Observable<PatientAppointment[]>;
     quotes?: Observable<Partial<Quote>[]>;
   }
 
-  function setup(nav: string, options: SetupOptions = {}) {
-    const patient = options.patient === undefined ? { id: 'patient-1' } : options.patient;
+  function setup(options: SetupOptions = {}) {
     TestBed.configureTestingModule({
       imports: [PatientDashboardComponent],
       providers: [
+        provideRouter([]),
         auth(options.name === undefined ? 'Ana Pérez' : options.name),
-        {
-          provide: PatientsService,
-          useValue: { getMyPatientStatus: () => of({ exists: patient !== null, patient }) },
-        },
         {
           provide: AppointmentsService,
           useValue: {
@@ -63,11 +42,7 @@ describe('PatientDashboardComponent', () => {
         { provide: QuotesService, useValue: { getMine: () => options.quotes ?? of([]) } },
       ],
     });
-    TestBed.overrideComponent(PatientDashboardComponent, {
-      set: { imports: [MyTreatmentHistoryStub, MyVisitsStub, MyProfileStub, AppointmentTicketComponent, WhatsappIconComponent] },
-    });
     const fixture = TestBed.createComponent(PatientDashboardComponent);
-    fixture.componentRef.setInput('activeNav', nav);
     fixture.detectChanges();
     return { fixture, root: fixture.nativeElement as HTMLElement };
   }
@@ -83,14 +58,14 @@ describe('PatientDashboardComponent', () => {
   });
 
   it('en el inicio saluda por el primer nombre, o como "Paciente" si no hay nombre', () => {
-    expect(setup('home').root.textContent).toContain('Ana');
+    expect(setup().root.textContent).toContain('Ana');
     TestBed.resetTestingModule();
-    expect(setup('home', { patient: null, name: null }).root.textContent).toContain('Paciente');
+    expect(setup({ name: null }).root.textContent).toContain('Paciente');
   });
 
   // CLI-209: sin accesos rápidos, sin "Tratamientos activos" ni "Solicitar cita".
   it('ya no muestra accesos rápidos ni la solicitud de citas', () => {
-    const text = setup('home').root.textContent ?? '';
+    const text = setup().root.textContent ?? '';
 
     expect(text).not.toContain('Acciones rápidas');
     expect(text).not.toContain('Tratamientos activos');
@@ -99,8 +74,8 @@ describe('PatientDashboardComponent', () => {
 
   // CLI-267: la próxima cita es la tarjeta protagonista del inicio.
   describe('próxima cita', () => {
-    it('muestra la más cercana como tarjeta de cita, lo dice bajo el saludo y ofrece ir a las demás', () => {
-      const { fixture, root } = setup('home', {
+    it('muestra la más cercana como tarjeta de cita, con cómo llegar y cambiarla, y lleva a las demás', () => {
+      const { root } = setup({
         upcoming: of([
           cita('a', '2026-09-29T14:00:00.000Z'),
           cita('b', '2026-10-06T14:00:00.000Z', { treatmentName: null }),
@@ -108,10 +83,8 @@ describe('PatientDashboardComponent', () => {
       });
       const tickets = root.querySelectorAll('app-appointment-ticket');
       const ticket = tickets[0];
-      const emitted: string[] = [];
-      fixture.componentInstance.navChange.subscribe((nav) => emitted.push(nav));
 
-      // Solo la más cercana es protagonista; las demás están en "Mis citas".
+      // Solo la más cercana es protagonista; las demás están en "Citas".
       expect(tickets).toHaveLength(1);
       expect(ticket.classList).toContain('ticket--hero');
       expect(ticket.querySelector('.ticket__day')?.textContent).toBe('29');
@@ -119,33 +92,40 @@ describe('PatientDashboardComponent', () => {
       expect(ticket.querySelector('.ticket__time')?.textContent).toBe('10:00 – 11:00');
       expect(ticket.querySelector('.ticket__title')?.textContent).toBe('Control de ortodoncia');
       expect(ticket.querySelector('.ticket__doctor')?.textContent).toContain('Saul Guizada');
-      expect(root.querySelector('.patient__lede')?.textContent).toContain('Tu próxima cita es');
-      const more = root.querySelector<HTMLButtonElement>('.patient__link')!;
+      const actions = [...root.querySelectorAll<HTMLAnchorElement>('.appt-actions__btn')];
+      expect(actions.map((a) => a.textContent?.trim())).toEqual([
+        expect.stringContaining('Cambiar o cancelar'),
+        expect.stringContaining('Cómo llegar'),
+        expect.stringContaining('Llamar'),
+      ]);
+      expect(decodeURIComponent(actions[0].href)).toContain('Quiero cambiar o cancelar mi cita del martes, 29 de septiembre a las 10:00 con Saul Guizada.');
+      expect(actions[1].href).toBe('https://maps.app.goo.gl/t5Nz2xa5k1kMkMeJ9');
+      expect(actions[2].getAttribute('href')).toBe('tel:+59157744250');
+      expect(root.querySelector('.appt-actions__address')?.textContent).toContain('Quillacollo');
+      const more = root.querySelector<HTMLAnchorElement>('.patient__link')!;
       expect(more.textContent).toContain('Y 1 cita más');
-      more.click();
-      expect(emitted).toEqual(['appointments']);
+      expect(more.getAttribute('href')).toBe('/dashboard/citas');
     });
 
-    it('sin citas muestra el estado vacío, sin botón para solicitar', () => {
-      const { root } = setup('home');
+    it('sin citas ofrece pedirla por WhatsApp, con su nombre', () => {
+      const { root } = setup();
 
       expect(root.querySelector('.patient-empty')?.textContent).toContain('No tienes citas programadas');
-      expect(root.querySelector('.patient-empty button')).toBeNull();
-      expect(root.querySelector('.patient__lede')?.textContent).toContain('Por ahora no tienes citas programadas');
+      const request = root.querySelector<HTMLAnchorElement>('.patient-empty .patient__cta')!;
+      expect(request.textContent).toContain('Pedir cita');
+      expect(new URL(request.href).searchParams.get('text')).toBe('Hola, soy Ana Pérez. Quiero pedir una cita.');
     });
 
     it('si falla la consulta, también muestra el estado vacío', () => {
-      const { root } = setup('home', { upcoming: throwError(() => new Error('500')) });
+      const { root } = setup({ upcoming: throwError(() => new Error('500')) });
 
       expect(root.querySelector('.patient-empty')).toBeTruthy();
     });
 
     it('mientras carga lo dice', () => {
-      const { root } = setup('home', { upcoming: NEVER });
+      const { root } = setup({ upcoming: NEVER });
 
       expect(root.textContent).toContain('Cargando tus citas...');
-      // Mientras carga no afirma nada bajo el saludo.
-      expect(root.querySelector('.patient__lede')).toBeNull();
     });
   });
 
@@ -154,7 +134,7 @@ describe('PatientDashboardComponent', () => {
     const kpi = (root: HTMLElement, i: number) => root.querySelectorAll('.kpi')[i === 0 ? 1 : 0];
 
     it('cuenta las visitas pasadas sin las "No asistió"', () => {
-      const { root } = setup('home', {
+      const { root } = setup({
         past: of([
           cita('c', '2026-09-10T14:00:00.000Z'),
           cita('b', '2026-08-10T14:00:00.000Z', { status: 'no_show' }),
@@ -167,29 +147,36 @@ describe('PatientDashboardComponent', () => {
     });
 
     it('una sola visita va en singular; mientras carga, un guion', () => {
-      const one = setup('home', { past: of([cita('a', '2026-09-10T14:00:00.000Z')]) });
+      const one = setup({ past: of([cita('a', '2026-09-10T14:00:00.000Z')]) });
       expect(kpi(one.root, 0).querySelector('.kpi__label')?.textContent).toContain('Visita a la clínica');
       TestBed.resetTestingModule();
-      const loading = setup('home', { past: NEVER, quotes: NEVER });
+      const loading = setup({ past: NEVER, quotes: NEVER });
       expect(kpi(loading.root, 0).querySelector('.kpi__value')?.textContent?.trim()).toBe('—');
       expect(kpi(loading.root, 1).querySelector('.kpi__value')?.textContent?.trim()).toBe('—');
     });
 
-    it('el saldo suma los presupuestos compartidos y "Ver presupuesto" lleva a esa sección', () => {
-      const { fixture, root } = setup('home', {
+    it('el saldo suma los presupuestos compartidos y, si debe, "Pagar" lleva a Pagos', () => {
+      const { root } = setup({
         quotes: of([
           { totalAmount: 1000, totalPaid: 400, balance: 600 },
           { totalAmount: 1000, totalPaid: 900, balance: 100 },
         ]),
       });
-      const emitted: string[] = [];
-      fixture.componentInstance.navChange.subscribe((nav) => emitted.push(nav));
 
       expect(kpi(root, 1).querySelector('.kpi__value')?.textContent).toContain('Bs. 700,00');
-      // Si debe algo, el saldo se marca.
+      // Si debe algo, el saldo se marca y la acción es pagar.
       expect(kpi(root, 1).classList).toContain('kpi--owes');
-      root.querySelector<HTMLButtonElement>('.kpi__link')!.click();
-      expect(emitted).toEqual(['quote']);
+      const pay = root.querySelector<HTMLAnchorElement>('.patient__cta--pay')!;
+      expect(pay.textContent).toContain('Pagar');
+      expect(pay.getAttribute('href')).toBe('/dashboard/pagos');
+    });
+
+    it('al día, "Ver pagos" en vez de "Pagar"; la cifra de visitas lleva a Citas', () => {
+      const { root } = setup({ quotes: of([{ totalAmount: 100, totalPaid: 100, balance: 0 }]) });
+
+      expect(root.querySelector('.patient__cta--pay')).toBeNull();
+      expect(root.querySelector<HTMLAnchorElement>('.kpi__link')!.getAttribute('href')).toBe('/dashboard/pagos');
+      expect(root.querySelector<HTMLAnchorElement>('.kpi--link')!.getAttribute('href')).toBe('/dashboard/citas');
     });
   });
 
@@ -210,8 +197,8 @@ describe('PatientDashboardComponent', () => {
         i.textContent!.replace(/\s+/g, ' ').trim(),
       );
 
-    it('lista lo que falta realizar y lo que falta pagar, y lleva al presupuesto', () => {
-      const { fixture, root } = setup('home', {
+    it('lista lo que falta realizar y lo que falta pagar, y lleva a sus tratamientos', () => {
+      const { root } = setup({
         quotes: of([
           {
             balance: 450,
@@ -223,17 +210,17 @@ describe('PatientDashboardComponent', () => {
           },
         ]),
       });
-      const emitted: string[] = [];
-      fixture.componentInstance.navChange.subscribe((nav) => emitted.push(nav));
 
       expect(items(root, 0)).toEqual(['Conducto · piezas 21, 22']);
       expect(items(root, 1)).toEqual(['Resina · pieza 16Bs. 50,00', 'Conducto · piezas 21, 22Bs. 400,00']);
-      [...root.querySelectorAll<HTMLButtonElement>('.patient__link')].find((b) => b.textContent?.includes('Ver mi presupuesto'))!.click();
-      expect(emitted).toEqual(['quote']);
+      const link = [...root.querySelectorAll<HTMLAnchorElement>('.patient__link')].find((b) =>
+        b.textContent?.includes('Ver mis tratamientos'),
+      )!;
+      expect(link.getAttribute('href')).toBe('/dashboard/tratamientos');
     });
 
     it('al día, lo dice', () => {
-      const { root } = setup('home', {
+      const { root } = setup({
         quotes: of([{ balance: 0, lines: [line('Limpieza', { performedAt: '2026-08-01', paid: 100, pending: 0 })] }]),
       });
       expect(root.textContent).toContain('Estás al día');
@@ -242,7 +229,7 @@ describe('PatientDashboardComponent', () => {
   });
 
   it('el contacto abre WhatsApp de la clínica con un mensaje con su nombre, sin emojis', () => {
-    const link = setup('home').root.querySelector<HTMLAnchorElement>('.patient__whatsapp')!;
+    const link = setup().root.querySelector<HTMLAnchorElement>('.patient__whatsapp')!;
     // CLI-268: con el logo de WhatsApp, no el ícono genérico de chat.
     expect(link.querySelector('app-whatsapp-icon svg')).not.toBeNull();
     expect(link.textContent).not.toContain('chat');
@@ -255,30 +242,6 @@ describe('PatientDashboardComponent', () => {
     expect(link.target).toBe('_blank');
   });
 
-  it('"Mis citas" muestra el registro de visitas (CLI-210)', () => {
-    const { fixture } = setup('appointments');
-
-    expect(fixture.debugElement.query(By.directive(MyVisitsStub))).toBeTruthy();
-  });
-
-  it('"Mi perfil" muestra la historia clínica inicial (CLI-214)', () => {
-    const { fixture } = setup('profile');
-
-    expect(fixture.debugElement.query(By.directive(MyProfileStub))).toBeTruthy();
-  });
-
-  it('"Mi historial" muestra los tratamientos recibidos (CLI-211)', () => {
-    const { fixture } = setup('history');
-
-    expect(fixture.debugElement.query(By.directive(MyTreatmentHistoryStub))).toBeTruthy();
-  });
-
-  it('sin ficha de paciente, el historial no se muestra', () => {
-    const { fixture } = setup('history', { patient: null });
-
-    expect(fixture.debugElement.query(By.directive(MyTreatmentHistoryStub))).toBeNull();
-  });
-
   it.each([
     [9, 'Buenos días'],
     [15, 'Buenas tardes'],
@@ -287,136 +250,118 @@ describe('PatientDashboardComponent', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 8, 24, hour));
 
-    expect(setup('home').root.textContent).toContain(greeting);
+    expect(setup().root.textContent).toContain(greeting);
     vi.useRealTimers();
   });
 });
 
 describe('AdminDashboardComponent', () => {
-  function operational(total: number, cancelled: number, confirmed: number): OperationalReport {
-    return {
-      from: '2026-09-01',
-      to: '2026-09-30',
-      cancellations: [],
-      doctors: [
-        {
-          doctorId: 'doctor-1',
-          doctorName: 'Juan Perez',
-          appointmentsByStatus: { confirmed, cancelled },
-          totalAppointments: total,
-          newPatients: 2,
-          theoreticalSlots: 10,
-          confirmedAppointments: confirmed,
-          occupancyRate: confirmed / 10,
-        },
-      ],
+  @Component({ selector: 'app-reports-page', standalone: true, template: 'reportes' })
+  class ReportsStub {
+    readonly embedded = input(false);
+    readonly initialFilters = input<Partial<ReportFilters>>({});
+    readonly filtersChange = output<ReportFilters>();
+  }
+
+  const doctor = (id: string, extra: Partial<AdminDoctorSummary>): AdminDoctorSummary =>
+    ({ id, isActive: true, registrationStatus: 'active', ...extra }) as AdminDoctorSummary;
+
+  function setup(
+    options: {
+      name?: string | null;
+      pending?: number | null;
+      doctors?: Observable<AdminDoctorSummary[]>;
+      query?: Record<string, string>;
+    } = {},
+  ) {
+    const testimonials = {
+      pendingCount: signal<number | null>(options.pending === undefined ? 2 : options.pending),
+      refreshPendingCount: vi.fn(),
     };
-  }
-
-  function financial(collected: number): FinancialReport {
-    return {
-      from: '2026-09-01',
-      to: '2026-09-30',
-      doctors: [{ doctorId: 'doctor-1', doctorName: 'Juan Perez', collected, pending: 250 }],
-    };
-  }
-
-  function reportsService(fails = false) {
-    // Primera llamada = últimos 30 días; segunda = los 30 anteriores.
-    const getOperational = vi
-      .fn()
-      .mockReturnValueOnce(of(operational(8, 1, 4)))
-      .mockReturnValueOnce(of(operational(4, 2, 2)));
-    const getFinancial = vi
-      .fn()
-      .mockReturnValueOnce(fails ? throwError(() => new Error('boom')) : of(financial(1500)))
-      .mockReturnValue(of(financial(1000)));
-    return { getOperational, getFinancial };
-  }
-
-  function setup(nav: string, name: string | null = 'Marylu Aliaga', service = reportsService()) {
     TestBed.configureTestingModule({
       imports: [AdminDashboardComponent],
-      providers: [auth(name), { provide: ReportsService, useValue: service }],
+      providers: [
+        provideRouter([]),
+        auth(options.name === undefined ? 'Marylu Aliaga' : options.name),
+        { provide: TestimonialsService, useValue: testimonials },
+        {
+          provide: AdminDoctorsService,
+          useValue: {
+            getAll: () =>
+              options.doctors ??
+              of([
+                doctor('a', { registrationStatus: 'pending' }),
+                doctor('b', {}),
+                doctor('c', { registrationStatus: 'pending', isActive: false }),
+              ]),
+          },
+        },
+      ],
     });
     TestBed.overrideComponent(AdminDashboardComponent, {
-      set: { imports: [AdminDoctorsStub, ReportsStub, TestimonialReviewStub, LogoComponent, KpiCardComponent] },
+      remove: { imports: [ReportsPageComponent] },
+      add: { imports: [ReportsStub] },
     });
     const fixture = TestBed.createComponent(AdminDashboardComponent);
-    fixture.componentRef.setInput('activeNav', nav);
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      fixture.componentRef.setInput(key, value);
+    }
     fixture.detectChanges();
-    return { fixture, root: fixture.nativeElement as HTMLElement, service };
+    const root = fixture.nativeElement as HTMLElement;
+    const reports = () => fixture.debugElement.query((d) => d.componentInstance instanceof ReportsStub).componentInstance as ReportsStub;
+    return { fixture, root, testimonials, reports };
   }
 
-  // loadKpis encadena varios firstValueFrom: dejar correr las microtareas antes de mirar el DOM.
-  async function settle(fixture: { detectChanges: () => void }) {
-    await new Promise((resolve) => setTimeout(resolve));
-    fixture.detectChanges();
-  }
-
-  it('en el inicio saluda por el primer nombre, o como "Administrador"', () => {
-    expect(setup('home').root.textContent).toContain('Marylu');
+  it('saluda por el primer nombre, o como "Administrador"', () => {
+    expect(setup().root.textContent).toContain('Marylu');
     TestBed.resetTestingModule();
-    expect(setup('home', null).root.textContent).toContain('Administrador');
+    expect(setup({ name: null }).root.textContent).toContain('Administrador');
   });
 
-  it('ya no muestra los accesos rápidos', () => {
-    const { root } = setup('home');
-    expect(root.querySelector('.action-card')).toBeNull();
-    expect(root.textContent).not.toContain('Accesos rápidos');
+  it('"Para revisar" cuenta los comentarios pendientes y los doctores sin registrarse (sin los dados de baja)', () => {
+    const { root, testimonials } = setup();
+
+    expect(testimonials.refreshPendingCount).toHaveBeenCalled();
+    const items = [...root.querySelectorAll<HTMLAnchorElement>('.admin__review-item')];
+    expect(items.map((i) => i.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '2 comentarios por revisar chevron_right',
+      '1 doctor sin registrarse chevron_right',
+    ]);
+    expect(items[0].getAttribute('href')).toBe('/dashboard/comentarios');
+    expect(items[1].getAttribute('href')).toBe('/dashboard/doctores');
   });
 
-  it('muestra los KPI de los últimos 30 días con la variación contra el período anterior', async () => {
-    const { fixture, root, service } = setup('home');
-    await settle(fixture);
+  it('con todo al día lo dice en una línea', () => {
+    const { root } = setup({ pending: 0, doctors: of([doctor('b', {})]) });
 
-    const cards = Array.from(root.querySelectorAll('app-kpi-card')).map((c) => c.textContent ?? '');
-    expect(cards).toHaveLength(6);
-    expect(cards[0]).toContain('Citas');
-    expect(cards[0]).toContain('8');
-    expect(cards[0]).toContain('+100%');
-    expect(cards[1]).toContain('Bs. 1.500,00');
-    expect(cards[1]).toContain('+50%');
-    expect(cards[2]).toContain('Saldo actual por cobrar');
-    expect(cards[3]).toContain('40%');
-    expect(cards[5]).toContain('-50%');
-
-    const [current, previous] = service.getOperational.mock.calls.map((call) => call[0]);
-    expect(previous.to < current.from).toBe(true);
+    expect(root.querySelector('.admin__review-list')).toBeNull();
+    expect(root.querySelector('.admin__clear')?.textContent).toContain('Nada pendiente');
   });
 
-  it('las canceladas que bajan se marcan como buena noticia', async () => {
-    const { fixture, root } = setup('home');
-    await settle(fixture);
-    const cancelled = root.querySelectorAll('app-kpi-card')[5];
-    expect(cancelled.querySelector('.kpi-card__delta--good')).not.toBeNull();
+  it('mientras carga, o si falla, muestra un guion en vez de un número', () => {
+    const { root } = setup({ pending: null, doctors: throwError(() => new Error('500')) });
+
+    const counts = [...root.querySelectorAll('.admin__review-count')].map((c) => c.textContent?.trim());
+    expect(counts).toEqual(['—', '—']);
   });
 
-  it('si falla la carga muestra el error y permite reintentar', async () => {
-    const { fixture, root, service } = setup('home', 'Marylu Aliaga', reportsService(true));
-    await settle(fixture);
-    expect(root.textContent).toContain('No se pudieron cargar los reportes rápidos.');
+  it('los reportes van incrustados, con los filtros de la URL', () => {
+    const { reports } = setup({ query: { periodo: 'month', doctor: 'doc-1', pestana: 'financiero' } });
 
-    service.getOperational.mockReturnValue(of(operational(8, 1, 4)));
-    root.querySelector<HTMLButtonElement>('.admin__retry')!.click();
-    await settle(fixture);
-    expect(root.querySelectorAll('app-kpi-card')).toHaveLength(6);
+    expect(reports().embedded()).toBe(true);
+    expect(reports().initialFilters()).toEqual({ preset: 'month', from: null, to: null, doctorId: 'doc-1', tab: 'financial' });
   });
 
-  it('"Ver todos los reportes" lleva a la sección Reportes', () => {
-    const { fixture, root } = setup('home');
-    const emitted: string[] = [];
-    fixture.componentInstance.navChange.subscribe((nav) => emitted.push(nav));
-    root.querySelector<HTMLButtonElement>('.admin__link')!.click();
-    expect(emitted).toEqual(['reports']);
-  });
+  it('cambiar un filtro lo escribe en la URL sin sumar una entrada al historial', () => {
+    const { reports } = setup();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-  it.each([
-    ['doctors', 'doctores'],
-    ['reports', 'reportes'],
-    ['testimonials', 'comentarios'],
-  ])('la sección "%s" muestra su pantalla', (nav, content) => {
-    expect(setup(nav).root.textContent).toContain(content);
+    reports().filtersChange.emit({ preset: 'custom', from: '2026-09-01', to: '2026-09-30', doctorId: null, tab: 'operational' });
+
+    expect(navigate).toHaveBeenCalledWith([], {
+      queryParams: { periodo: 'custom', desde: '2026-09-01', hasta: '2026-09-30', doctor: null, pestana: null },
+      replaceUrl: true,
+    });
   });
 
   it.each([
@@ -427,7 +372,7 @@ describe('AdminDashboardComponent', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 8, 24, hour));
 
-    expect(setup('home').root.textContent).toContain(greeting);
+    expect(setup().root.textContent).toContain(greeting);
     vi.useRealTimers();
   });
 });

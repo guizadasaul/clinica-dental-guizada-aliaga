@@ -6,6 +6,10 @@ import type { PatientAppointment } from '../../models/appointment.model';
 import { CLINIC_TIME_ZONE } from '../../../../shared/utils/clinic-date.util';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { AppointmentTicketComponent } from '../../../../shared/ui/appointment-ticket/appointment-ticket';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+import { AuthService } from '../../../../auth/application/auth.service';
+import { PatientAppointmentActionsComponent } from '../patient-appointment-actions/patient-appointment-actions';
+import { requestAppointmentHref } from '../../utils/patient-whatsapp';
 
 const fmt = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('es-BO', { timeZone: CLINIC_TIME_ZONE, ...options });
@@ -60,12 +64,16 @@ function toView(a: PatientAppointment): VisitView {
   selector: 'app-my-visits',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, AppointmentTicketComponent],
+  imports: [PageHeaderComponent, AppointmentTicketComponent, WhatsappIconComponent, PatientAppointmentActionsComponent],
   templateUrl: './my-visits.html',
   styleUrl: './my-visits.scss',
 })
 export class MyVisitsComponent {
   private readonly appointmentsService = inject(AppointmentsService);
+  private readonly user = inject(AuthService).currentUser;
+
+  /** "Pedir cita": por WhatsApp, la clínica le da el horario. */
+  protected readonly requestHref = computed(() => requestAppointmentHref(this.user()?.displayName));
 
   /** null mientras carga; si falla, como si no hubiera. */
   private readonly upcomingRaw = toSignal(

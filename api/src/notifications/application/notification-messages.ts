@@ -14,8 +14,25 @@ import type {
  * neutro tuteando (la clínica es de Bolivia).
  */
 
-/** Sección del panel que abre cada aviso (las keys del menú del dashboard). */
-const panel = (section: string) => `/dashboard?seccion=${section}`;
+/** Pantalla del panel que abre cada aviso (las rutas de /dashboard). */
+const PANEL = {
+  home: '/dashboard',
+  agenda: '/dashboard/agenda',
+  finances: '/dashboard/finanzas',
+  appointments: '/dashboard/citas',
+  payments: '/dashboard/pagos',
+  testimonials: '/dashboard/comentarios',
+  doctors: '/dashboard/doctores',
+} as const;
+
+/** La cita abierta en la agenda del doctor, en su día. */
+function agendaAt(appointment: AppointmentNotice): string {
+  const params = new URLSearchParams({
+    dia: clinicDateKey(appointment.start),
+    cita: appointment.id,
+  });
+  return `${PANEL.agenda}?${params.toString()}`;
+}
 
 const DATE_KEY = new Intl.DateTimeFormat('en-CA', {
   timeZone: CLINIC_TIMEZONE,
@@ -120,7 +137,7 @@ export function bookingForDoctor(
   return {
     title: 'Nueva cita reservada',
     body: `${appointment.patientName ?? 'Un paciente'} · ${capitalize(when(appointment, now))}`,
-    url: panel('schedule'),
+    url: agendaAt(appointment),
     tag: appointmentTag(appointment),
     urgency: 'high',
   };
@@ -130,7 +147,7 @@ export function qrPaymentForDoctor(charge: QrChargeNotice): PushMessage {
   return {
     title: 'Pago recibido',
     body: `${charge.patientName} pagó ${formatBs(charge.amount)} con QR.`,
-    url: panel('finances'),
+    url: PANEL.finances,
     tag: `qr-charge-${charge.id}`,
     urgency: 'high',
   };
@@ -148,7 +165,7 @@ export function dailySummaryForDoctor(
   return {
     title: 'Tu día de hoy',
     body,
-    url: panel('home'),
+    url: PANEL.home,
     tag: 'daily-summary',
   };
 }
@@ -166,7 +183,7 @@ export function bookingPaidForPatient(
   return {
     title: 'Pago confirmado',
     body: `${paid} Tu cita es ${when(appointment, now)}${withDoctor(appointment.doctorName)}.`,
-    url: panel('appointments'),
+    url: PANEL.appointments,
     tag: appointmentTag(appointment),
   };
 }
@@ -178,7 +195,7 @@ export function appointmentScheduledForPatient(
   return {
     title: 'Tienes una cita nueva',
     body: `${capitalize(when(appointment, now))}${withDoctor(appointment.doctorName)}.`,
-    url: panel('appointments'),
+    url: PANEL.appointments,
     tag: appointmentTag(appointment),
   };
 }
@@ -190,7 +207,7 @@ export function appointmentRescheduledForPatient(
   return {
     title: 'Tu cita cambió de horario',
     body: `Ahora es ${when(appointment, now)}${withDoctor(appointment.doctorName)}.`,
-    url: panel('appointments'),
+    url: PANEL.appointments,
     tag: appointmentTag(appointment),
   };
 }
@@ -202,7 +219,7 @@ export function appointmentCancelledForPatient(
   return {
     title: 'Tu cita fue cancelada',
     body: `Era ${when(appointment, now)}${withDoctor(appointment.doctorName)}. Escríbenos para elegir otro horario.`,
-    url: panel('appointments'),
+    url: PANEL.appointments,
     tag: appointmentTag(appointment),
   };
 }
@@ -211,7 +228,7 @@ export function reminderDayBefore(appointment: AppointmentNotice): PushMessage {
   return {
     title: 'Tu cita es mañana',
     body: `A las ${clinicTime(appointment.start)}${withDoctor(appointment.doctorName)}.`,
-    url: panel('appointments'),
+    url: PANEL.appointments,
     tag: appointmentTag(appointment),
   };
 }
@@ -223,7 +240,7 @@ export function reminderSoon(appointment: AppointmentNotice): PushMessage {
     body: doctor
       ? `Con ${doctor}. Te esperamos.`
       : 'Te esperamos en la clínica.',
-    url: panel('appointments'),
+    url: PANEL.appointments,
     tag: appointmentTag(appointment),
     urgency: 'high',
   };
@@ -233,7 +250,7 @@ export function quoteSharedForPatient(quoteId: string): PushMessage {
   return {
     title: 'Tienes un presupuesto nuevo',
     body: 'Revisa los tratamientos y los precios en la app.',
-    url: panel('quote'),
+    url: PANEL.payments,
     tag: `quote-${quoteId}`,
   };
 }
@@ -242,7 +259,7 @@ export function qrPaymentForPatient(charge: QrChargeNotice): PushMessage {
   return {
     title: 'Pago confirmado',
     body: `Recibimos tu pago de ${formatBs(charge.amount)}. Gracias.`,
-    url: panel('quote'),
+    url: PANEL.payments,
     tag: `qr-charge-${charge.id}`,
   };
 }
@@ -254,7 +271,7 @@ export function testimonialForAdmin(authorName: string): PushMessage {
   return {
     title: 'Comentario por aprobar',
     body: `${author} dejó un comentario en la web.`,
-    url: panel('testimonials'),
+    url: PANEL.testimonials,
     tag: 'testimonials-pending',
   };
 }
@@ -268,7 +285,7 @@ export function doctorActivatedForAdmin(
     body: doctor
       ? `${capitalize(doctor)} ya puede entrar a su panel.`
       : 'Un doctor nuevo ya puede entrar a su panel.',
-    url: panel('doctors'),
+    url: PANEL.doctors,
   };
 }
 
@@ -278,7 +295,7 @@ export function testMessage(): PushMessage {
   return {
     title: 'Avisos activados',
     body: 'Así te van a llegar los avisos de la clínica en este dispositivo.',
-    url: panel('home'),
+    url: PANEL.home,
     tag: 'push-test',
   };
 }

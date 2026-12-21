@@ -54,6 +54,7 @@ import {
   MOBILITY_GRADES,
 } from '../../shared/validators/clinical-options';
 import type { Patient } from '../domain/Patient';
+import type { AuthenticatedUser } from '../../auth/domain/AuthenticatedUser';
 import type { MedicalHistory } from '../domain/MedicalHistory';
 import type { HygieneHabits } from '../domain/HygieneHabits';
 import type { ClinicalExam } from '../domain/ClinicalExam';
@@ -163,6 +164,15 @@ export class PatientsService {
   /** doctorId es un filtro de conveniencia (no de seguridad) — visibilidad compartida sin él, igual que siempre. */
   findAll(doctorId?: string): Promise<PatientWithUser[]> {
     return this.patientRepo.findAllWithUsers(doctorId);
+  }
+
+  /** La ficha de un paciente para su página propia en el panel del doctor. */
+  async findOneWithUser(patientId: string): Promise<PatientWithUser> {
+    const found = await this.patientRepo.findWithUserByPatientId(patientId);
+    if (!found) {
+      throw new NotFoundException(`Paciente con id ${patientId} no encontrado`);
+    }
+    return found;
   }
 
   /** CLI-266: para agendar, primero los pacientes que el doctor atendió hace poco. */
@@ -883,6 +893,64 @@ export class PatientsService {
       throw new NotFoundException('No tienes un perfil de paciente registrado');
     }
     return patient;
+  }
+
+  /**
+   * El paciente corrige su teléfono o su correo desde "Mis datos". El dato con
+   * el que inicia sesión no se cambia aquí: el correo de su cuenta (Google o
+   * correo y contraseña) se vuelve a escribir en cada login, y si entra con
+   * teléfono, cambiarlo por error lo dejaría afuera. Ese lo cambia la clínica.
+   */
+  async updateMyContact(
+    authUser: AuthenticatedUser,
+    change: { phone?: string; email?: string },
+  ): Promise<Patient> {
+    const patient = await this.findMyPatient(authUser.uid);
+    const loginEmail = authUser.email?.trim().toLowerCase() ?? null;
+    if (
+      loginEmail !== null &&
+      change.email !== undefined &&
+      change.email.toLowerCase() !== loginEmail
+    ) {
+      throw new BadRequestException(
+        'Entras a tu cuenta con este correo, así que no se puede cambiar aquí. Escríbele a la clínica para cambiarlo.',
+      );
+    }
+    if (
+      loginEmail === null &&
+      change.phone !== undefined &&
+      toE164(change.phone) !== toE164(patient.phone ?? '')
+    ) {
+      throw new BadRequestException(
+        'Entras a tu cuenta con este teléfono, así que no se puede cambiar aquí. Escríbele a la clínica para cambiarlo.',
+      );
+    }
+    const update: { phone?: string; email?: string } = {};
+    if (
+      change.phone !== undefined &&
+      toE164(change.phone) !== toE164(patient.phone ?? '')
+    ) {
+      update.phone = change.phone;
+    }
+    // El correo de login ya quedó validado arriba: igual al de la cuenta, no se toca.
+    if (
+      loginEmail === null &&
+      change.email !== undefined &&
+      change.email !== patient.email
+    ) {
+      // Sin el nombre de quien ya lo usa: esto lo ve un paciente, no el doctor.
+      const owner = await this.userRepo.findByEmail(change.email);
+      if (owner && owner.id !== patient.userId) {
+        throw new ConflictException(
+          'Ese correo ya está en uso en otra cuenta.',
+        );
+      }
+      update.email = change.email;
+    }
+    if (update.phone === undefined && update.email === undefined) {
+      return patient;
+    }
+    return this.updatePatient(patient.id, update);
   }
 
   async findMyToothProcedures(authUserId: string): Promise<ToothProcedure[]> {

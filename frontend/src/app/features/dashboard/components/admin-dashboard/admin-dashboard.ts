@@ -1,142 +1,94 @@
-import {
-  Component,
-  ChangeDetectionStrategy,
-  inject,
-  input,
-  output,
-  computed,
-  signal,
-  OnInit,
-} from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import { catchError, map, of } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
-import { LogoComponent } from '../../../../shared/ui/logo/logo';
-import { AdminDoctorsComponent } from '../../../admin/components/admin-doctors/admin-doctors';
-import { ReportsPageComponent } from '../../../reports/components/reports-page/reports-page';
-import { TestimonialReviewComponent } from '../../../testimonials/components/testimonial-review/testimonial-review';
-import { KpiCardComponent } from '../../../reports/components/kpi-card/kpi-card';
-import { ReportsService } from '../../../reports/services/reports.service';
-import {
-  buildKpis,
-  lastDaysRange,
-  percentChange,
-  previousRange,
-  type DateRange,
-  type ReportKpis,
-} from '../../../reports/utils/report-kpis';
+import { ReportsPageComponent, type ReportFilters } from '../../../reports/components/reports-page/reports-page';
+import { AdminDoctorsService } from '../../../admin/services/admin-doctors.service';
+import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 
-/** Ventana de los reportes rápidos del inicio (CLI-197). */
-const QUICK_REPORT_DAYS = 30;
-
-const COUNT_FORMATTER = new Intl.NumberFormat('es-BO');
-const MONEY_FORMATTER = new Intl.NumberFormat('es-BO', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
+/**
+ * Inicio del administrador: lo que espera una decisión suya ("Para revisar")
+ * y, debajo, los reportes completos. Antes el inicio repetía los seis números
+ * de Reportes y no ofrecía nada para hacer; ahora son una sola pantalla.
+ * Los filtros de los reportes van en la URL.
+ */
 @Component({
   selector: 'app-admin-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    LogoComponent,
-    AdminDoctorsComponent,
-    ReportsPageComponent,
-    TestimonialReviewComponent,
-    KpiCardComponent,
-  ],
+  imports: [RouterLink, ReportsPageComponent],
   templateUrl: './admin-dashboard.html',
   styleUrl: './admin-dashboard.scss',
 })
-export class AdminDashboardComponent implements OnInit {
+export class AdminDashboardComponent {
   private readonly authService = inject(AuthService);
-  private readonly reportsService = inject(ReportsService);
+  private readonly router = inject(Router);
+  private readonly testimonials = inject(TestimonialsService);
 
-  readonly activeNav = input<string>('home');
-  readonly navChange = output<string>();
-
-  protected readonly user = this.authService.currentUser;
+  /** Filtros de los reportes, desde la URL. */
+  readonly periodo = input<string | undefined>(undefined);
+  readonly desde = input<string | undefined>(undefined);
+  readonly hasta = input<string | undefined>(undefined);
+  readonly doctor = input<string | undefined>(undefined);
+  readonly pestana = input<string | undefined>(undefined);
 
   protected readonly firstName = computed(() => {
-    const name = this.user()?.displayName;
+    const name = this.authService.currentUser()?.displayName;
     return name ? name.split(' ')[0] : 'Administrador';
   });
 
   protected readonly greeting = computed(() => {
     const hour = new Date().getHours();
-    if (hour < 12) { return 'Buenos días'; }
-    if (hour < 19) { return 'Buenas tardes'; }
+    if (hour < 12) {
+      return 'Buenos días';
+    }
+    if (hour < 19) {
+      return 'Buenas tardes';
+    }
     return 'Buenas noches';
   });
 
-  protected readonly today = computed(() =>
-    new Date().toLocaleDateString('es-AR', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    }),
+  protected readonly pendingComments = this.testimonials.pendingCount;
+
+  /** Doctores dados de alta que todavía no usaron su invitación (null mientras carga o si falla). */
+  protected readonly pendingDoctors = toSignal(
+    inject(AdminDoctorsService)
+      .getAll()
+      .pipe(
+        map((doctors) => doctors.filter((d) => d.isActive && d.registrationStatus === 'pending').length),
+        catchError(() => of(null)),
+      ),
+    { initialValue: null },
   );
 
-  protected readonly kpis = signal<ReportKpis | null>(null);
-  protected readonly previousKpis = signal<ReportKpis | null>(null);
-  protected readonly kpisLoading = signal(false);
-  protected readonly kpisError = signal<string | null>(null);
-  protected readonly skeletons = [0, 1, 2, 3, 4, 5];
+  protected readonly allClear = computed(
+    () => this.pendingComments() === 0 && this.pendingDoctors() === 0,
+  );
 
-  ngOnInit(): void {
-    void this.loadKpis();
+  protected readonly reportFilters = computed<Partial<ReportFilters>>(() => ({
+    preset: this.periodo() as ReportFilters['preset'] | undefined,
+    from: this.desde() ?? null,
+    to: this.hasta() ?? null,
+    doctorId: this.doctor() ?? null,
+    tab: this.pestana() === 'financiero' ? 'financial' : 'operational',
+  }));
+
+  constructor() {
+    this.testimonials.refreshPendingCount();
   }
 
-  protected async loadKpis(): Promise<void> {
-    const current = lastDaysRange(QUICK_REPORT_DAYS);
-    const previous = previousRange(current);
-    this.kpisLoading.set(true);
-    this.kpisError.set(null);
-    try {
-      const [currentKpis, previousKpis] = await Promise.all([
-        this.fetchKpis(current),
-        // Sin el período anterior igual se muestran los valores, solo sin variación.
-        this.fetchKpis(previous).catch(() => null),
-      ]);
-      this.kpis.set(currentKpis);
-      this.previousKpis.set(previousKpis);
-    } catch {
-      this.kpisError.set('No se pudieron cargar los reportes rápidos.');
-    } finally {
-      this.kpisLoading.set(false);
-    }
-  }
-
-  private async fetchKpis(range: DateRange): Promise<ReportKpis> {
-    const [operational, financial] = await Promise.all([
-      firstValueFrom(this.reportsService.getOperational(range)),
-      firstValueFrom(this.reportsService.getFinancial(range)),
-    ]);
-    return buildKpis(operational, financial);
-  }
-
-  protected change(current: number, previous: number): number | null {
-    return percentChange(current, previous);
-  }
-
-  protected occupancyChange(current: number | null, previous: number | null): number | null {
-    return current === null || previous === null ? null : percentChange(current, previous);
-  }
-
-  protected formatCount(value: number): string {
-    return COUNT_FORMATTER.format(value);
-  }
-
-  protected formatMoney(value: number): string {
-    return `Bs. ${MONEY_FORMATTER.format(value)}`;
-  }
-
-  protected formatPercent(rate: number | null): string {
-    return rate === null ? '—' : `${Math.round(rate * 100)}%`;
-  }
-
-  protected onGoTo(key: string): void {
-    this.navChange.emit(key);
+  /** replaceUrl: cambiar un filtro no suma entradas al historial. */
+  protected rememberFilters(filters: ReportFilters): void {
+    void this.router.navigate([], {
+      queryParams: {
+        periodo: filters.preset,
+        desde: filters.from,
+        hasta: filters.to,
+        doctor: filters.doctorId,
+        pestana: filters.tab === 'financial' ? 'financiero' : null,
+      },
+      replaceUrl: true,
+    });
   }
 }

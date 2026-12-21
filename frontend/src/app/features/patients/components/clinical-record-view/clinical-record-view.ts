@@ -46,6 +46,9 @@ export class ClinicalRecordViewComponent {
   private readonly patientsService = inject(PatientsService);
 
   readonly patient = input.required<Patient>();
+  /** Dentro de la ficha del paciente: sin encabezado propio ni "volver". */
+  readonly embedded = input(false);
+  readonly backLabel = input('Volver a la lista');
   readonly closed = output<void>();
 
   protected readonly hygieneHabitLabels = HYGIENE_HABIT_LABELS;

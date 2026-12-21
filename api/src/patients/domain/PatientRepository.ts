@@ -197,6 +197,8 @@ export interface IPatientRepository {
   /** Lugares de nacimiento, zonas y ciudades ya usados, el más usado primero (CLI-178). */
   findFieldOptions(): Promise<PatientFieldOptions>;
   findPatientById(id: string): Promise<Patient | null>;
+  /** La ficha con su cuenta, igual que una fila de findAllWithUsers; null si no existe o está dada de baja. */
+  findWithUserByPatientId(patientId: string): Promise<PatientWithUser | null>;
   findByUserId(userId: string): Promise<Patient | null>;
   create(userId: string, data: CreatePatientData): Promise<Patient>;
   /** Paciente nuevo sin cuenta ni reserva previa (CLI-171): usuario placeholder + ficha, atómico. */
