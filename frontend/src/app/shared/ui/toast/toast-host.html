@@ -1,0 +1,14 @@
+<div class="toast-region" aria-live="polite" aria-atomic="true">
+  @if (toasts.current(); as toast) {
+    <div class="toast" [attr.data-id]="toast.id">
+      <span class="material-symbols-outlined toast__icon" aria-hidden="true">check_circle</span>
+      <p class="toast__text">{{ toast.message }}</p>
+      @if (toast.canUndo) {
+        <button type="button" class="toast__undo" (click)="undo()">Deshacer</button>
+      }
+      <button type="button" class="toast__close" aria-label="Cerrar aviso" (click)="toasts.dismiss()">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </div>
+  }
+</div>

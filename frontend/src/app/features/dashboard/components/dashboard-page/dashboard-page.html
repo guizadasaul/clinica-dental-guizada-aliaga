@@ -1,74 +1,152 @@
 <div class="layout">
-  <!-- Mobile overlay -->
-  @if (sidebarOpen()) {
-    <div class="layout__overlay" (click)="toggleSidebar()" (keydown.escape)="closeSidebar()"></div>
-  }
-
-  <!-- Sidebar -->
-  <aside class="sidebar" [class.sidebar--open]="sidebarOpen()">
-    <div class="sidebar__brand">
+  <!-- Escritorio y tablet: menú lateral fijo -->
+  <aside class="sidebar">
+    <a class="sidebar__brand" routerLink="/dashboard" aria-label="Ir al inicio del panel">
       <app-logo class="sidebar__brand-symbol" tone="light-full" />
-    </div>
+    </a>
 
     <nav class="sidebar__nav" aria-label="Navegación principal">
-      @for (item of navItems(); track item.key) {
-        <button
-          type="button"
+      @for (item of navItems(); track item.path) {
+        <a
           class="sidebar__link"
-          [class.sidebar__link--active]="activeNav() === item.key"
-          (click)="setActive(item.key)"
+          [routerLink]="item.path"
+          routerLinkActive="sidebar__link--active"
+          [routerLinkActiveOptions]="activeOptions(item)"
+          ariaCurrentWhenActive="page"
         >
-          <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
-          {{ item.label }}
-        </button>
+          <span class="material-symbols-outlined sidebar__icon" aria-hidden="true">{{ item.icon }}</span>
+          <span class="sidebar__label">{{ item.label }}</span>
+          @if (badgeFor(item); as count) {
+            <span class="nav-badge">{{ count }}<span class="visually-hidden"> por revisar</span></span>
+          }
+        </a>
       }
     </nav>
+
+    @if (secondaryItems().length > 0) {
+      <nav class="sidebar__nav sidebar__nav--secondary" aria-label="Ajustes">
+        @for (item of secondaryItems(); track item.path) {
+          <a
+            class="sidebar__link"
+            [routerLink]="item.path"
+            routerLinkActive="sidebar__link--active"
+            [routerLinkActiveOptions]="activeOptions(item)"
+            ariaCurrentWhenActive="page"
+          >
+            <span class="material-symbols-outlined sidebar__icon" aria-hidden="true">{{ item.icon }}</span>
+            <span class="sidebar__label">{{ item.label }}</span>
+          </a>
+        }
+      </nav>
+    }
 
     <div class="sidebar__footer">
       <div class="sidebar__user">
         @if (user()?.photoURL) {
-          <img class="sidebar__avatar" [src]="user()!.photoURL!" [alt]="user()!.displayName ?? 'Avatar'" referrerpolicy="no-referrer" />
+          <img class="sidebar__avatar" [src]="user()!.photoURL!" alt="" referrerpolicy="no-referrer" />
         } @else {
-          <div class="sidebar__avatar-placeholder" aria-hidden="true">
-            <span class="material-symbols-outlined">person</span>
-          </div>
+          <div class="sidebar__avatar-placeholder" aria-hidden="true">{{ initials() }}</div>
         }
         <div class="sidebar__user-info">
-          <p class="sidebar__user-name">{{ user()?.displayName ?? 'Usuario' }}</p>
+          <p class="sidebar__user-name">{{ displayName() }}</p>
           <p class="sidebar__user-role">{{ roleLabel() }}</p>
         </div>
       </div>
-      <button type="button" class="sidebar__logout" (click)="logout()" aria-label="Cerrar sesión">
+      <button type="button" class="sidebar__logout" (click)="logout()">
         <span class="material-symbols-outlined" aria-hidden="true">logout</span>
         Cerrar sesión
       </button>
     </div>
   </aside>
 
-  <!-- Main content -->
   <div class="layout__main">
-    <!-- Mobile topbar -->
+    <!-- Celular: marca a la izquierda y la cuenta a la derecha -->
     <header class="topbar">
-      <button type="button" class="topbar__menu-btn" (click)="toggleSidebar()" aria-label="Abrir menú">
-        <span class="material-symbols-outlined">menu</span>
-      </button>
-      <app-logo class="topbar__brand-symbol" tone="light-full" />
+      <a class="topbar__brand" routerLink="/dashboard" aria-label="Ir al inicio del panel">
+        <app-logo class="topbar__brand-symbol" tone="light-full" />
+      </a>
+
+      <div class="account">
+        <button
+          type="button"
+          class="account__trigger"
+          aria-haspopup="menu"
+          [attr.aria-expanded]="accountOpen()"
+          aria-controls="account-menu"
+          (click)="toggleAccount()"
+        >
+          @if (user()?.photoURL) {
+            <img class="account__avatar" [src]="user()!.photoURL!" alt="" referrerpolicy="no-referrer" />
+          } @else {
+            <span class="account__avatar account__avatar--initials" aria-hidden="true">{{ initials() }}</span>
+          }
+          <span class="visually-hidden">Tu cuenta</span>
+        </button>
+
+        @if (accountOpen()) {
+          <div class="account__menu" id="account-menu" role="menu" aria-label="Tu cuenta">
+            <div class="account__who">
+              <p class="account__name">{{ displayName() }}</p>
+              <p class="account__role">{{ roleLabel() }}</p>
+            </div>
+            @for (item of secondaryItems(); track item.path) {
+              <a class="account__item" role="menuitem" [routerLink]="item.path">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
+                {{ item.label }}
+              </a>
+            }
+            <button type="button" class="account__item account__item--logout" role="menuitem" (click)="logout()">
+              <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+              Cerrar sesión
+            </button>
+          </div>
+        }
+      </div>
     </header>
 
-    <!-- Dashboard content by role -->
-    @if (role() === null) {
-      <div class="layout__loading" aria-live="polite" aria-atomic="true">
-        <div class="layout__spinner"></div>
-        <p>Cargando tu panel...</p>
-      </div>
-    } @else if (role() === 'patient') {
-      <app-patient-dashboard [activeNav]="activeNav()" (navChange)="setActive($event)" />
-    } @else if (role() === 'odontologist') {
-      <app-doctor-dashboard [activeNav]="activeNav()" (navChange)="setActive($event)" />
-    } @else if (role() === 'admin') {
-      <app-admin-dashboard [activeNav]="activeNav()" (navChange)="setActive($event)" />
-    }
+    <main class="layout__content" [class.page]="padded()">
+      @if (role() === null) {
+        @if (syncSettled()) {
+          <div class="layout__state" role="alert">
+            <span class="material-symbols-outlined layout__state-icon" aria-hidden="true">cloud_off</span>
+            <p class="layout__state-title">No pudimos cargar tu panel</p>
+            <p class="layout__state-text">Revisa tu conexión e inténtalo de nuevo.</p>
+            <button type="button" class="layout__retry" (click)="reload()">Reintentar</button>
+          </div>
+        } @else {
+          <div class="layout__state" aria-live="polite">
+            <div class="layout__spinner" aria-hidden="true"></div>
+            <p>Cargando tu panel...</p>
+          </div>
+        }
+      }
+      <router-outlet />
+    </main>
   </div>
+
+  <!-- Celular: lo de cada día, siempre a la vista -->
+  @if (navItems().length > 0) {
+    <nav class="bottom-nav" aria-label="Navegación principal" [style.--nav-count]="navItems().length">
+      @for (item of navItems(); track item.path) {
+        <a
+          class="bottom-nav__item"
+          [routerLink]="item.path"
+          routerLinkActive="bottom-nav__item--active"
+          [routerLinkActiveOptions]="activeOptions(item)"
+          ariaCurrentWhenActive="page"
+        >
+          <span class="bottom-nav__pill">
+            <span class="material-symbols-outlined bottom-nav__icon" aria-hidden="true">{{ item.icon }}</span>
+            @if (badgeFor(item); as count) {
+              <span class="nav-badge nav-badge--floating">{{ count }}<span class="visually-hidden"> por revisar</span></span>
+            }
+          </span>
+          <span class="bottom-nav__label">{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+  }
 </div>
 
+<app-toast-host />
 <app-chat-widget />

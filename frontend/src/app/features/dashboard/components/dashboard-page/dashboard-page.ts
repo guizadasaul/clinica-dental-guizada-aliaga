@@ -1,58 +1,103 @@
 import {
-  Component,
   ChangeDetectionStrategy,
-  inject,
-  computed,
-  signal,
+  Component,
   HostListener,
+  computed,
+  effect,
+  inject,
+  signal,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import {
+  ActivatedRouteSnapshot,
+  NavigationEnd,
+  Router,
+  RouterLink,
+  RouterLinkActive,
+  RouterOutlet,
+  type IsActiveMatchOptions,
+} from '@angular/router';
+import { catchError, filter, from, map, of } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
-import { PatientDashboardComponent } from '../patient-dashboard/patient-dashboard';
-import { DoctorDashboardComponent } from '../doctor-dashboard/doctor-dashboard';
-import { AdminDashboardComponent } from '../admin-dashboard/admin-dashboard';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
+import { ToastHostComponent } from '../../../../shared/ui/toast/toast-host';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
+import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 
 interface NavItem {
   readonly icon: string;
   readonly label: string;
-  readonly key: string;
+  readonly path: string;
+  /** Inicio solo se marca en /dashboard, no en cada sección que cuelga de ahí. */
+  readonly exact?: boolean;
+  /** Globo con la cantidad de comentarios por revisar (admin). */
+  readonly badge?: 'testimonials';
 }
 
-const PATIENT_NAV: NavItem[] = [
-  { icon: 'home', label: 'Inicio', key: 'home' },
-  { icon: 'calendar_month', label: 'Mis Citas', key: 'appointments' },
-  { icon: 'history', label: 'Mi Historial', key: 'history' },
-  { icon: 'request_quote', label: 'Mi Presupuesto', key: 'quote' },
-  { icon: 'person', label: 'Mi Perfil', key: 'profile' },
+const HOME: NavItem = { icon: 'home', label: 'Inicio', path: '/dashboard', exact: true };
+
+// Los mismos destinos, en el mismo orden, en el menú lateral y en la barra
+// inferior del celular. Lo de cada día, adelante.
+const DOCTOR_NAV: NavItem[] = [
+  HOME,
+  { icon: 'calendar_month', label: 'Agenda', path: '/dashboard/agenda' },
+  { icon: 'group', label: 'Pacientes', path: '/dashboard/pacientes' },
+  { icon: 'payments', label: 'Finanzas', path: '/dashboard/finanzas' },
 ];
 
-const DOCTOR_NAV: NavItem[] = [
-  { icon: 'home', label: 'Inicio', key: 'home' },
-  { icon: 'calendar_month', label: 'Agenda', key: 'schedule' },
-  { icon: 'group', label: 'Pacientes', key: 'patients' },
-  { icon: 'payments', label: 'Finanzas', key: 'finances' },
-  { icon: 'settings', label: 'Configuración', key: 'settings' },
+/** Configuración se usa poco: aparte en el menú lateral y, en el celular, desde la cuenta. */
+const DOCTOR_SECONDARY: NavItem[] = [
+  { icon: 'settings', label: 'Configuración', path: '/dashboard/configuracion' },
 ];
 
 const ADMIN_NAV: NavItem[] = [
-  { icon: 'home', label: 'Inicio', key: 'home' },
-  { icon: 'group', label: 'Doctores', key: 'doctors' },
-  { icon: 'bar_chart', label: 'Reportes', key: 'reports' },
-  { icon: 'rate_review', label: 'Comentarios', key: 'testimonials' },
+  HOME,
+  { icon: 'stethoscope', label: 'Doctores', path: '/dashboard/doctores' },
+  { icon: 'rate_review', label: 'Comentarios', path: '/dashboard/comentarios', badge: 'testimonials' },
 ];
+
+const PATIENT_NAV: NavItem[] = [
+  HOME,
+  { icon: 'calendar_month', label: 'Citas', path: '/dashboard/citas' },
+  { icon: 'dentistry', label: 'Tratamientos', path: '/dashboard/tratamientos' },
+  { icon: 'payments', label: 'Pagos', path: '/dashboard/pagos' },
+  { icon: 'person', label: 'Mis datos', path: '/dashboard/mis-datos' },
+];
+
+const EXACT: IsActiveMatchOptions = {
+  paths: 'exact',
+  queryParams: 'ignored',
+  fragment: 'ignored',
+  matrixParams: 'ignored',
+};
+const SECTION: IsActiveMatchOptions = { ...EXACT, paths: 'subset' };
+
+const ROLE_LABEL: Record<string, string> = {
+  odontologist: 'Odontólogo',
+  patient: 'Paciente',
+  admin: 'Administrador',
+};
+
+/** ¿La pantalla abierta pide el margen de página? (`data: { page: true }` en su ruta). */
+function wantsPagePadding(root: ActivatedRouteSnapshot): boolean {
+  let route: ActivatedRouteSnapshot | null = root;
+  while (route?.firstChild) {
+    route = route.firstChild;
+  }
+  return route?.data['page'] === true;
+}
 
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    PatientDashboardComponent,
-    DoctorDashboardComponent,
-    AdminDashboardComponent,
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
     LogoComponent,
     ChatWidgetComponent,
+    ToastHostComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -60,12 +105,19 @@ const ADMIN_NAV: NavItem[] = [
 export class DashboardPageComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly testimonials = inject(TestimonialsService);
 
   protected readonly user = this.authService.currentUser;
-  protected readonly activeNav = signal('home');
-  protected readonly sidebarOpen = signal(false);
-
   protected readonly role = computed(() => this.user()?.role ?? null);
+  /** Terminó el /auth/sync: si para entonces no hay rol, el panel no se pudo cargar. */
+  protected readonly syncSettled = toSignal(
+    from(this.authService.waitForSync()).pipe(
+      map(() => true),
+      catchError(() => of(true)),
+    ),
+    { initialValue: false },
+  );
+  protected readonly accountOpen = signal(false);
 
   protected readonly navItems = computed<NavItem[]>(() => {
     switch (this.role()) {
@@ -73,49 +125,97 @@ export class DashboardPageComponent {
         return DOCTOR_NAV;
       case 'admin':
         return ADMIN_NAV;
-      default:
+      case 'patient':
         return PATIENT_NAV;
+      default:
+        return [];
     }
   });
 
-  protected readonly roleLabel = computed(() => {
-    const r = this.role();
-    if (r === 'odontologist') {
-      return 'Odontólogo';
-    }
-    if (r === 'patient') {
-      return 'Paciente';
-    }
-    if (r === 'admin') {
-      return 'Administrador';
-    }
-    return '';
+  protected readonly secondaryItems = computed<NavItem[]>(() =>
+    this.role() === 'odontologist' ? DOCTOR_SECONDARY : [],
+  );
+
+  protected readonly roleLabel = computed(() => ROLE_LABEL[this.role() ?? ''] ?? '');
+
+  protected readonly displayName = computed(() => this.user()?.displayName ?? 'Usuario');
+
+  /** Iniciales para el avatar cuando la cuenta no tiene foto. */
+  protected readonly initials = computed(() => {
+    const words = this.displayName()
+      .replace(/^(Dr|Dra)\.?\s+/i, '')
+      .split(/\s+/)
+      .filter(Boolean);
+    return words
+      .slice(0, 2)
+      .map((w) => w.charAt(0).toUpperCase())
+      .join('');
   });
 
-  protected readonly displayName = computed(() => {
-    const name = this.user()?.displayName;
-    if (!name) {
-      return 'Usuario';
-    }
-    return name.split(' ')[0];
-  });
+  protected readonly padded = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map(() => wantsPagePadding(this.router.routerState.snapshot.root)),
+    ),
+    { initialValue: wantsPagePadding(this.router.routerState.snapshot.root) },
+  );
 
-  protected setActive(key: string): void {
-    this.activeNav.set(key);
-    this.sidebarOpen.set(false);
+  protected readonly pendingTestimonials = this.testimonials.pendingCount;
+
+  constructor() {
+    // El globo de Comentarios: se pide una vez al entrar como admin.
+    effect(() => {
+      if (this.role() === 'admin') {
+        this.testimonials.refreshPendingCount();
+      }
+    });
+    this.router.events
+      .pipe(
+        filter((e) => e instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.accountOpen.set(false));
   }
 
-  protected toggleSidebar(): void {
-    this.sidebarOpen.update((v) => !v);
+  protected activeOptions(item: NavItem): IsActiveMatchOptions {
+    return item.exact ? EXACT : SECTION;
   }
 
-  /** Escape cierra el menú lateral en mobile, igual que tocar el fondo oscuro. */
+  protected badgeFor(item: NavItem): number | null {
+    if (item.badge !== 'testimonials') {
+      return null;
+    }
+    const count = this.pendingTestimonials();
+    return count && count > 0 ? count : null;
+  }
+
+  protected toggleAccount(): void {
+    this.accountOpen.update((open) => !open);
+  }
+
   @HostListener('document:keydown.escape')
-  protected closeSidebar(): void {
-    this.sidebarOpen.set(false);
+  protected closeAccount(): void {
+    this.accountOpen.set(false);
+  }
+
+  /** Tocar fuera del menú de la cuenta lo cierra. */
+  @HostListener('document:click', ['$event'])
+  protected onDocumentClick(event: MouseEvent): void {
+    if (!this.accountOpen()) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest('.account')) {
+      this.accountOpen.set(false);
+    }
+  }
+
+  protected reload(): void {
+    globalThis.location.reload();
   }
 
   protected async logout(): Promise<void> {
+    this.accountOpen.set(false);
     await this.authService.logout();
     await this.router.navigate(['/auth/login']);
   }

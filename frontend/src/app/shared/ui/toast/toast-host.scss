@@ -1,0 +1,100 @@
+@use 'responsive' as rsp;
+
+// Abajo y al centro; en el celular, encima de la barra de navegación.
+.toast-region {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-6);
+  z-index: 120;
+  width: min(32rem, calc(100% - 2 * var(--space-4)));
+  transform: translateX(-50%);
+  pointer-events: none;
+
+  @media (max-width: 767px) {
+    bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-3));
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--color-text);
+  color: #fff;
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-body);
+  pointer-events: auto;
+  transition:
+    opacity 200ms var(--ease-out-strong),
+    transform 200ms var(--ease-out-strong);
+
+  // Entra subiendo apenas: avisa que algo pasó sin tapar lo que se estaba mirando.
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity 200ms ease;
+
+    @starting-style {
+      opacity: 0;
+      transform: none;
+    }
+  }
+}
+
+.toast__icon {
+  flex-shrink: 0;
+  font-size: 1.25rem;
+  color: var(--color-soft-mint);
+}
+
+.toast__text {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+.toast__undo {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--color-primary-light);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  cursor: pointer;
+  @include rsp.tap-target;
+}
+
+.toast__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: rgb(255 255 255 / 0.75);
+  cursor: pointer;
+  @include rsp.tap-target;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+}
+
+.toast__undo:focus-visible,
+.toast__close:focus-visible {
+  outline: 2px solid var(--color-primary-light);
+  outline-offset: 2px;
+}

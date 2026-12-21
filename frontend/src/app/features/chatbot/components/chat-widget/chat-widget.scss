@@ -1,13 +1,15 @@
 @use 'breakpoints' as bp;
 
-// Por encima de la navbar de la landing (50) y por debajo del sidebar móvil
-// del dashboard (99/100) y del modal de reserva (100).
-$z-widget: 60;
+// Por encima de la navbar de la landing (50) y de la barra inferior del panel
+// (90), y por debajo del sidebar (100) y del modal de reserva (100).
+$z-widget: 95;
 
 :host {
   position: fixed;
   right: var(--space-4);
-  bottom: var(--space-4);
+  // En el panel del celular, encima de la barra inferior (la variable la pone
+  // el shell; en la landing no existe y queda en la esquina de abajo).
+  bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-4));
   z-index: $z-widget;
   display: flex;
   flex-direction: column;
