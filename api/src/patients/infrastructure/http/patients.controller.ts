@@ -26,6 +26,7 @@ import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
 import { CreatePatientDto } from './dto/create-patient.dto.js';
 import { ListPatientsQueryDto } from './dto/list-patients-query.dto.js';
 import { UpdatePatientDto } from './dto/update-patient.dto.js';
+import { UpdateMyContactDto } from './dto/update-my-contact.dto.js';
 import { CreateMedicalHistoryDto } from './dto/create-medical-history.dto.js';
 import { CreateHygieneHabitsDto } from './dto/create-hygiene-habits.dto.js';
 import { CreateClinicalExamDto } from './dto/create-clinical-exam.dto.js';
@@ -93,6 +94,26 @@ export class PatientsController {
   @Roles(UserRole.PATIENT)
   findMyClinicalRecord(@CurrentUser() currentUser: AuthenticatedUser) {
     return this.patientsService.findMyClinicalRecord(currentUser.uid);
+  }
+
+  /** El paciente corrige su teléfono o su correo ("Mis datos"). */
+  @Patch('me/contact')
+  @Roles(UserRole.PATIENT)
+  updateMyContact(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: UpdateMyContactDto,
+  ) {
+    return this.patientsService.updateMyContact(currentUser, {
+      phone: dto.phone,
+      email: dto.email,
+    });
+  }
+
+  /** La ficha de un paciente para su página en el panel (después de las rutas fijas de arriba). */
+  @Get(':id')
+  @Roles(UserRole.ODONTOLOGIST, UserRole.ADMIN)
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.patientsService.findOneWithUser(id);
   }
 
   @Post()

@@ -13,6 +13,8 @@ const PATIENT_ID = 'patient-1';
 describe('PatientsController', () => {
   const mockService = {
     findAll: jest.fn(),
+    findOneWithUser: jest.fn(),
+    updateMyContact: jest.fn(),
     findRecentlyTreatedIds: jest.fn(),
     findMyPatient: jest.fn(),
     findMyPatientStatus: jest.fn(),
@@ -45,6 +47,29 @@ describe('PatientsController', () => {
   });
 
   describe('lecturas que delegan tal cual', () => {
+    it('findOne trae la ficha con su cuenta', async () => {
+      mockService.findOneWithUser.mockResolvedValue({ userId: 'u' });
+
+      await expect(controller.findOne(PATIENT_ID)).resolves.toEqual({
+        userId: 'u',
+      });
+      expect(mockService.findOneWithUser).toHaveBeenCalledWith(PATIENT_ID);
+    });
+
+    it('updateMyContact pasa la sesión y solo teléfono y correo', async () => {
+      const me = { uid: 'patient-auth-1', email: null } as AuthenticatedUser;
+      mockService.updateMyContact.mockResolvedValue({ id: PATIENT_ID });
+
+      await controller.updateMyContact(me, {
+        phone: '+59171234567',
+        email: 'ana@example.com',
+      });
+      expect(mockService.updateMyContact).toHaveBeenCalledWith(me, {
+        phone: '+59171234567',
+        email: 'ana@example.com',
+      });
+    });
+
     it('findAll filtra por el doctorId del query', async () => {
       mockService.findAll.mockResolvedValue(['p']);
 

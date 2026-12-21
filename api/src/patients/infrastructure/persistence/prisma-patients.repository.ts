@@ -269,6 +269,26 @@ export class PrismaPatientsRepository implements IPatientRepository {
     return records.map((u) => PatientMapper.toDomainPatientWithUser(u));
   }
 
+  async findWithUserByPatientId(
+    patientId: string,
+  ): Promise<PatientWithUser | null> {
+    const record = await this.prisma.users.findFirst({
+      where: {
+        role: 'patient',
+        is_active: true,
+        patients: { id: patientId, deleted_at: null },
+      },
+      include: {
+        patients: {
+          include: {
+            _count: { select: { dental_exams: true } },
+          },
+        },
+      },
+    });
+    return record ? PatientMapper.toDomainPatientWithUser(record) : null;
+  }
+
   async findPatientById(id: string): Promise<Patient | null> {
     const record = await this.prisma.patients.findUnique({
       where: { id, deleted_at: null },
