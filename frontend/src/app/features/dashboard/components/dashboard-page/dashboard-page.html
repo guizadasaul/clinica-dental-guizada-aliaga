@@ -96,7 +96,7 @@
                 {{ item.label }}
               </a>
             }
-            <app-pwa-sidebar-actions variant="menu" (click)="closeAccount()" />
+            <app-pwa-sidebar-actions variant="menu" (picked)="closeAccount()" />
             <button type="button" class="account__item account__item--logout" role="menuitem" (click)="logout()">
               <span class="material-symbols-outlined" aria-hidden="true">logout</span>
               Cerrar sesión

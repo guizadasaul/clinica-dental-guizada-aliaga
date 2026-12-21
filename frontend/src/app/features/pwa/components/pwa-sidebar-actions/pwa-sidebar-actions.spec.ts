@@ -63,6 +63,17 @@ describe('PwaSidebarActionsComponent', () => {
     expect(sheet.mode()).toBe('notifications');
   });
 
+  it('elegir una fila lo avisa (el menú de la cuenta se cierra), también con el teclado', () => {
+    const { fixture, rows } = setup('off');
+    const picked = vi.fn();
+    fixture.componentInstance.picked.subscribe(picked);
+
+    // Enter o Espacio sobre un <button> disparan su click.
+    rows()[0].click();
+
+    expect(picked).toHaveBeenCalledTimes(1);
+  });
+
   it('en el menú del pie del panel son filas comunes', () => {
     const { rows } = setup('off', { canPrompt: true });
 

@@ -1,4 +1,4 @@
-import { Component, input, signal } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -23,10 +23,11 @@ class PwaSetupCardStub {
 @Component({
   selector: 'app-pwa-sidebar-actions',
   standalone: true,
-  template: '<button type="button" class="pwa-row">Notificaciones</button>',
+  template: '<button type="button" class="pwa-row" (click)="picked.emit()">Notificaciones</button>',
 })
 class PwaSidebarActionsStub {
   readonly variant = input<'sidebar' | 'menu'>('sidebar');
+  readonly picked = output<void>();
 }
 
 type Role = 'patient' | 'odontologist' | 'admin';

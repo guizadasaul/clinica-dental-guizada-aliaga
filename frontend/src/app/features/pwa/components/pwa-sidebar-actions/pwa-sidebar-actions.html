@@ -4,7 +4,7 @@
     class="row"
     [class.row--menu]="variant() === 'menu'"
     [attr.role]="itemRole()"
-    (click)="sheet.open('notifications')"
+    (click)="openNotifications()"
   >
     <span class="material-symbols-outlined" aria-hidden="true">
       {{ push.status() === 'on' ? 'notifications_active' : 'notifications_off' }}
