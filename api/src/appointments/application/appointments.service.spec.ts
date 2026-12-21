@@ -20,6 +20,18 @@ import type { Treatment } from '../../treatments/domain/Treatment';
 import { DoctorRepository } from '../../doctors/domain/DoctorRepository';
 import { DoctorScheduleRepository } from '../../doctors/domain/DoctorScheduleRepository';
 import { DoctorTimeBlockRepository } from '../domain/DoctorTimeBlockRepository';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
+
+const mockNotificationEvents = {
+  bookingConfirmed: jest.fn(),
+  appointmentScheduled: jest.fn(),
+  appointmentRescheduled: jest.fn(),
+  appointmentCancelled: jest.fn(),
+  quoteShared: jest.fn(),
+  qrChargePaid: jest.fn(),
+  testimonialSubmitted: jest.fn(),
+  doctorActivated: jest.fn(),
+};
 
 const MONDAY = '2026-08-17';
 const VALID_SLOT_ISO = `${MONDAY}T09:00:00-04:00`;
@@ -156,6 +168,7 @@ describe('AppointmentsService', () => {
         { provide: DoctorRepository, useValue: mockDoctorRepo },
         { provide: DoctorScheduleRepository, useValue: mockDoctorScheduleRepo },
         { provide: DoctorTimeBlockRepository, useValue: mockTimeBlockRepo },
+        { provide: NotificationEvents, useValue: mockNotificationEvents },
       ],
     }).compile();
     service = module.get(AppointmentsService);
@@ -882,6 +895,10 @@ describe('AppointmentsService', () => {
         durationMinutes: 30,
         notes: 'control de brackets',
       });
+      // Aviso push al paciente: «Tienes una cita nueva».
+      expect(mockNotificationEvents.appointmentScheduled).toHaveBeenCalledWith(
+        'appt-new',
+      );
     });
 
     // CLI-264: "now" es el viernes 14/08/2026 a las 12:00 de Bolivia.
@@ -898,6 +915,10 @@ describe('AppointmentsService', () => {
             appointmentDatetime: new Date('2026-08-14T11:30:00-04:00'),
           }),
         );
+        // Está en la clínica: no hace falta avisarle.
+        expect(
+          mockNotificationEvents.appointmentScheduled,
+        ).not.toHaveBeenCalled();
       });
 
       it('sin walkIn, el mismo horario se rechaza por pasado', async () => {
@@ -1163,6 +1184,9 @@ describe('AppointmentsService', () => {
         appointmentDatetime: new Date(VALID_SLOT_ISO),
         durationMinutes: 60,
       });
+      expect(
+        mockNotificationEvents.appointmentRescheduled,
+      ).toHaveBeenCalledWith(APPT_ID);
     });
 
     it('actualiza duración y notas si vienen (vacío borra las notas)', async () => {
@@ -1303,6 +1327,9 @@ describe('AppointmentsService', () => {
         DOCTOR_ID,
         'no puede venir',
       );
+      expect(mockNotificationEvents.appointmentCancelled).toHaveBeenCalledWith(
+        APPT_ID,
+      );
     });
 
     it('sin motivo pasa null', async () => {
@@ -1326,6 +1353,10 @@ describe('AppointmentsService', () => {
         cancelled,
       );
       expect(mockRepo.cancel).not.toHaveBeenCalled();
+      // Ya se le avisó cuando se canceló.
+      expect(
+        mockNotificationEvents.appointmentCancelled,
+      ).not.toHaveBeenCalled();
     });
 
     it('404 si la cita no existe o es de otro doctor', async () => {

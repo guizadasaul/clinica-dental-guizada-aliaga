@@ -9,9 +9,16 @@ import { AuthModule } from '../auth/auth.module';
 import { QuotesModule } from '../quotes/quotes.module';
 import { BanecoModule } from '../payments/baneco.module';
 import { PatientsModule } from '../patients/patients.module';
+import { NotificationsCoreModule } from '../notifications/notifications-core.module';
 
 @Module({
-  imports: [AuthModule, QuotesModule, BanecoModule, PatientsModule],
+  imports: [
+    NotificationsCoreModule,
+    AuthModule,
+    QuotesModule,
+    BanecoModule,
+    PatientsModule,
+  ],
   controllers: [FinancesController, MyQrChargesController],
   providers: [
     FinancesService,

@@ -9,9 +9,15 @@ import { PrismaDoctorTimeBlocksRepository } from './infrastructure/persistence/p
 import { AuthModule } from '../auth/auth.module';
 import { TreatmentsModule } from '../treatments/treatments.module';
 import { DoctorsModule } from '../doctors/doctors.module';
+import { NotificationsCoreModule } from '../notifications/notifications-core.module';
 
 @Module({
-  imports: [AuthModule, TreatmentsModule, DoctorsModule],
+  imports: [
+    NotificationsCoreModule,
+    AuthModule,
+    TreatmentsModule,
+    DoctorsModule,
+  ],
   controllers: [AppointmentsController, DoctorAppointmentsController],
   providers: [
     AppointmentsService,

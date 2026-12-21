@@ -13,9 +13,16 @@ import { AuthModule } from '../auth/auth.module';
 import { TreatmentsModule } from '../treatments/treatments.module';
 import { PatientsModule } from '../patients/patients.module';
 import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
+import { NotificationsCoreModule } from '../notifications/notifications-core.module';
 
 @Module({
-  imports: [AuthModule, TreatmentsModule, PatientsModule, ExchangeRateModule],
+  imports: [
+    NotificationsCoreModule,
+    AuthModule,
+    TreatmentsModule,
+    PatientsModule,
+    ExchangeRateModule,
+  ],
   // MyQuotesController va antes que PatientQuotesController: si no,
   // patients/me/quotes matchea patients/:patientId/quotes y 'me' falla el
   // ParseUUIDPipe con 400.

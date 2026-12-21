@@ -14,6 +14,18 @@ import { AuthenticatedUser } from '../domain/AuthenticatedUser';
 import { PatientInvitesService } from '../../patient-invites/application/patient-invites.service';
 import { SupabaseAdminService } from '../infrastructure/SupabaseAdminService';
 import { EmailSender } from '../../patient-invites/domain/EmailSender';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
+
+const mockNotificationEvents = {
+  bookingConfirmed: jest.fn(),
+  appointmentScheduled: jest.fn(),
+  appointmentRescheduled: jest.fn(),
+  appointmentCancelled: jest.fn(),
+  quoteShared: jest.fn(),
+  qrChargePaid: jest.fn(),
+  testimonialSubmitted: jest.fn(),
+  doctorActivated: jest.fn(),
+};
 
 const AUTH_USER_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -80,6 +92,7 @@ describe('AuthService', () => {
         { provide: PatientInvitesService, useValue: mockPatientInvitesService },
         { provide: SupabaseAdminService, useValue: mockSupabaseAdminService },
         { provide: EmailSender, useValue: mockEmailSender },
+        { provide: NotificationEvents, useValue: mockNotificationEvents },
       ],
     }).compile();
     service = module.get(AuthService);
@@ -153,6 +166,33 @@ describe('AuthService', () => {
       expect(mockRepo.upsertByAuthUserId).not.toHaveBeenCalled();
       // mockUser.phone es null: no hay nada que confirmar en Supabase.
       expect(mockSupabaseAdminService.setConfirmedPhone).not.toHaveBeenCalled();
+      // Es un paciente: el admin no recibe el aviso de doctor activado.
+      expect(mockNotificationEvents.doctorActivated).not.toHaveBeenCalled();
+    });
+
+    it('avisa al admin cuando el que canjea la invitación es un doctor', async () => {
+      const doctor = new User(
+        'doctor-1',
+        AUTH_USER_ID,
+        'dra@example.com',
+        UserRole.ODONTOLOGIST,
+        'Dra. Ana Rojas',
+        null,
+        null,
+        true,
+        new Date(),
+        new Date(),
+      );
+      mockPatientInvitesService.redeem.mockResolvedValue({
+        userId: 'doctor-1',
+      });
+      mockRepo.linkAuthIdentity.mockResolvedValue(doctor);
+
+      await service.syncUser(authUser, 'doctor-invite-token');
+
+      expect(mockNotificationEvents.doctorActivated).toHaveBeenCalledWith(
+        'doctor-1',
+      );
     });
 
     it('confirms the phone in Supabase Auth when the just-linked user already has one on file', async () => {
@@ -466,6 +506,29 @@ describe('AuthService', () => {
         userId: placeholder.id,
       });
       mockRepo.linkAuthIdentity.mockResolvedValue(linkedUser);
+    });
+
+    it('un doctor que se da de alta con correo también avisa al admin', async () => {
+      mockRepo.linkAuthIdentity.mockResolvedValue(
+        new User(
+          'doctor-2',
+          'new-uid',
+          'dr@example.com',
+          UserRole.ODONTOLOGIST,
+          'Dr. Luis Vaca',
+          null,
+          null,
+          true,
+          new Date(),
+          new Date(),
+        ),
+      );
+
+      await service.registerWithEmail('dr@example.com', 'secret123', 'invite');
+
+      expect(mockNotificationEvents.doctorActivated).toHaveBeenCalledWith(
+        'doctor-2',
+      );
     });
 
     it('crea la cuenta, canjea la invitación y vincula la ficha en el mismo momento, y manda el correo', async () => {
