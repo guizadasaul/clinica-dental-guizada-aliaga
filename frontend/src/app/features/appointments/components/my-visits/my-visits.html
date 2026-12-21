@@ -1,6 +1,11 @@
 <div class="page">
   <div class="visits">
-    <app-page-header title="Mis citas" subtitle="Tus próximas citas y todas tus visitas a la clínica." />
+    <app-page-header title="Citas" subtitle="Tus próximas citas y todas tus visitas a la clínica.">
+      <a actions class="visits__request" [href]="requestHref()" target="_blank" rel="noopener noreferrer">
+        <app-whatsapp-icon class="visits__request-icon" />
+        Pedir cita
+      </a>
+    </app-page-header>
 
     @if (loading()) {
       <p class="visits__muted" aria-busy="true">Cargando tus citas...</p>
@@ -10,23 +15,24 @@
         @if (upcoming().length > 0) {
           <ul class="visits__tickets">
             @for (u of upcoming(); track u.id) {
-              <li>
+              <li class="visits__upcoming">
                 <app-appointment-ticket
                   [datetime]="u.appointmentDatetime"
                   [durationMinutes]="u.durationMinutes"
                   [title]="u.treatmentName ?? 'Consulta odontológica'"
                   [doctorName]="u.doctorName"
                 />
+                <app-patient-appointment-actions [appointment]="u" />
               </li>
             }
           </ul>
         } @else {
-          <p class="visits__none">No tienes citas programadas.</p>
+          <p class="visits__none">No tienes citas programadas. Pídela con el botón "Pedir cita" y la clínica te da el horario.</p>
         }
       </section>
 
       <section class="visits__section" aria-labelledby="visits-history-title">
-        <h2 id="visits-history-title" class="visits__heading">Historial</h2>
+        <h2 id="visits-history-title" class="visits__heading">Citas pasadas</h2>
         @for (group of months(); track group.label) {
           <div class="visits__month-group">
             <h3 class="visits__month">{{ group.label }}</h3>

@@ -1,8 +1,15 @@
 <div class="booking-page">
-  <a routerLink="/" class="booking-page__home-link">
-    <span class="material-symbols-outlined">arrow_back</span>
-    Volver al inicio
-  </a>
+  @if (loggedIn()) {
+    <a routerLink="/dashboard" class="booking-page__home-link">
+      <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+      Volver a tu panel
+    </a>
+  } @else {
+    <a routerLink="/" class="booking-page__home-link">
+      <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+      Volver al inicio
+    </a>
+  }
 
   <div class="booking-page__header">
     <h1 class="booking-page__title">Reserva tu consulta</h1>
@@ -32,6 +39,24 @@
         />
       }
       @case ('slot') {
+        @if (patientSlot()) {
+          <section class="booking-page__patient" aria-labelledby="patient-request-title">
+            <h2 id="patient-request-title" class="booking-page__patient-title">Pide esta cita por WhatsApp</h2>
+            <p class="booking-page__patient-when">
+              {{ selectedDoctorName() }} · <span class="booking-page__patient-slot">{{ patientSlotLabel() }}</span>
+            </p>
+            <p class="booking-page__patient-hint">
+              Como ya tienes cuenta, la clínica te confirma el horario por WhatsApp. El mensaje ya lleva el doctor y la hora.
+            </p>
+            <div class="booking-page__patient-actions">
+              <a class="booking-page__patient-cta" [href]="patientRequestHref()" target="_blank" rel="noopener noreferrer">
+                <app-whatsapp-icon class="booking-page__patient-wa" />
+                Pedir por WhatsApp
+              </a>
+              <button type="button" class="booking-page__patient-back" (click)="clearPatientSlot()">Elegir otro horario</button>
+            </div>
+          </section>
+        } @else {
         <app-week-slot-picker
           [slotsByDate]="slotsByDate()"
           [doctorName]="selectedDoctorName()"
@@ -40,6 +65,7 @@
           (slotSelected)="onSlotSelected($event)"
           (changeDoctor)="onChangeDoctor()"
         />
+        }
       }
       @case ('contact') {
         <app-step-guest-contact [loading]="loading()" (submitContact)="onContactSubmit($event)" />

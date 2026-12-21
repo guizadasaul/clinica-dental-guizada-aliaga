@@ -1,3 +1,5 @@
+@use 'responsive' as rsp;
+
 // ─── Mi presupuesto del paciente (CLI-216: mismo estilo que Finanzas del doctor) ─
 
 .mq {
@@ -227,21 +229,149 @@
   }
 }
 
-.mq__line--selected td {
+.mq__lines,
+.mq__payments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// Cada tratamiento es una fila que se toca entera (la casilla sola era de 18 px).
+.mq__line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-gray-100);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-base);
+  color: var(--color-text);
+  cursor: pointer;
+
+  input {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    margin-top: 1px;
+    accent-color: var(--color-primary-dark);
+    cursor: pointer;
+  }
+}
+
+.mq__line--selected {
   background: var(--color-primary-subtle);
 }
 
+.mq__line--all {
+  font-weight: 600;
+}
+
+.mq__line--paid {
+  cursor: default;
+  color: var(--color-gray-600);
+}
+
+.mq__line-check {
+  flex-shrink: 0;
+  font-size: 22px;
+  color: #166534;
+}
+
+.mq__line-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.mq__line-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mq__payment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-gray-100);
+  font-size: var(--font-size-sm);
+  color: var(--color-gray-700);
+}
+
+.mq__payment-main {
+  display: flex;
+  flex-direction: column;
+}
+
+.mq__payment-amount {
+  align-self: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mq__payment-detail {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-gray-600);
+}
+
+// "Pagar Bs. X con QR" queda a mano mientras se recorre la lista: en el
+// celular, pegado abajo, encima de la barra de navegación.
 .mq__paybar {
+  position: sticky;
+  bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-3));
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  border-radius: 0.5rem;
-  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: #fff;
+  box-shadow: var(--shadow-md);
   font-size: var(--font-size-sm);
   color: var(--color-text);
+
+  @media (max-width: 480px) {
+    .mq__btn--pay {
+      flex: 1 1 100%;
+    }
+  }
+}
+
+.mq__btn--pay {
+  min-height: 48px;
+  font-size: var(--font-size-base);
+}
+
+// Un QR vigente sin pagar.
+.mq__pending-qr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-primary-light);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-subtle);
+  font-size: var(--font-size-sm);
+
+  .material-symbols-outlined {
+    color: var(--color-text);
+  }
+}
+
+.mq__pending-qr-text {
+  flex: 1;
+  min-width: 10rem;
 }
 
 .mq__btn {
@@ -249,7 +379,9 @@
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
+  min-height: 44px;
   padding: 0.625rem 1.125rem;
+  text-decoration: none;
   border-radius: 0.5rem;
   font-family: inherit;
   font-size: var(--font-size-sm);
@@ -266,8 +398,10 @@
     background: var(--color-navy);
     color: #fff;
 
-    &:hover:not(:disabled) {
-      background: var(--color-gray-800);
+    @media (hover: hover) {
+      &:hover:not(:disabled) {
+        background: var(--color-gray-800);
+      }
     }
   }
 
@@ -276,8 +410,10 @@
     background: #fff;
     color: var(--color-text);
 
-    &:hover:not(:disabled) {
-      border-color: var(--color-gray-400);
+    @media (hover: hover) {
+      &:hover:not(:disabled) {
+        border-color: var(--color-gray-400);
+      }
     }
   }
 
@@ -289,12 +425,15 @@
 .qr-modal {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  // Encima de la barra inferior y del botón del chat.
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
   background: rgb(0 0 0 / 0.45);
+
+  @include rsp.dialog-backdrop;
 }
 
 .qr-modal__panel {
@@ -315,6 +454,9 @@
   box-shadow: var(--shadow-xl);
   overflow-y: auto;
   text-align: center;
+
+  // Celular: hoja que sube desde abajo, con los botones a mano.
+  @include rsp.dialog-sheet;
 }
 
 .qr-modal__close {
@@ -322,11 +464,27 @@
   top: var(--space-3);
   right: var(--space-3);
   display: inline-flex;
-  padding: var(--space-1);
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
   border: none;
+  border-radius: var(--radius-full);
   background: none;
-  color: var(--color-gray-500);
+  color: var(--color-gray-600);
   cursor: pointer;
+}
+
+.qr-modal__save {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+
+  .mq__btn {
+    flex: 1 1 auto;
+  }
 }
 
 .qr-modal__title {
@@ -399,6 +557,8 @@
   .mq__btn {
     flex: 1;
   }
+
+  @include rsp.sheet-actions(#fff);
 }
 
 // Texto solo para lectores de pantalla (el caption de la tabla).

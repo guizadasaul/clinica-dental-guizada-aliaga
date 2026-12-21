@@ -72,3 +72,85 @@
     min-height: 44px;
   }
 }
+
+// Paciente con cuenta: pide el horario elegido por WhatsApp.
+.booking-page__patient {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: #fff;
+}
+
+.booking-page__patient-title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-xl);
+  font-weight: 400;
+}
+
+.booking-page__patient-when {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.booking-page__patient-slot::first-letter {
+  text-transform: uppercase;
+}
+
+.booking-page__patient-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.booking-page__patient-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.booking-page__patient-cta,
+.booking-page__patient-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 480px) {
+    flex: 1 1 100%;
+  }
+}
+
+.booking-page__patient-cta {
+  border: none;
+  background: var(--color-primary);
+  color: var(--color-text);
+}
+
+.booking-page__patient-back {
+  border: 1px solid var(--color-border);
+  background: #fff;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.booking-page__patient-wa {
+  font-size: 1.25rem;
+}

@@ -1,4 +1,8 @@
 import { TestBed } from '@angular/core/testing';
+import { provideTranslateService } from '@ngx-translate/core';
+import { signal } from '@angular/core';
+import { provideRouter, Router } from '@angular/router';
+import { AuthService } from '../../../../auth/application/auth.service';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import { MyProfileComponent } from './my-profile';
 import { PatientsService } from '../../services/patients.service';
@@ -115,10 +119,20 @@ function record(overrides: Partial<PatientClinicalRecord> = {}): PatientClinical
   };
 }
 
+const logout = vi.fn().mockResolvedValue(undefined);
+
 function setup(response: Observable<PatientClinicalRecord>) {
   TestBed.configureTestingModule({
     imports: [MyProfileComponent],
-    providers: [{ provide: PatientsService, useValue: { getMyClinicalRecord: () => response } }],
+    providers: [
+      provideTranslateService({ defaultLanguage: 'es' }),
+      provideRouter([]),
+      { provide: PatientsService, useValue: { getMyClinicalRecord: () => response, updateMyContact: vi.fn() } },
+      {
+        provide: AuthService,
+        useValue: { currentUser: signal({ displayName: 'María Quispe', email: 'maria@correo.com' }), logout },
+      },
+    ],
   });
   const fixture = TestBed.createComponent(MyProfileComponent);
   fixture.detectChanges();
@@ -151,15 +165,13 @@ describe('MyProfileComponent (CLI-214)', () => {
   it('el encabezado dice cuándo y quién hizo la historia inicial', () => {
     const root = setup(of(record()));
 
-    expect(root.querySelector('.page-header__subtitle')?.textContent).toContain(
-      'Historia clínica inicial · 14/03/2025 · Dra. Lucía Mamani',
-    );
+    expect(root.querySelector('.profile__record-head')?.textContent).toContain('14/03/2025 · Dra. Lucía Mamani');
   });
 
   it('muestra los datos personales una sola vez, legibles', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
-    const personal = facts(setup(of(record())).querySelectorAll('.card')[0]);
+    const personal = facts(setup(of(record())).querySelectorAll('.fold')[0]);
 
     expect(personal).toMatchObject({
       Nombre: 'María Quispe Mamani',
@@ -175,7 +187,7 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra antecedentes, medicamentos y reacción a la anestesia', () => {
-    const medical = facts(setup(of(record())).querySelectorAll('.card')[1]);
+    const medical = facts(setup(of(record())).querySelectorAll('.fold')[1]);
 
     expect(medical).toMatchObject({
       Condiciones: 'Hipertensión',
@@ -186,7 +198,7 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra los hábitos de higiene con Sí/No en texto', () => {
-    const hygiene = facts(setup(of(record())).querySelectorAll('.card')[2]);
+    const hygiene = facts(setup(of(record())).querySelectorAll('.fold')[2]);
 
     expect(hygiene).toMatchObject({
       Cepillado: '3 veces al día',
@@ -196,13 +208,13 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra el examen clínico', () => {
-    const exam = facts(setup(of(record())).querySelectorAll('.card')[3]);
+    const exam = facts(setup(of(record())).querySelectorAll('.fold')[3]);
 
     expect(exam).toMatchObject({ Sarro: 'Sí', Saburra: 'No', 'Placa bacteriana': 'Sí', Oclusión: 'Normal' });
   });
 
   it('muestra el odontograma de solo lectura y los hallazgos ordenados por pieza', () => {
-    const diagnosis = setup(of(record())).querySelectorAll('.card')[4];
+    const diagnosis = setup(of(record())).querySelectorAll('.fold')[4];
 
     expect(diagnosis.querySelector('app-odontogram-chart')).not.toBeNull();
     const items = [...diagnosis.querySelectorAll('.findings__item')];
@@ -227,8 +239,8 @@ describe('MyProfileComponent (CLI-214)', () => {
     );
     const text = root.textContent ?? '';
 
-    expect(root.querySelector('.page-header__subtitle')?.textContent).toContain('Historia clínica inicial · 14/03/2025');
-    expect(facts(root.querySelectorAll('.card')[0])).not.toHaveProperty('Documento');
+    expect(root.querySelector('.profile__record-head')?.textContent).toContain('14/03/2025');
+    expect(facts(root.querySelectorAll('.fold')[0])).not.toHaveProperty('Documento');
     expect(text).toContain('Sin antecedentes registrados');
     expect(text).toContain('Sin hábitos registrados');
     expect(text).toContain('Todavía no hay un diagnóstico registrado');
@@ -240,5 +252,35 @@ describe('MyProfileComponent (CLI-214)', () => {
 
     expect(root.textContent).toContain('No se registraron hallazgos');
     expect(root.querySelector('.diagnosis__notes')).toBeNull();
+  });
+
+  describe('Mis datos', () => {
+    it('arriba van sus datos de contacto; la historia clínica queda plegada', () => {
+      const root = setup(of(record()));
+
+      expect(root.querySelector('h1')?.textContent).toContain('Mis datos');
+      expect(root.querySelector('app-my-contact')).not.toBeNull();
+      const folds = [...root.querySelectorAll<HTMLDetailsElement>('details.fold')];
+      expect(folds.map((f) => f.querySelector('summary')?.textContent?.replace('expand_more', '').trim())).toEqual([
+        'Datos personales',
+        'Antecedentes médicos',
+        'Hábitos de higiene',
+        'Examen clínico',
+        'Diagnóstico inicial',
+      ]);
+      expect(folds.every((f) => !f.open)).toBe(true);
+    });
+
+    it('"Cerrar sesión" cierra la sesión y lleva al ingreso', async () => {
+      const root = setup(of(record()));
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+      root.querySelector<HTMLButtonElement>('.profile__logout')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(logout).toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith(['/auth/login']);
+    });
   });
 });

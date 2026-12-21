@@ -12,6 +12,29 @@ import { BookingConfirmedComponent } from '../booking-confirmed/booking-confirme
 import { HoldCountdownComponent } from '../hold-countdown/hold-countdown';
 import type { GuestContactRequest } from '../../models/booking.request';
 import type { Doctor } from '../../models/booking.model';
+import { AuthService } from '../../../../auth/application/auth.service';
+import { CLINIC_TIME_ZONE } from '../../../../shared/utils/clinic-date.util';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+import { requestAppointmentHref } from '../../../appointments/utils/patient-whatsapp';
+
+const SLOT_DAY = new Intl.DateTimeFormat('es-BO', {
+  timeZone: CLINIC_TIME_ZONE,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+const SLOT_TIME = new Intl.DateTimeFormat('es-BO', {
+  timeZone: CLINIC_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/** "martes, 5 de enero a las 10:00". */
+function slotLabel(slot: string): string {
+  const date = new Date(slot);
+  return `${SLOT_DAY.format(date)} a las ${SLOT_TIME.format(date)}`;
+}
 
 type BookingStep = BookingStepKey;
 
@@ -49,12 +72,41 @@ function todayIso(): string {
     StepPaymentQrComponent,
     BookingConfirmedComponent,
     HoldCountdownComponent,
+    WhatsappIconComponent,
   ],
   templateUrl: './booking-page.html',
   styleUrl: './booking-page.scss',
 })
 export class BookingPageComponent implements OnInit {
   private readonly bookingService = inject(BookingService);
+  private readonly user = inject(AuthService).currentUser;
+
+  /** Con sesión, "Volver" lleva a su panel y no a la página de la clínica. */
+  protected readonly loggedIn = computed(() => this.user() !== null);
+  /**
+   * Un paciente con cuenta no puede reservar como invitado (su teléfono ya es
+   * de una cuenta y la API lo rechaza): elige el horario aquí y lo pide por
+   * WhatsApp con el doctor y la hora ya escritos.
+   */
+  private readonly isPatient = computed(() => this.user()?.role === 'patient');
+  protected readonly patientSlot = signal<string | null>(null);
+  protected readonly patientSlotLabel = computed(() => {
+    const slot = this.patientSlot();
+    return slot ? slotLabel(slot) : '';
+  });
+  protected readonly patientRequestHref = computed(() => {
+    const slot = this.patientSlot();
+    if (!slot) {
+      return '';
+    }
+    const doctor = this.selectedDoctorName();
+    const detail = `${doctor ? `con ${doctor} ` : ''}el ${this.patientSlotLabel()}`;
+    return requestAppointmentHref(this.user()?.displayName, detail);
+  });
+
+  protected clearPatientSlot(): void {
+    this.patientSlot.set(null);
+  }
   private readonly route = inject(ActivatedRoute);
 
   protected readonly step = signal<BookingStep>('doctor');
@@ -128,6 +180,7 @@ export class BookingPageComponent implements OnInit {
 
   /** Volver al selector de doctores desde un doctor sin turnos (CLI-142). */
   protected onChangeDoctor(): void {
+    this.patientSlot.set(null);
     this.selectedDoctorId.set(null);
     this.slotsByDate.set({});
     this.step.set('doctor');
@@ -154,6 +207,10 @@ export class BookingPageComponent implements OnInit {
   protected async onSlotSelected(slot: string): Promise<void> {
     const doctorId = this.selectedDoctorId();
     if (!doctorId) {
+      return;
+    }
+    if (this.isPatient()) {
+      this.patientSlot.set(slot);
       return;
     }
     this.loading.set(true);

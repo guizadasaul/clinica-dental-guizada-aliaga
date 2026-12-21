@@ -1,4 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { AuthService } from '../../../../auth/application/auth.service';
+import { MyContactComponent } from '../my-contact/my-contact';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of } from 'rxjs';
 import { PatientsService } from '../../services/patients.service';
@@ -83,12 +86,20 @@ function ageFrom(birthDate: string, now: Date): number {
   selector: 'app-my-profile',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OdontogramChartComponent, PageHeaderComponent],
+  imports: [OdontogramChartComponent, PageHeaderComponent, MyContactComponent],
   templateUrl: './my-profile.html',
   styleUrl: './my-profile.scss',
 })
 export class MyProfileComponent {
   private readonly patientsService = inject(PatientsService);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+
+  /** En el celular, "Cerrar sesión" también está aquí, al final de sus datos. */
+  protected async logout(): Promise<void> {
+    await this.authService.logout();
+    await this.router.navigate(['/auth/login']);
+  }
 
   protected readonly state = toSignal(
     this.patientsService.getMyClinicalRecord().pipe(
@@ -118,10 +129,6 @@ export class MyProfileComponent {
     return r?.clinicalExam ? DATE_ONLY.format(new Date(r.clinicalExam.examDate)) : null;
   });
 
-  protected readonly subtitle = computed(() => {
-    const line = this.recordedLine();
-    return line ? `Historia clínica inicial · ${line}` : 'Tu historia clínica inicial.';
-  });
 
   protected readonly personalFacts = computed<FactView[]>(() => {
     const p = this.record()?.patient;

@@ -1,4 +1,13 @@
-import { Component, ChangeDetectionStrategy, computed, inject, signal, type OnInit } from '@angular/core';
+import {
+  Component,
+  ChangeDetectionStrategy,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  type OnInit,
+} from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, firstValueFrom, map, of, startWith, switchMap } from 'rxjs';
@@ -140,6 +149,19 @@ export class MyQuoteComponent implements OnInit {
     quoteId: null,
     keys: new Set(),
   });
+  /** El paciente ya eligió a mano: no se vuelve a marcar nada solo. */
+  private selectionTouched = false;
+
+  /** Lo que debe del primer presupuesto con saldo, ya elegido: lo común es pagar el saldo completo. */
+  private preselectPending(): void {
+    if (this.selectionTouched || this.selection().quoteId !== null) {
+      return;
+    }
+    const view = this.views().find((v) => v.quote.balance > 0);
+    if (view) {
+      this.selection.set({ quoteId: view.quote.id, keys: new Set(this.pendingLines(view).map((l) => l.key)) });
+    }
+  }
 
   protected isSelected(view: QuoteView, line: QuoteLine): boolean {
     const sel = this.selection();
@@ -147,6 +169,7 @@ export class MyQuoteComponent implements OnInit {
   }
 
   protected toggleLine(view: QuoteView, line: QuoteLine): void {
+    this.selectionTouched = true;
     this.selection.update((sel) => {
       const keys = new Set(sel.quoteId === view.quote.id ? sel.keys : []);
       if (keys.has(line.key)) {
@@ -162,12 +185,17 @@ export class MyQuoteComponent implements OnInit {
     return view.quote.lines.filter((l) => l.pending > 0);
   }
 
+  protected pendingCount(view: QuoteView): number {
+    return this.pendingLines(view).length;
+  }
+
   protected allSelected(view: QuoteView): boolean {
     const pending = this.pendingLines(view);
     return pending.length > 0 && pending.every((l) => this.isSelected(view, l));
   }
 
   protected toggleAll(view: QuoteView): void {
+    this.selectionTouched = true;
     const keys = this.allSelected(view) ? [] : this.pendingLines(view).map((l) => l.key);
     this.selection.set({ quoteId: view.quote.id, keys: new Set(keys) });
   }
@@ -206,20 +234,36 @@ export class MyQuoteComponent implements OnInit {
     }));
   });
 
+  constructor() {
+    effect(() => {
+      if (this.state().status === 'ready') {
+        untracked(() => this.preselectPending());
+      }
+    });
+  }
+
   ngOnInit(): void {
     void this.resumePendingCharge();
   }
 
   /**
-   * CLI-220: un QR que quedó vivo (p. ej. se cerró la pestaña con el QR
-   * abierto) se verifica solo al entrar: si ya se pagó se confirma; si no,
-   * se vuelve a mostrar para que lo pague o lo cierre (y muera).
+   * CLI-220: un QR que quedó vivo (se cerró la ventana o la pestaña) se
+   * verifica solo al entrar: si ya se pagó se confirma; si no, queda el aviso
+   * "Tienes un QR sin pagar" para volver a abrirlo.
    */
   private async resumePendingCharge(): Promise<void> {
-    await this.loadPendingCharge();
-    if (this.charge()) {
-      await this.verifyQr('Tienes un QR sin pagar. Págalo o ciérralo para anularlo.');
+    let pending: QrCharge | null;
+    try {
+      pending = await firstValueFrom(this.quotesService.getMyPendingQrCharge());
+    } catch {
+      return;
     }
+    // Si mientras tanto tocó "Pagar" y generó uno, ese es el que vale.
+    if (!pending || this.charge()) {
+      return;
+    }
+    this.charge.set(pending);
+    await this.verifyQr(undefined, false);
   }
 
   private async loadPendingCharge(): Promise<void> {
@@ -244,11 +288,12 @@ export class MyQuoteComponent implements OnInit {
       this.qrMessage.set(null);
       this.qrOpen.set(true);
       this.selection.set({ quoteId: null, keys: new Set() });
+      this.selectionTouched = true;
     } catch (err) {
       if (err instanceof HttpErrorResponse && err.status === 409) {
         // Ya tenía uno sin pagar: se lo mostramos para que lo pague o lo anule.
         await this.loadPendingCharge();
-        this.qrMessage.set('Ya tenías un QR sin pagar. Págalo o ciérralo para generar otro.');
+        this.qrMessage.set('Ya tenías un QR sin pagar. Págalo o anúlalo para generar otro.');
         this.qrOpen.set(this.charge() !== null);
       } else {
         this.error.set('No pudimos generar el QR. Intenta de nuevo en un momento.');
@@ -259,12 +304,52 @@ export class MyQuoteComponent implements OnInit {
   }
 
   /**
-   * CLI-220: cerrar el QR (X, clic afuera o Escape) lo anula — no queda vivo.
-   * La anulación es segura: si BANECO ya lo había cobrado, se registra el
-   * pago y se confirma en vez de anular.
+   * Cerrar la hoja (X, tocar afuera o Escape) solo la esconde: el QR sigue
+   * vigente para pagarlo desde la app del banco, y el aviso de arriba lo
+   * vuelve a abrir. Se anula solo con "Anular QR". Antes cerrar lo anulaba y
+   * en el celular, al ir a la app del banco, el pago quedaba sin QR.
    */
   protected closeQr(): void {
-    void this.cancelQr('Cerraste el QR y quedó anulado. Puedes generar uno nuevo cuando quieras.');
+    if (!this.busy()) {
+      this.qrOpen.set(false);
+    }
+  }
+
+  protected openQr(): void {
+    this.qrMessage.set(null);
+    this.qrOpen.set(true);
+  }
+
+  /** El QR como archivo, para guardarlo o mandarlo a la app del banco. */
+  private qrFile(charge: QrCharge): File {
+    const bytes = Uint8Array.from(atob(charge.qrImageBase64), (c) => c.charCodeAt(0));
+    return new File([bytes], 'qr-pago-clinica-guizada-aliaga.png', { type: 'image/png' });
+  }
+
+  /** Compartir (Web Share) solo donde el navegador puede mandar una imagen: la mayoría de los celulares. */
+  protected readonly canShareQr = computed(() => {
+    const charge = this.charge();
+    const nav = globalThis.navigator as Navigator | undefined;
+    if (!charge || typeof nav?.canShare !== 'function') {
+      return false;
+    }
+    try {
+      return nav.canShare({ files: [this.qrFile(charge)] });
+    } catch {
+      return false;
+    }
+  });
+
+  protected async shareQr(): Promise<void> {
+    const charge = this.charge();
+    if (!charge) {
+      return;
+    }
+    try {
+      await navigator.share({ files: [this.qrFile(charge)], title: 'QR de pago' });
+    } catch {
+      // Cancelar el menú de compartir no es un error.
+    }
   }
 
   /** Cierra solo si el clic cae en el fondo oscuro, no dentro del panel. */
@@ -274,8 +359,8 @@ export class MyQuoteComponent implements OnInit {
     }
   }
 
-  /** Consulta a BANECO una sola vez. Con `pendingMessage`, si sigue sin pagar abre el QR con ese aviso. */
-  protected async verifyQr(pendingMessage?: string): Promise<void> {
+  /** Consulta a BANECO una sola vez. Si sigue sin pagar, abre el QR (o no, al entrar a la pantalla). */
+  protected async verifyQr(pendingMessage?: string, openIfPending = true): Promise<void> {
     const charge = this.charge();
     if (!charge || this.busy()) {
       return;
@@ -292,11 +377,11 @@ export class MyQuoteComponent implements OnInit {
         this.qrMessage.set(
           pendingMessage ?? 'Todavía no recibimos el pago. Si ya pagaste, espera unos segundos y vuelve a verificar.',
         );
-        this.qrOpen.set(true);
+        this.qrOpen.set(openIfPending);
       }
     } catch {
       this.qrMessage.set('No pudimos consultar el pago. Intenta de nuevo en un momento.');
-      this.qrOpen.set(true);
+      this.qrOpen.set(openIfPending);
     } finally {
       this.busy.set(false);
     }
@@ -330,6 +415,8 @@ export class MyQuoteComponent implements OnInit {
 
   private confirmPaid(charge: QrCharge): void {
     this.finishCharge(`¡Pago confirmado! Registramos ${this.bs(charge.amount)}.`);
+    this.selectionTouched = false;
+    this.selection.set({ quoteId: null, keys: new Set() });
     this.reload.update((n) => n + 1);
   }
 

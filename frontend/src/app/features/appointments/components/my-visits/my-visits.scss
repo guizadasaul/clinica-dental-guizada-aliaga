@@ -201,3 +201,35 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
+
+// "Pedir cita": la acción de la pantalla, junto al título.
+.visits__request {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+}
+
+.visits__request-icon {
+  font-size: 1.125rem;
+}
+
+.visits__upcoming {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

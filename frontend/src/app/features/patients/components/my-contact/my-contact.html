@@ -1,0 +1,61 @@
+<section class="contact card" aria-labelledby="contact-title">
+  <h2 id="contact-title" class="section-title">Tus datos de contacto</h2>
+  <p class="contact__lede">Por aquí te avisamos de tus citas y tus pagos.</p>
+
+  <form class="contact__form" novalidate (submit)="$event.preventDefault(); save()">
+    <div class="contact__field">
+      <span class="contact__label">Teléfono (WhatsApp)</span>
+      @if (loginByEmail()) {
+        <app-phone-input [value]="phone()" [disabled]="saving()" (changed)="onPhoneChanged($event)" />
+      } @else {
+        <p class="contact__static">{{ phone() || 'Sin teléfono' }}</p>
+        <p class="contact__hint">
+          Entras a tu cuenta con este número, así que no se cambia aquí.
+          <a class="contact__link" [href]="phoneChangeHref()" target="_blank" rel="noopener noreferrer">
+            <app-whatsapp-icon class="contact__wa" />
+            Pídeselo a la clínica
+          </a>
+        </p>
+      }
+    </div>
+
+    <div class="contact__field">
+      @if (loginByEmail()) {
+        <span class="contact__label">Correo</span>
+        <p class="contact__static">{{ email() || 'Sin correo' }}</p>
+        <p class="contact__hint">
+          Entras a tu cuenta con este correo, así que no se cambia aquí.
+          <a class="contact__link" [href]="emailChangeHref()" target="_blank" rel="noopener noreferrer">
+            <app-whatsapp-icon class="contact__wa" />
+            Pídeselo a la clínica
+          </a>
+        </p>
+      } @else {
+        <label class="contact__label" for="contact-email">Correo</label>
+        <input
+          id="contact-email"
+          class="contact__input"
+          type="email"
+          inputmode="email"
+          autocomplete="email"
+          placeholder="ana@gmail.com"
+          [value]="email()"
+          [attr.aria-invalid]="emailError() ? true : null"
+          [attr.aria-describedby]="emailError() ? 'contact-email-error' : null"
+          (input)="onEmailInput($any($event.target).value)"
+        />
+        @if (emailError(); as e) {
+          <p class="contact__field-error" id="contact-email-error">{{ e }}</p>
+        }
+      }
+    </div>
+
+    @if (error(); as e) {
+      <p class="contact__error" role="alert">{{ e }}</p>
+    }
+
+    <button type="submit" class="contact__save" [disabled]="saving() || !changed()">
+      {{ saving() ? 'Guardando...' : 'Guardar mis datos' }}
+    </button>
+  </form>
+</section>
