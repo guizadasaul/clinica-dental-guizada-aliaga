@@ -1,8 +1,6 @@
 import {
   Component,
   ChangeDetectionStrategy,
-  DOCUMENT,
-  DestroyRef,
   inject,
   computed,
   effect,
@@ -16,13 +14,8 @@ import { DoctorDashboardComponent } from '../doctor-dashboard/doctor-dashboard';
 import { AdminDashboardComponent } from '../admin-dashboard/admin-dashboard';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
-import { UpdateBannerComponent } from '../../../pwa/components/update-banner/update-banner';
 import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
 import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
-import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
-
-/** Color de la barra del navegador en el panel: el negro de su barra superior. */
-const PANEL_THEME_COLOR = '#000000';
 
 interface NavItem {
   readonly icon: string;
@@ -63,7 +56,6 @@ const ADMIN_NAV: NavItem[] = [
     AdminDashboardComponent,
     LogoComponent,
     ChatWidgetComponent,
-    UpdateBannerComponent,
     PwaSetupCardComponent,
     PwaSidebarActionsComponent,
   ],
@@ -74,7 +66,6 @@ export class DashboardPageComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
-  private readonly push = inject(PushNotificationsService);
 
   protected readonly user = this.authService.currentUser;
   protected readonly activeNav = signal('home');
@@ -116,8 +107,6 @@ export class DashboardPageComponent {
   });
 
   constructor() {
-    this.useDarkThemeColor();
-
     // Enlace directo a una sección (`/dashboard?seccion=schedule`): lo usan
     // los avisos push para abrir donde está lo que avisan. Se aplica cuando
     // se conoce el rol (la key tiene que existir en su menú) y se limpia de la
@@ -157,27 +146,7 @@ export class DashboardPageComponent {
     this.sidebarOpen.set(false);
   }
 
-  /**
-   * En el navegador del celular, la barra de arriba toma el negro del panel
-   * mientras se lo ve (la landing usa el crema de index.html) y lo devuelve al
-   * salir. Instalada, la app ya usa el negro (ver index.html).
-   */
-  private useDarkThemeColor(): void {
-    const meta = inject(DOCUMENT).querySelector<HTMLMetaElement>(
-      'meta[name="theme-color"]:not([media])',
-    );
-    if (!meta) {
-      return;
-    }
-    const previous = meta.content;
-    meta.content = PANEL_THEME_COLOR;
-    inject(DestroyRef).onDestroy(() => (meta.content = previous));
-  }
-
   protected async logout(): Promise<void> {
-    // Antes de cerrar la sesión (el borrado necesita el token): este
-    // dispositivo deja de recibir los avisos de la cuenta.
-    await this.push.forgetDevice();
     await this.authService.logout();
     await this.router.navigate(['/auth/login']);
   }

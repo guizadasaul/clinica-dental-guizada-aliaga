@@ -5,7 +5,6 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { DashboardPageComponent } from './dashboard-page';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
-import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 
 @Component({ selector: 'app-patient-dashboard', standalone: true, template: 'panel paciente' })
 class PatientDashboardStub {
@@ -26,9 +25,6 @@ class AdminDashboardStub {
 @Component({ selector: 'app-chat-widget', standalone: true, template: 'asistente' })
 class ChatWidgetStub {}
 
-@Component({ selector: 'app-update-banner', standalone: true, template: '' })
-class UpdateBannerStub {}
-
 @Component({ selector: 'app-pwa-setup-card', standalone: true, template: 'tarjeta app' })
 class PwaSetupCardStub {
   readonly role = input<string>();
@@ -46,14 +42,12 @@ function setup(
   const auth = { currentUser: signal(user), logout: vi.fn().mockResolvedValue(undefined) };
   const router = { navigate: vi.fn().mockResolvedValue(true) };
   const route = { snapshot: { queryParamMap: convertToParamMap(query) } };
-  const push = { forgetDevice: vi.fn().mockResolvedValue(undefined) };
   TestBed.configureTestingModule({
     imports: [DashboardPageComponent],
     providers: [
       { provide: AuthService, useValue: auth },
       { provide: Router, useValue: router },
       { provide: ActivatedRoute, useValue: route },
-      { provide: PushNotificationsService, useValue: push },
     ],
   });
   TestBed.overrideComponent(DashboardPageComponent, {
@@ -64,7 +58,6 @@ function setup(
         AdminDashboardStub,
         LogoComponent,
         ChatWidgetStub,
-        UpdateBannerStub,
         PwaSetupCardStub,
         PwaSidebarActionsStub,
       ],
@@ -75,7 +68,7 @@ function setup(
   const root = fixture.nativeElement as HTMLElement;
   const navLabels = () =>
     Array.from(root.querySelectorAll('.sidebar__link')).map((b) => b.textContent?.trim());
-  return { fixture, root, auth, router, route, push, navLabels };
+  return { fixture, root, auth, router, route, navLabels };
 }
 
 const activeLabel = (root: HTMLElement) =>
@@ -195,26 +188,9 @@ describe('DashboardPageComponent', () => {
     root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
     await Promise.resolve();
     await Promise.resolve();
-    await Promise.resolve();
 
     expect(auth.logout).toHaveBeenCalled();
     expect(router.navigate).toHaveBeenCalledWith(['/auth/login']);
-  });
-
-  it('al cerrar sesión, el dispositivo deja de recibir avisos antes de perder el token', async () => {
-    const { root, auth, push } = setup({ role: 'patient' });
-    const order: string[] = [];
-    push.forgetDevice.mockImplementation(async () => {
-      order.push('avisos');
-    });
-    auth.logout.mockImplementation(async () => {
-      order.push('logout');
-    });
-
-    root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
-    await vi.waitFor(() => expect(auth.logout).toHaveBeenCalled());
-
-    expect(order).toEqual(['avisos', 'logout']);
   });
 
   describe('app instalable', () => {
@@ -284,42 +260,6 @@ describe('DashboardPageComponent', () => {
       fixture.detectChanges();
 
       expect(router.navigate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('color de la barra del navegador', () => {
-    let meta: HTMLMetaElement;
-
-    beforeEach(() => {
-      meta = document.createElement('meta');
-      meta.name = 'theme-color';
-      meta.content = '#fff9ed';
-      document.head.appendChild(meta);
-    });
-
-    afterEach(() => meta.remove());
-
-    it('usa el negro del panel mientras se lo ve y devuelve el crema al salir', () => {
-      const { fixture } = setup({ role: 'patient' });
-
-      expect(meta.content).toBe('#000000');
-
-      fixture.destroy();
-      expect(meta.content).toBe('#fff9ed');
-    });
-
-    it('no toca la etiqueta de la app instalada (la que tiene media)', () => {
-      const standalone = document.createElement('meta');
-      standalone.name = 'theme-color';
-      standalone.setAttribute('media', '(display-mode: standalone)');
-      standalone.content = '#123456';
-      document.head.prepend(standalone);
-
-      setup({ role: 'patient' });
-
-      expect(standalone.content).toBe('#123456');
-      expect(meta.content).toBe('#000000');
-      standalone.remove();
     });
   });
 });

@@ -33,7 +33,7 @@ $topbar-h: 56px;
   // Reserva el alto del botón flotante del chatbot (3.5rem + su margen) para
   // que lo último de la página, como las flechas de la paginación, no quede
   // debajo del botón al llegar al final.
-  padding-bottom: calc(3.5rem + var(--space-4) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(3.5rem + var(--space-4));
 
   @media (max-width: 767px) {
     margin-left: 0;
@@ -151,8 +151,6 @@ $topbar-h: 56px;
 
 .sidebar__footer {
   padding: var(--space-4) var(--space-3);
-  // En la app instalada del iPhone, «Cerrar sesión» queda sobre la barra de inicio.
-  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid rgb(255 255 255 / 0.08);
   display: flex;
   flex-direction: column;

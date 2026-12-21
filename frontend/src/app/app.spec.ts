@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
+import { provideServiceWorker } from '@angular/service-worker';
 import { App } from './app';
 
 describe('App', () => {
@@ -14,6 +15,8 @@ describe('App', () => {
         provideHttpClientTesting(),
         provideTranslateService({ defaultLanguage: 'es' }),
         provideRouter([]),
+        // El aviso de versión nueva vive en la raíz; sin service worker no aparece.
+        provideServiceWorker('ngsw-worker.js', { enabled: false }),
       ],
     }).compileComponents();
   });

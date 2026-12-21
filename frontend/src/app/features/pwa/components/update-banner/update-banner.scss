@@ -1,11 +1,12 @@
 @use 'breakpoints' as bp;
 @use 'responsive' as rsp;
 
-// Encima del contenido y del botón del chat (60), debajo del menú móvil (99).
+// Va en la raíz de la app (cualquier pantalla), centrado arriba. Encima del
+// contenido y del botón del chat, debajo de los diálogos y del menú móvil.
 :host {
   position: fixed;
   top: var(--space-4);
-  left: 260px; // ancho del menú lateral
+  left: 0;
   right: 0;
   z-index: 70;
   display: flex;
@@ -15,9 +16,8 @@
   pointer-events: none;
 
   @include bp.down(md) {
-    // Debajo de la barra superior negra del celular (56 px).
+    // Debajo de la barra superior negra del panel en el celular (56 px).
     top: calc(56px + var(--space-3));
-    left: 0;
   }
 }
 
