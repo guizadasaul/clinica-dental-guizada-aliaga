@@ -100,7 +100,8 @@ export class BookingPageComponent implements OnInit {
       return '';
     }
     const doctor = this.selectedDoctorName();
-    const detail = `${doctor ? `con ${doctor} ` : ''}el ${this.patientSlotLabel()}`;
+    const when = `el ${this.patientSlotLabel()}`;
+    const detail = doctor ? `con ${doctor} ${when}` : when;
     return requestAppointmentHref(this.user()?.displayName, detail);
   });
 

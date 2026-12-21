@@ -322,7 +322,7 @@ export class MyQuoteComponent implements OnInit {
 
   /** El QR como archivo, para guardarlo o mandarlo a la app del banco. */
   private qrFile(charge: QrCharge): File {
-    const bytes = Uint8Array.from(atob(charge.qrImageBase64), (c) => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(charge.qrImageBase64), (c) => c.codePointAt(0) ?? 0);
     return new File([bytes], 'qr-pago-clinica-guizada-aliaga.png', { type: 'image/png' });
   }
 

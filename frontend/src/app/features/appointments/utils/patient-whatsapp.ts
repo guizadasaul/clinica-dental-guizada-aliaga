@@ -38,7 +38,8 @@ export function changeAppointmentHref(
 
 /** "Pedir cita": el paciente ya tiene cuenta, la clínica le da el horario por WhatsApp. */
 export function requestAppointmentHref(name: string | null | undefined, detail?: string): string {
-  return clinicWhatsappHref(`${greeting(name)} Quiero pedir una cita${detail ? ` ${detail}` : ''}.`);
+  const what = detail ? `una cita ${detail}` : 'una cita';
+  return clinicWhatsappHref(`${greeting(name)} Quiero pedir ${what}.`);
 }
 
 /** Para un dato de contacto que el paciente no puede cambiar solo. */
