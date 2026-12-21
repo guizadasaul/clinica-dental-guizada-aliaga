@@ -6,7 +6,7 @@ import {
   type PushStatus,
 } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
-import { ScrollLockService } from '../../../../shared/services/scroll-lock.service';
+import { PwaSheetService } from '../../services/pwa-sheet.service';
 
 function setup(
   status: PushStatus,
@@ -33,7 +33,6 @@ function setup(
     providers: [
       { provide: PushNotificationsService, useValue: push },
       { provide: PwaInstallService, useValue: install },
-      { provide: ScrollLockService, useValue: { lock: vi.fn(), unlock: vi.fn() } },
     ],
   });
   const fixture = TestBed.createComponent(PwaSetupCardComponent);
@@ -44,7 +43,8 @@ function setup(
     Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       b.textContent?.includes(text),
     );
-  return { fixture, root, push, install, state, button };
+  const sheet = TestBed.inject(PwaSheetService);
+  return { fixture, root, push, install, state, sheet, button };
 }
 
 describe('PwaSetupCardComponent', () => {
@@ -144,18 +144,13 @@ describe('PwaSetupCardComponent', () => {
     expect(setup('off').root.querySelector('.card')).toBeNull();
   });
 
-  it('en el iPhone sin instalar explica que hay que instalarla y muestra cómo', () => {
-    const { fixture, root, button } = setup('needs-install');
+  it('en el iPhone sin instalar explica que hay que instalarla y abre los pasos', () => {
+    const { root, sheet, button } = setup('needs-install');
 
     expect(root.querySelector('h2')?.textContent).toContain('Instala la app para recibir avisos');
     button('Cómo instalarla')!.click();
-    fixture.detectChanges();
 
-    expect(root.querySelector('app-pwa-sheet')?.textContent).toContain('Agregar a inicio');
-
-    root.querySelector<HTMLButtonElement>('app-pwa-sheet .sheet__primary')!.click();
-    fixture.detectChanges();
-    expect(root.querySelector('app-pwa-sheet')).toBeNull();
+    expect(sheet.mode()).toBe('install');
   });
 
   it.each(['on', 'blocked', 'unavailable'] as const)(

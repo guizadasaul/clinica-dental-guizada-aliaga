@@ -1,5 +1,11 @@
 @if (statusLabel(); as label) {
-  <button type="button" class="row" (click)="sheet.set('notifications')">
+  <button
+    type="button"
+    class="row"
+    [class.row--menu]="variant() === 'menu'"
+    [attr.role]="itemRole()"
+    (click)="sheet.open('notifications')"
+  >
     <span class="material-symbols-outlined" aria-hidden="true">
       {{ push.status() === 'on' ? 'notifications_active' : 'notifications_off' }}
     </span>
@@ -8,12 +14,14 @@
   </button>
 }
 @if (install.canInstall()) {
-  <button type="button" class="row" (click)="onInstall()">
+  <button
+    type="button"
+    class="row"
+    [class.row--menu]="variant() === 'menu'"
+    [attr.role]="itemRole()"
+    (click)="onInstall()"
+  >
     <span class="material-symbols-outlined" aria-hidden="true">install_mobile</span>
     <span class="row__label">Instalar app</span>
   </button>
-}
-
-@if (sheet(); as mode) {
-  <app-pwa-sheet [mode]="mode" (closed)="sheet.set(null)" />
 }

@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
-import { PwaSheetComponent, type PwaSheetMode } from '../pwa-sheet/pwa-sheet';
+import { PwaSheetService } from '../../services/pwa-sheet.service';
 
 const STATUS_LABEL: Record<string, string> = {
   on: 'Activadas',
@@ -10,23 +10,25 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /**
- * El lugar fijo de la app instalable, igual para los tres roles: en el pie
- * del menú, junto a la cuenta. «Notificaciones» con su estado y, mientras no
- * esté instalada, «Instalar app».
+ * El lugar fijo de la app instalable, igual para los tres roles, junto a la
+ * cuenta: «Notificaciones» con su estado y, mientras no esté instalada,
+ * «Instalar app». `sidebar`: filas del menú lateral negro. `menu`: ítems de un
+ * menú desplegable claro (la cuenta en el celular).
  */
 @Component({
   selector: 'app-pwa-sidebar-actions',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PwaSheetComponent],
   templateUrl: './pwa-sidebar-actions.html',
   styleUrl: './pwa-sidebar-actions.scss',
 })
 export class PwaSidebarActionsComponent {
   protected readonly push = inject(PushNotificationsService);
   protected readonly install = inject(PwaInstallService);
+  protected readonly sheet = inject(PwaSheetService);
 
-  protected readonly sheet = signal<PwaSheetMode | null>(null);
+  readonly variant = input<'sidebar' | 'menu'>('sidebar');
+  protected readonly itemRole = computed(() => (this.variant() === 'menu' ? 'menuitem' : null));
 
   /** null: en este navegador no hay avisos que configurar (o hay que instalar antes). */
   protected readonly statusLabel = computed(() => STATUS_LABEL[this.push.status()] ?? null);
@@ -35,7 +37,7 @@ export class PwaSidebarActionsComponent {
     if (this.install.canPromptInstall()) {
       await this.install.promptInstall();
     } else {
-      this.sheet.set('install');
+      this.sheet.open('install');
     }
   }
 }

@@ -14,8 +14,7 @@ import {
 import { ScrollLockService } from '../../../../shared/services/scroll-lock.service';
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
-
-export type PwaSheetMode = 'install' | 'notifications';
+import type { PwaSheetMode } from '../../services/pwa-sheet.service';
 
 /**
  * Hoja de la app instalable: los pasos para instalarla en el iPhone, o el

@@ -50,3 +50,39 @@
 .row__state {
   color: rgb(255 255 255 / 0.55);
 }
+
+// En un menú desplegable claro (la cuenta en el celular): mismas medidas que
+// los demás ítems del menú.
+.row--menu {
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+
+  .material-symbols-outlined {
+    font-size: 1.25rem;
+    color: var(--color-text-muted);
+  }
+
+  .row__state {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+  }
+
+  &:active {
+    background: var(--color-surface-dim);
+  }
+
+  &:focus-visible {
+    outline-color: var(--color-primary-dark);
+    outline-offset: -2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-surface-dim);
+      color: var(--color-text);
+    }
+  }
+}

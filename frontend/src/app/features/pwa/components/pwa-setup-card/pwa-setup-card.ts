@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import type { UserRole } from '../../../../auth/models/authenticated-user.model';
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
-import { PwaSheetComponent } from '../pwa-sheet/pwa-sheet';
+import { PwaSheetService } from '../../services/pwa-sheet.service';
 
 /** «Ahora no» en este dispositivo: la tarjeta no vuelve (el menú sigue ofreciéndolo). */
 export const PWA_CARD_DISMISSED_KEY = 'cga-pwa-card-dismissed';
@@ -26,7 +26,6 @@ const ROLE_BENEFIT: Record<UserRole, string> = {
   selector: 'app-pwa-setup-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PwaSheetComponent],
   templateUrl: './pwa-setup-card.html',
   styleUrl: './pwa-setup-card.scss',
 })
@@ -35,11 +34,11 @@ export class PwaSetupCardComponent {
 
   protected readonly push = inject(PushNotificationsService);
   protected readonly install = inject(PwaInstallService);
+  protected readonly sheet = inject(PwaSheetService);
 
   private readonly dismissed = signal(localStorage.getItem(PWA_CARD_DISMISSED_KEY) === '1');
   /** Lo que pasó al tocar «Activar avisos» en esta tarjeta. */
   private readonly outcome = signal<'enabled' | 'blocked' | null>(null);
-  protected readonly installSheetOpen = signal(false);
 
   protected readonly benefit = computed(() => ROLE_BENEFIT[this.role()]);
 

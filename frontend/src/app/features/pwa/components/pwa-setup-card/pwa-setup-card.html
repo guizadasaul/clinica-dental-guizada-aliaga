@@ -17,7 +17,7 @@
           </div>
           <div class="card__actions">
             <button type="button" class="card__text-btn" (click)="notNow()">Ahora no</button>
-            <button type="button" class="card__primary" (click)="installSheetOpen.set(true)">
+            <button type="button" class="card__primary" (click)="sheet.open('install')">
               Cómo instalarla
             </button>
           </div>
@@ -71,8 +71,4 @@
       }
     }
   </div>
-}
-
-@if (installSheetOpen()) {
-  <app-pwa-sheet mode="install" (closed)="installSheetOpen.set(false)" />
 }

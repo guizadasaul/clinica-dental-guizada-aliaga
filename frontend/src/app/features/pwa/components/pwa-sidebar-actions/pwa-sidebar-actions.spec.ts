@@ -6,9 +6,12 @@ import {
   type PushStatus,
 } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
-import { ScrollLockService } from '../../../../shared/services/scroll-lock.service';
+import { PwaSheetService } from '../../services/pwa-sheet.service';
 
-function setup(status: PushStatus, options: { canPrompt?: boolean; iosBrowser?: boolean } = {}) {
+function setup(
+  status: PushStatus,
+  options: { canPrompt?: boolean; iosBrowser?: boolean; variant?: 'sidebar' | 'menu' } = {},
+) {
   const canPromptInstall = signal(options.canPrompt ?? false);
   const needsManualInstall = signal(options.iosBrowser ?? false);
   const install = {
@@ -26,14 +29,17 @@ function setup(status: PushStatus, options: { canPrompt?: boolean; iosBrowser?: 
         useValue: { status: signal(status), busy: signal(false), sendTest: vi.fn() },
       },
       { provide: PwaInstallService, useValue: install },
-      { provide: ScrollLockService, useValue: { lock: vi.fn(), unlock: vi.fn() } },
     ],
   });
   const fixture = TestBed.createComponent(PwaSidebarActionsComponent);
+  if (options.variant) {
+    fixture.componentRef.setInput('variant', options.variant);
+  }
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const rows = () => Array.from(root.querySelectorAll<HTMLButtonElement>('.row'));
-  return { fixture, root, install, rows };
+  const sheet = TestBed.inject(PwaSheetService);
+  return { fixture, root, install, rows, sheet };
 }
 
 describe('PwaSidebarActionsComponent', () => {
@@ -50,12 +56,26 @@ describe('PwaSidebarActionsComponent', () => {
   });
 
   it('«Notificaciones» abre la hoja con el interruptor', () => {
-    const { fixture, root, rows } = setup('off');
+    const { rows, sheet } = setup('off');
 
     rows()[0].click();
-    fixture.detectChanges();
 
-    expect(root.querySelector('app-pwa-sheet h2')?.textContent).toContain('Notificaciones');
+    expect(sheet.mode()).toBe('notifications');
+  });
+
+  it('en el menú del pie del panel son filas comunes', () => {
+    const { rows } = setup('off', { canPrompt: true });
+
+    expect(rows().every((row) => !row.classList.contains('row--menu'))).toBe(true);
+    expect(rows().every((row) => !row.hasAttribute('role'))).toBe(true);
+  });
+
+  it('dentro del menú de la cuenta son ítems de menú', () => {
+    const { rows } = setup('on', { canPrompt: true, variant: 'menu' });
+
+    expect(rows()).toHaveLength(2);
+    expect(rows().every((row) => row.classList.contains('row--menu'))).toBe(true);
+    expect(rows().every((row) => row.getAttribute('role') === 'menuitem')).toBe(true);
   });
 
   it('sin avisos posibles en este navegador no muestra nada', () => {
@@ -71,14 +91,14 @@ describe('PwaSidebarActionsComponent', () => {
     expect(install.promptInstall).toHaveBeenCalled();
   });
 
-  it('en el iPhone sin instalar, «Instalar app» muestra los pasos', () => {
-    const { fixture, root, rows, install } = setup('needs-install', { iosBrowser: true });
+  it('en el iPhone sin instalar, «Instalar app» muestra los pasos', async () => {
+    const { rows, install, sheet } = setup('needs-install', { iosBrowser: true });
 
     expect(rows()).toHaveLength(1);
     rows()[0].click();
-    fixture.detectChanges();
+    await Promise.resolve();
 
     expect(install.promptInstall).not.toHaveBeenCalled();
-    expect(root.querySelector('app-pwa-sheet')?.textContent).toContain('Agregar a inicio');
+    expect(sheet.mode()).toBe('install');
   });
 });

@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { PwaSheetComponent, type PwaSheetMode } from './pwa-sheet';
+import { PwaSheetComponent } from './pwa-sheet';
+import type { PwaSheetMode } from '../../services/pwa-sheet.service';
 import {
   PushNotificationsService,
   type PushStatus,
