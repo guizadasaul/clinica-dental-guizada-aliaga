@@ -284,6 +284,11 @@
 }
 
 .agenda-grid {
+  // Alto del encabezado de los días: lo usan el encabezado y la columna del
+  // fin de semana, que se pega justo debajo (con dos medidas distintas el
+  // encabezado tapaba la primera cita del sábado).
+  --agenda-header-h: 4.25rem;
+
   display: grid;
   max-height: calc(100vh - 130px);
   max-height: calc(100dvh - 130px); // iOS Safari: sin la barra del navegador
@@ -305,7 +310,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  min-height: 3.375rem;
+  height: var(--agenda-header-h);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -374,10 +379,10 @@
   // toma la mitad y scrollea por su cuenta.
   &--split {
     position: sticky;
-    top: 3.375rem;
+    top: var(--agenda-header-h);
     align-self: start;
-    height: calc(100vh - 130px - 3.375rem);
-    height: calc(100dvh - 130px - 3.375rem);
+    height: calc(100vh - 130px - var(--agenda-header-h));
+    height: calc(100dvh - 130px - var(--agenda-header-h));
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -461,9 +466,11 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  // Desde arriba: si la cita es muy corta, lo que se recorta es la segunda
+  // línea y nunca el nombre (centrado, se cortaban las dos por la mitad).
+  justify-content: flex-start;
   gap: 0.0625rem;
-  padding: 0.1875rem 0.5rem;
+  padding: 0.25rem 0.5rem;
   border: none;
   border-left: 3px solid var(--slot-color);
   border-radius: var(--radius-md);
@@ -506,41 +513,50 @@
   }
 }
 
-.agenda-slot__time {
-  font-family: var(--font-body);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--slot-color) 75%, #000);
-  white-space: nowrap;
-}
-
 .agenda-slot__patient {
+  flex-shrink: 0;
   font-family: var(--font-body);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
+  line-height: 1.25;
   color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.agenda-slot__treatment {
+// Segunda línea: la hora y, si entra, el tratamiento.
+.agenda-slot__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
   font-family: var(--font-body);
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.25;
   white-space: nowrap;
+}
+
+.agenda-slot__time {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--slot-color) 75%, #000);
+}
+
+.agenda-slot__treatment {
+  min-width: 0;
+  color: var(--color-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .agenda-slot__source {
+  flex-shrink: 0;
   font-size: 0.75rem;
-  vertical-align: -0.125rem;
-  margin-left: 0.125rem;
 }
 
 .agenda-slot__badge {
-  margin-left: 0.25rem;
+  flex-shrink: 0;
   padding: 0 0.375rem;
   border-radius: var(--radius-full);
   background: var(--color-error-light);
@@ -716,8 +732,12 @@
   }
 
   .agenda-grid--day .agenda-grid__hour-label,
-  .agenda-grid--day .agenda-slot__time {
+  .agenda-grid--day .agenda-slot__meta {
     font-size: var(--font-size-xs);
+  }
+
+  .agenda-grid--day .agenda-slot__patient {
+    font-size: var(--font-size-sm);
   }
 }
 

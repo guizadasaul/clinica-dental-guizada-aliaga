@@ -41,19 +41,20 @@
       [attr.title]="slotTitle(appt)"
       (click)="onOpenDetail(appt)"
     >
-      <span class="agenda-slot__time">
-        {{ formatDatetime(appt.appointmentDatetime) }}
+      <!-- Primero quién: el nombre entra entero aun en una cita de 30 minutos. -->
+      <span class="agenda-slot__patient">{{ patientLabel(appt) }}</span>
+      <span class="agenda-slot__meta">
+        <span class="agenda-slot__time">{{ formatDatetime(appt.appointmentDatetime) }}</span>
         @if (appt.source === 'doctor') {
           <span class="material-symbols-outlined agenda-slot__source" aria-hidden="true">event_repeat</span>
         }
         @if (appt.status === 'no_show') {
           <span class="agenda-slot__badge">No asistió</span>
         }
+        @if (appt.treatmentName) {
+          <span class="agenda-slot__treatment">· {{ appt.treatmentName }}</span>
+        }
       </span>
-      <span class="agenda-slot__patient">{{ patientLabel(appt) }}</span>
-      @if (appt.treatmentName) {
-        <span class="agenda-slot__treatment">{{ appt.treatmentName }}</span>
-      }
     </button>
   </ng-template>
 
