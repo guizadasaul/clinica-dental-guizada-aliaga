@@ -72,11 +72,23 @@ describe('opciones de los gráficos', () => {
       doctorRow('B', 0, { confirmed: 1 }),
     ]);
     expect(totals).toEqual({ confirmed: 3, attended: 0, cancelled: 1, no_show: 0 });
-    const data = seriesOf(statusDonutOption(totals, 3))[0].data as { name: string; value: number }[];
+    const option = statusDonutOption(totals);
+    const data = seriesOf(option)[0].data as { name: string; value: number }[];
     expect(data.map((d) => [d.name, d.value])).toEqual([
       ['Confirmadas', 3],
       ['Canceladas', 1],
     ]);
+    // El centro suma lo mismo que los trozos: 3 confirmadas + 1 cancelada.
+    const center = (seriesOf(option)[0] as unknown as { label: { formatter: string } }).label;
+    expect(center.formatter).toContain('{value|4}');
+  });
+
+  it('en el celular, más de 31 días se agrupan por semana', () => {
+    const days = Array.from({ length: 35 }, (_, i) =>
+      day(`2026-09-${String((i % 30) + 1).padStart(2, '0')}`),
+    );
+    expect(bucketTrendDays(days).length).toBe(35);
+    expect(bucketTrendDays(days, 31).length).toBe(5);
   });
 
   it('ocupación: porcentaje entero, con la mayor arriba (último de la categoría)', () => {

@@ -1,5 +1,9 @@
 <div class="reports-page">
-  <app-page-header title="Reportes" subtitle="Indicadores operativos y financieros de la clínica" />
+  @if (embedded()) {
+    <h2 class="section-title">Cómo va la clínica</h2>
+  } @else {
+    <app-page-header title="Reportes" subtitle="Indicadores operativos y financieros de la clínica" />
+  }
 
   <!-- Filtros (CLI-199): rango rápido + doctor; cada cambio recarga solo. -->
   <section class="reports-page__filters" aria-label="Filtros de los reportes">
@@ -193,9 +197,8 @@
           @if (doctorRows().length === 0) {
             <p class="reports-page__empty">Sin datos para el período elegido.</p>
           } @else {
-            <p class="reports-page__swipe-hint">Desliza la tabla de costado para ver todas las columnas.</p>
             <div class="reports-page__table-wrap">
-              <table class="reports-page__table">
+              <table class="reports-page__table reports-page__table--cards">
                 <thead>
                   <tr>
                     <th scope="col">Doctor</th>
@@ -212,11 +215,11 @@
                     <tr>
                       <th scope="row" class="reports-page__name">{{ row.doctorName ?? 'Sin nombre' }}</th>
                       @for (s of statuses; track s.key) {
-                        <td class="reports-page__num">{{ statusCount(row, s.key) }}</td>
+                        <td class="reports-page__num" [attr.data-label]="s.label">{{ statusCount(row, s.key) }}</td>
                       }
-                      <td class="reports-page__num">{{ row.totalAppointments }}</td>
-                      <td class="reports-page__num">{{ row.newPatients }}</td>
-                      <td>
+                      <td class="reports-page__num" data-label="Total citas">{{ row.totalAppointments }}</td>
+                      <td class="reports-page__num" data-label="Pacientes nuevos">{{ row.newPatients }}</td>
+                      <td data-label="Ocupación">
                         <span class="reports-page__occ">
                           <span class="reports-page__occ-bar"><i [style.width.%]="occupancyPercent(row)"></i></span>
                           {{ occupancyPercent(row) }}%
@@ -247,9 +250,8 @@
           @if (cancellations().length === 0) {
             <p class="reports-page__empty">No hay citas canceladas en el período elegido.</p>
           } @else {
-            <p class="reports-page__swipe-hint">Desliza la tabla de costado para ver todas las columnas.</p>
             <div class="reports-page__table-wrap">
-              <table class="reports-page__table reports-page__table--cancellations">
+              <table class="reports-page__table reports-page__table--cancellations reports-page__table--cards">
                 <thead>
                   <tr>
                     <th scope="col">Cita</th>
@@ -263,12 +265,12 @@
                 <tbody>
                   @for (c of cancellations(); track c.appointmentId) {
                     <tr>
-                      <td>{{ formatDateTime(c.appointmentDatetime) }}</td>
-                      <td class="reports-page__name">{{ c.patientName ?? 'Sin nombre' }}</td>
-                      <td>{{ c.doctorName ?? 'Sin nombre' }}</td>
-                      <td>{{ c.cancelledAt ? formatDateTime(c.cancelledAt) : '—' }}</td>
-                      <td>{{ c.cancelledByName ?? '—' }}</td>
-                      <td class="reports-page__reason">{{ c.cancelReason ?? 'Sin motivo' }}</td>
+                      <td data-label="Cita">{{ formatDateTime(c.appointmentDatetime) }}</td>
+                      <td class="reports-page__name" data-label="Paciente">{{ c.patientName ?? 'Sin nombre' }}</td>
+                      <td data-label="Doctor">{{ c.doctorName ?? 'Sin nombre' }}</td>
+                      <td data-label="Cancelada el">{{ c.cancelledAt ? formatDateTime(c.cancelledAt) : '—' }}</td>
+                      <td data-label="Cancelada por">{{ c.cancelledByName ?? '—' }}</td>
+                      <td class="reports-page__reason" data-label="Motivo">{{ c.cancelReason ?? 'Sin motivo' }}</td>
                     </tr>
                   }
                 </tbody>
@@ -332,9 +334,8 @@
           @if (financialRows().length === 0) {
             <p class="reports-page__empty">Sin datos para el período elegido.</p>
           } @else {
-            <p class="reports-page__swipe-hint">Desliza la tabla de costado para ver todas las columnas.</p>
             <div class="reports-page__table-wrap">
-              <table class="reports-page__table">
+              <table class="reports-page__table reports-page__table--compact">
                 <thead>
                   <tr>
                     <th scope="col">Doctor</th>

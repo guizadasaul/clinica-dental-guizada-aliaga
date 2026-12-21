@@ -155,7 +155,11 @@
     }
   } @else if (mode() === 'detail') {
     <div class="admin-doctors__detail">
-      <app-page-header title="Agenda y pacientes" backLabel="Volver a doctores" (back)="closeDetail()" />
+      <app-page-header
+        [title]="selectedDoctorName() ? 'Agenda y pacientes de ' + selectedDoctorName() : 'Agenda y pacientes'"
+        backLabel="Volver a doctores"
+        (back)="closeDetail()"
+      />
 
       <div class="admin-doctors__tabs" role="tablist" aria-label="Ver un doctor o todos">
         <button
@@ -183,11 +187,16 @@
       @if (detailView() === 'all') {
         <app-doctor-agenda [readOnly]="true" [allDoctors]="true" />
       } @else {
-      <app-doctor-picker
-        [doctors]="pickerDoctors()"
-        [loading]="pickerLoading()"
-        (doctorSelected)="onPickerSelect($event)"
-      />
+      <div class="admin-doctors__field admin-doctors__doctor-select">
+        <label for="admin-detail-doctor">Doctor</label>
+        <select id="admin-detail-doctor" (change)="onDetailDoctorChange($event)">
+          @for (d of doctors(); track d.id) {
+            <option [value]="d.id" [selected]="selectedDoctorId() === d.id">
+              {{ d.displayName ?? 'Sin nombre' }}{{ statusOf(d) === 'pending' ? ' (pendiente de registro)' : '' }}{{ statusOf(d) === 'inactive' ? ' (dado de baja)' : '' }}
+            </option>
+          }
+        </select>
+      </div>
 
       @if (selectedDoctorId(); as doctorId) {
         <div class="admin-doctors__tabs" role="tablist" aria-label="Ver agenda o pacientes del doctor">
@@ -245,7 +254,7 @@
         </div>
       }
 
-      <form class="admin-doctors__form" (ngSubmit)="submit()">
+      <form class="admin-doctors__form" (ngSubmit)="submit()" (input)="markFormDirty()" (change)="markFormDirty()">
         <div class="admin-doctors__field">
           <label for="admin-doctor-first-name">Nombre</label>
           <input
@@ -293,6 +302,25 @@
 
         <div class="admin-doctors__field">
           <label for="admin-doctor-name">Nombre público</label>
+          <fieldset class="admin-doctors__titles">
+            <legend class="visually-hidden">Título</legend>
+            <button
+              type="button"
+              class="admin-doctors__title-chip"
+              [attr.aria-pressed]="chosenTitle() === 'Dr.'"
+              (click)="setTitle('Dr.')"
+            >
+              Dr.
+            </button>
+            <button
+              type="button"
+              class="admin-doctors__title-chip"
+              [attr.aria-pressed]="chosenTitle() === 'Dra.'"
+              (click)="setTitle('Dra.')"
+            >
+              Dra.
+            </button>
+          </fieldset>
           <input
             id="admin-doctor-name"
             type="text"
@@ -304,7 +332,7 @@
           @if (displayNameField.showError()) {
             <p class="admin-doctors__field-error">{{ displayNameField.error() }}</p>
           }
-          <p class="admin-doctors__hint">Es como lo ven los pacientes al reservar. Deja Dr. o Dra. según corresponda.</p>
+          <p class="admin-doctors__hint">Es como lo ven los pacientes al reservar. Elige Dr. o Dra. y ajústalo si hace falta.</p>
         </div>
 
         <div class="admin-doctors__field">
@@ -451,6 +479,16 @@
             </div>
           }
         </div>
+
+        @if (mode() === 'edit') {
+          <label class="admin-doctors__switch">
+            <input type="checkbox" [checked]="isBookable()" (change)="isBookable.set($any($event.target).checked)" />
+            <span>
+              <strong>Aparece en la web para reservar</strong>
+              <small>Si lo apagas, los pacientes no lo ven al reservar; su agenda sigue igual.</small>
+            </span>
+          </label>
+        }
 
         <div class="admin-doctors__form-actions">
           <button type="submit" class="admin-doctors__btn admin-doctors__btn--primary" [disabled]="submitting()">

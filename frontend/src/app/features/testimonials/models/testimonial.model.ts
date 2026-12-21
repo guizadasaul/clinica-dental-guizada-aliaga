@@ -1,9 +1,11 @@
+export type TestimonialStatus = 'pending' | 'approved' | 'rejected';
+
 export interface TestimonialResponse {
   id: string;
   name: string;
   treatment: string;
   comment: string;
-  status: 'pending' | 'approved' | 'rejected';
+  status: TestimonialStatus;
   createdAt: string;
   updatedAt: string;
 }
