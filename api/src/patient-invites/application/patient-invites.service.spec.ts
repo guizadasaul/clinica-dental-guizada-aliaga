@@ -185,8 +185,8 @@ describe('PatientInvitesService', () => {
       const calls = mockInviteRepo.create.mock.calls as [{ expiresAt: Date }][];
       const [[createArg]] = calls;
       const ttlMs = createArg.expiresAt.getTime() - before;
-      expect(ttlMs).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000);
-      expect(ttlMs).toBeLessThanOrEqual(24 * 60 * 60 * 1000 + (after - before));
+      expect(ttlMs).toBeGreaterThanOrEqual(60 * 60 * 1000);
+      expect(ttlMs).toBeLessThanOrEqual(60 * 60 * 1000 + (after - before));
     });
   });
 
@@ -244,7 +244,7 @@ describe('PatientInvitesService', () => {
       const calls = mockInviteRepo.create.mock.calls as [{ expiresAt: Date }][];
       const [[createArg]] = calls;
       const ttlMs = createArg.expiresAt.getTime() - before;
-      const expectedMs = 24 * 60 * 60 * 1000;
+      const expectedMs = 60 * 60 * 1000;
       expect(ttlMs).toBeGreaterThanOrEqual(expectedMs);
       expect(ttlMs).toBeLessThanOrEqual(expectedMs + (after - before));
     });
@@ -267,7 +267,7 @@ describe('PatientInvitesService', () => {
       expect(text).toContain('equipo de odontólogos');
       expect(text).toContain('Crea tu acceso aquí:');
       expect(text).toContain('/invitacion/');
-      expect(text).toContain('vence en 24 horas');
+      expect(text).toContain('vence en 1 hora');
       expect(text).not.toContain('minutos');
       // Nada de caracteres de 3+ bytes en UTF-8 (wa.me los corrompe).
       expect(text).not.toMatch(/[\u0800-\uFFFF]/);
@@ -295,10 +295,10 @@ describe('PatientInvitesService', () => {
       expect(formatInviteTtl(48 * 60)).toBe('48 horas');
     });
 
-    it('every invite lasts 24 hours, patient or doctor (CLI-255)', () => {
-      expect(INVITE_TTL_MINUTES.patient).toBe(24 * 60);
-      expect(INVITE_TTL_MINUTES.doctor).toBe(24 * 60);
-      expect(formatInviteTtl(INVITE_TTL_MINUTES.patient)).toBe('24 horas');
+    it('every invite lasts 1 hour, patient or doctor', () => {
+      expect(INVITE_TTL_MINUTES.patient).toBe(60);
+      expect(INVITE_TTL_MINUTES.doctor).toBe(60);
+      expect(formatInviteTtl(INVITE_TTL_MINUTES.patient)).toBe('1 hora');
     });
   });
 

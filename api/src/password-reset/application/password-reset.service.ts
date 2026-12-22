@@ -15,7 +15,7 @@ import {
   formatInviteTtl,
 } from '../../patient-invites/domain/PatientInvite.js';
 
-/** Vigencia del link de contraseña nueva: 24 h como los demás links (CLI-255). */
+/** Vigencia del link de contraseña nueva: 1 hora, como los demás links. */
 export const RESET_LINK_TTL_MINUTES = LINK_TTL_MINUTES;
 
 export interface CreateResetLinkResult {
