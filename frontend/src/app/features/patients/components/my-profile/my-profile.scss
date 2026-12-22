@@ -235,6 +235,13 @@
   }
 }
 
+// «La app en este dispositivo» dentro de una tarjeta, como las demás de la
+// página: el título con su tamaño y sin línea bajo la última fila.
+.profile__device {
+  --pwa-device-title-size: var(--font-size-lg);
+  --pwa-device-last-line: 0;
+}
+
 .profile__logout {
   display: inline-flex;
   align-items: center;

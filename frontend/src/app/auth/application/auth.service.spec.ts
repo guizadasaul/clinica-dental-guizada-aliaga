@@ -154,6 +154,30 @@ describe('AuthService', () => {
     httpMock.verify();
   });
 
+  it('setDisplayName cambia solo el nombre del usuario en sesión, y sin sesión no hace nada', async () => {
+    vi.useFakeTimers();
+    const { service, httpMock, fakeSupabase } = setup();
+
+    service.setDisplayName('Dra. Nadie');
+    expect(service.currentUser()).toBeNull();
+
+    fakeSupabase.fireEvent('SIGNED_IN', { user: { id: 'user-1' } });
+    await vi.advanceTimersByTimeAsync(0);
+    httpMock.expectOne((r) => r.url.endsWith('/auth/sync')).flush(BACKEND_USER);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.currentUser()?.displayName).toBe('Sistema Amigos');
+
+    service.setDisplayName('Dra. Ana Pérez');
+
+    expect(service.currentUser()).toMatchObject({
+      id: 'u-1',
+      role: 'odontologist',
+      email: 'sistemaamigos9@gmail.com',
+      displayName: 'Dra. Ana Pérez',
+    });
+    httpMock.verify();
+  });
+
   it('waitForSync waits for a fresh login even after authReady already resolved at app boot', async () => {
     // authReady resuelve UNA vez, al arrancar la app — para una pantalla que
     // ya estaba abierta (login/registro/invitación) y recién ahora dispara

@@ -14,6 +14,7 @@ import type { MedicalHistory } from '../../domain/MedicalHistory';
 import { HygieneHabits } from '../../domain/HygieneHabits';
 import { ClinicalExam } from '../../domain/ClinicalExam';
 import { PatientWithUser } from '../../domain/PatientWithUser';
+import type { PatientBrief } from '../../domain/PatientBrief';
 import { gestationTrimesterFor } from '../../domain/gestation.util';
 
 type MedicalHistoryRecord = medical_history & {
@@ -21,6 +22,25 @@ type MedicalHistoryRecord = medical_history & {
     medical_conditions: medical_conditions;
   })[];
   patient_medications: patient_medications[];
+};
+
+/** La fila de findBriefs: solo las columnas que el resumen usa. */
+type PatientBriefRecord = Pick<patients, 'id'> & {
+  _count: { dental_exams: number };
+  medical_history: Pick<
+    medical_history,
+    'other_diseases' | 'anesthesia_reactions' | 'gestation_lmp_date'
+  > | null;
+  patient_medical_conditions: {
+    medical_conditions: Pick<medical_conditions, 'name'>;
+  }[];
+  /** Ya ordenados por la consulta, en el orden en que se cargaron. */
+  patient_medications: Pick<patient_medications, 'drug_name'>[];
+  /** Ya filtradas y ordenadas por la consulta: la primera es la última visita. */
+  appointments: {
+    appointment_datetime: Date;
+    treatments: { name: string } | null;
+  }[];
 };
 
 type PatientRecordWithUser = patients & {
@@ -90,6 +110,39 @@ export class PatientMapper {
         startedAt: m.started_at ?? null,
       })),
       updatedAt: r.updated_at,
+    };
+  }
+
+  /**
+   * Sin registro de antecedentes no se informan condiciones ni medicamentos,
+   * igual que findMedicalHistory devuelve null aunque queden filas sueltas en
+   * patient_medical_conditions o patient_medications. El embarazo se calcula
+   * a la fecha `asOf`, como el trimestre de la ficha.
+   */
+  static toDomainPatientBrief(
+    r: PatientBriefRecord,
+    asOf: Date = new Date(),
+  ): PatientBrief {
+    const history = r.medical_history;
+    const lastVisit = r.appointments.at(0);
+    const lmp = history?.gestation_lmp_date ?? null;
+    return {
+      patientId: r.id,
+      hasMedicalHistory: history !== null,
+      conditions: history
+        ? r.patient_medical_conditions.map((c) => c.medical_conditions.name)
+        : [],
+      otherDiseases: history?.other_diseases ?? null,
+      anesthesiaReactions: history?.anesthesia_reactions ?? null,
+      medications: history ? r.patient_medications.map((m) => m.drug_name) : [],
+      pregnant: lmp !== null && gestationTrimesterFor(lmp, asOf) !== null,
+      dentalExamsCount: r._count.dental_exams,
+      lastVisit: lastVisit
+        ? {
+            date: lastVisit.appointment_datetime,
+            treatmentName: lastVisit.treatments?.name ?? null,
+          }
+        : null,
     };
   }
 

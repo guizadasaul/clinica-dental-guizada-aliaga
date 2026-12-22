@@ -11,6 +11,10 @@ export interface DoctorProfile {
   email: string | null;
   phone: string | null;
   specialty: string | null;
+  /** Foto pública (la que ve el paciente al reservar); el doctor no la edita desde su perfil. */
+  photoUrl: string | null;
+  /** ¿Los pacientes pueden reservar con él en la web? Lo decide el administrador. */
+  isBookable: boolean;
   bio: string | null;
   /** Color en la agenda común, "#rrggbb". */
   color: string;

@@ -1,0 +1,409 @@
+<!-- Lo que comparten las filas abiertas: el error de la fila y sus dos botones. -->
+<ng-template #rowActions>
+  @if (rowError(); as message) {
+    <p class="editor__error" role="alert">{{ message }}</p>
+  }
+  <div class="editor__actions">
+    <button type="button" class="btn btn--primary" data-action="save" [disabled]="saving()" (click)="save()">
+      {{ saving() ? 'Guardando...' : 'Guardar' }}
+    </button>
+    <button type="button" class="btn" data-action="cancel" [disabled]="saving()" (click)="cancel()">
+      Cancelar
+    </button>
+  </div>
+</ng-template>
+
+<!-- La fila recién guardada lo dice junto a su valor nuevo. -->
+<ng-template #savedMark>
+  <span class="row__saved">
+    <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+    Guardado
+  </span>
+</ng-template>
+
+<div class="profile">
+  <header class="who">
+    <span class="who__avatar" aria-hidden="true" [style.--agenda-color]="agendaColor()">
+      @if (initials()) {
+        {{ initials() }}
+      } @else {
+        <span class="material-symbols-outlined">person</span>
+      }
+    </span>
+    <div class="who__text">
+      <h1 class="who__name">
+        @if (name(); as publicName) {
+          <span class="visually-hidden">Mi perfil: </span>{{ publicName }}
+        } @else {
+          Mi perfil
+        }
+      </h1>
+      @if (profile(); as p) {
+        @if (p.specialty) {
+          <p class="who__specialty">{{ p.specialty }}</p>
+        }
+        @if (p.isBookable) {
+          <p class="who__state who__state--on">
+            <span class="material-symbols-outlined" aria-hidden="true">public</span>
+            Los pacientes te ven en la web para reservar
+          </p>
+        } @else {
+          <p class="who__state">
+            <span class="material-symbols-outlined" aria-hidden="true">public_off</span>
+            No apareces en la web para reservar. Lo activa el administrador.
+          </p>
+        }
+      }
+    </div>
+  </header>
+
+  <div class="profile__sections">
+    <output class="visually-hidden">{{ announcement() }}</output>
+
+    @if (loading()) {
+      <p class="profile__muted">Cargando tu perfil...</p>
+    } @else if (loadError()) {
+      <div class="profile__error" role="alert">
+        <p>No pudimos cargar tu perfil. Revisa tu conexión e inténtalo de nuevo.</p>
+        <button type="button" class="btn" data-action="retry" (click)="retry()">Reintentar</button>
+      </div>
+    } @else if (profile(); as p) {
+      <section class="group" aria-labelledby="profile-public">
+        <h2 id="profile-public" class="group__title">Cómo te ven los pacientes</h2>
+        <dl class="rows">
+          <div class="row" data-row="displayName" [class.row--open]="editing() === 'displayName'">
+            <dt id="row-displayName" class="row__label">Nombre público</dt>
+            @if (editing() === 'displayName') {
+              <dd class="row__editor" data-editor="displayName">
+                <input
+                  id="displayName"
+                  class="editor__input"
+                  type="text"
+                  maxlength="200"
+                  autocomplete="off"
+                  aria-labelledby="row-displayName"
+                  [class.editor__input--invalid]="displayName.showError()"
+                  [value]="displayName.value()"
+                  (input)="displayName.set($any($event.target).value)"
+                  (blur)="displayName.markTouched(); tidy(displayName)"
+                  (keydown.enter)="save()"
+                  [attr.aria-invalid]="displayName.showError() || null"
+                  [attr.aria-describedby]="displayName.showError() ? 'displayName-err' : 'displayName-hint'"
+                />
+                @if (displayName.showError()) {
+                  <p id="displayName-err" class="editor__field-error" role="alert">{{ displayName.error() }}</p>
+                } @else {
+                  <p id="displayName-hint" class="editor__hint">
+                    Con "Dr." o "Dra.", como te ven los pacientes al reservar.
+                  </p>
+                }
+                <ng-container [ngTemplateOutlet]="rowActions" />
+              </dd>
+            } @else {
+              <dd class="row__value">
+                {{ p.displayName }}
+                @if (savedRow() === 'displayName') {
+                  <ng-container [ngTemplateOutlet]="savedMark" />
+                }
+              </dd>
+              <dd class="row__action">
+                <button type="button" class="btn" data-toggle="displayName" (click)="open('displayName')">
+                  Cambiar<span class="visually-hidden"> nombre público</span>
+                </button>
+              </dd>
+            }
+          </div>
+
+          <div class="row" data-row="specialty" [class.row--open]="editing() === 'specialty'">
+            <dt id="row-specialty" class="row__label">Especialidad</dt>
+            @if (editing() === 'specialty') {
+              <dd class="row__editor" data-editor="specialty">
+                <input
+                  id="specialty"
+                  class="editor__input"
+                  type="text"
+                  maxlength="150"
+                  autocomplete="off"
+                  aria-labelledby="row-specialty"
+                  [class.editor__input--invalid]="specialty.showError()"
+                  [value]="specialty.value()"
+                  (input)="specialty.set($any($event.target).value)"
+                  (blur)="specialty.markTouched(); tidy(specialty)"
+                  (keydown.enter)="save()"
+                  [attr.aria-invalid]="specialty.showError() || null"
+                  [attr.aria-describedby]="specialty.showError() ? 'specialty-err' : 'specialty-hint'"
+                />
+                @if (specialty.showError()) {
+                  <p id="specialty-err" class="editor__field-error" role="alert">{{ specialty.error() }}</p>
+                } @else {
+                  <p id="specialty-hint" class="editor__hint">Por ejemplo: Ortodoncia.</p>
+                }
+                <ng-container [ngTemplateOutlet]="rowActions" />
+              </dd>
+            } @else {
+              <dd class="row__value">
+                @if (p.specialty) {
+                  {{ p.specialty }}
+                } @else {
+                  <span class="row__missing">Todavía no la registraste</span>
+                }
+                @if (savedRow() === 'specialty') {
+                  <ng-container [ngTemplateOutlet]="savedMark" />
+                }
+              </dd>
+              <dd class="row__action">
+                <button type="button" class="btn" data-toggle="specialty" (click)="open('specialty')">
+                  {{ p.specialty ? 'Cambiar' : 'Agregar' }}<span class="visually-hidden"> especialidad</span>
+                </button>
+              </dd>
+            }
+          </div>
+        </dl>
+      </section>
+
+      <section class="group" aria-labelledby="profile-data">
+        <h2 id="profile-data" class="group__title">Tus datos</h2>
+        <dl class="rows">
+          <div class="row" data-row="names" [class.row--open]="editing() === 'names'">
+            <dt class="row__label">Nombre y apellidos</dt>
+            @if (editing() === 'names') {
+              <dd class="row__editor" data-editor="names">
+                <div class="editor__grid">
+                  <div class="editor__field">
+                    <label class="editor__label" for="firstName">Nombre</label>
+                    <input
+                      id="firstName"
+                      class="editor__input"
+                      type="text"
+                      maxlength="100"
+                      autocomplete="given-name"
+                      [class.editor__input--invalid]="firstName.showError()"
+                      [value]="firstName.value()"
+                      (input)="firstName.set($any($event.target).value)"
+                      (blur)="firstName.markTouched(); tidy(firstName)"
+                      (keydown.enter)="save()"
+                      [attr.aria-invalid]="firstName.showError() || null"
+                      [attr.aria-describedby]="firstName.showError() ? 'firstName-err' : null"
+                    />
+                    @if (firstName.showError()) {
+                      <p id="firstName-err" class="editor__field-error" role="alert">{{ firstName.error() }}</p>
+                    }
+                  </div>
+                  <div class="editor__field">
+                    <label class="editor__label" for="lastNamePaternal">Apellido paterno</label>
+                    <input
+                      id="lastNamePaternal"
+                      class="editor__input"
+                      type="text"
+                      maxlength="100"
+                      autocomplete="family-name"
+                      [class.editor__input--invalid]="lastNamePaternal.showError()"
+                      [value]="lastNamePaternal.value()"
+                      (input)="lastNamePaternal.set($any($event.target).value)"
+                      (blur)="lastNamePaternal.markTouched(); tidy(lastNamePaternal)"
+                      (keydown.enter)="save()"
+                      [attr.aria-invalid]="lastNamePaternal.showError() || null"
+                      [attr.aria-describedby]="lastNamePaternal.showError() ? 'lastNamePaternal-err' : null"
+                    />
+                    @if (lastNamePaternal.showError()) {
+                      <p id="lastNamePaternal-err" class="editor__field-error" role="alert">
+                        {{ lastNamePaternal.error() }}
+                      </p>
+                    }
+                  </div>
+                  <div class="editor__field">
+                    <label class="editor__label" for="lastNameMaternal">Apellido materno</label>
+                    <input
+                      id="lastNameMaternal"
+                      class="editor__input"
+                      type="text"
+                      maxlength="100"
+                      autocomplete="off"
+                      [class.editor__input--invalid]="lastNameMaternal.showError()"
+                      [value]="lastNameMaternal.value()"
+                      (input)="lastNameMaternal.set($any($event.target).value)"
+                      (blur)="lastNameMaternal.markTouched(); tidy(lastNameMaternal)"
+                      (keydown.enter)="save()"
+                      [attr.aria-invalid]="lastNameMaternal.showError() || null"
+                      [attr.aria-describedby]="lastNameMaternal.showError() ? 'lastNameMaternal-err' : null"
+                    />
+                    @if (lastNameMaternal.showError()) {
+                      <p id="lastNameMaternal-err" class="editor__field-error" role="alert">
+                        {{ lastNameMaternal.error() }}
+                      </p>
+                    }
+                  </div>
+                </div>
+                <ng-container [ngTemplateOutlet]="rowActions" />
+              </dd>
+            } @else {
+              <dd class="row__value">
+                @if (fullName(); as names) {
+                  {{ names }}
+                } @else {
+                  <span class="row__missing">Todavía no los registraste</span>
+                }
+                @if (savedRow() === 'names') {
+                  <ng-container [ngTemplateOutlet]="savedMark" />
+                }
+              </dd>
+              <dd class="row__action">
+                <button type="button" class="btn" data-toggle="names" (click)="open('names')">
+                  {{ fullName() ? 'Cambiar' : 'Agregar' }}<span class="visually-hidden"> nombre y apellidos</span>
+                </button>
+              </dd>
+            }
+          </div>
+
+          <div class="row" data-row="bio" [class.row--open]="editing() === 'bio'">
+            <dt id="row-bio" class="row__label">Presentación</dt>
+            @if (editing() === 'bio') {
+              <dd class="row__editor" data-editor="bio">
+                <textarea
+                  id="bio"
+                  class="editor__input editor__input--area"
+                  rows="4"
+                  maxlength="2000"
+                  aria-labelledby="row-bio"
+                  [class.editor__input--invalid]="bio.showError()"
+                  [value]="bio.value()"
+                  (input)="bio.set($any($event.target).value)"
+                  (blur)="bio.markTouched()"
+                  [attr.aria-invalid]="bio.showError() || null"
+                  [attr.aria-describedby]="bio.showError() ? 'bio-err' : 'bio-hint'"
+                ></textarea>
+                @if (bio.showError()) {
+                  <p id="bio-err" class="editor__field-error" role="alert">{{ bio.error() }}</p>
+                } @else {
+                  <p id="bio-hint" class="editor__hint">Unas líneas sobre ti y lo que atiendes.</p>
+                }
+                <ng-container [ngTemplateOutlet]="rowActions" />
+              </dd>
+            } @else {
+              <dd class="row__value">
+                @if (p.bio) {
+                  {{ p.bio }}
+                } @else {
+                  <span class="row__missing">Todavía no la registraste</span>
+                }
+                @if (savedRow() === 'bio') {
+                  <ng-container [ngTemplateOutlet]="savedMark" />
+                }
+              </dd>
+              <dd class="row__action">
+                <button type="button" class="btn" data-toggle="bio" (click)="open('bio')">
+                  {{ p.bio ? 'Cambiar' : 'Agregar' }}<span class="visually-hidden"> presentación</span>
+                </button>
+              </dd>
+            }
+          </div>
+
+          <div class="row" data-row="email">
+            <dt class="row__label">Correo</dt>
+            <dd class="row__value">
+              @if (p.email) {
+                {{ p.email }}
+                <span class="row__note">Con este correo entras; lo cambia el administrador.</span>
+              } @else {
+                <span class="row__missing">Sin correo</span>
+              }
+            </dd>
+          </div>
+
+          <div class="row" data-row="phone" [class.row--open]="editing() === 'phone'">
+            <dt class="row__label">Teléfono</dt>
+            @if (editing() === 'phone') {
+              <dd class="row__editor" data-editor="phone">
+                <div class="editor__phone">
+                  <app-phone-input [value]="phoneE164()" [disabled]="saving()" (changed)="onPhoneChanged($event)" />
+                </div>
+                <ng-container [ngTemplateOutlet]="rowActions" />
+              </dd>
+            } @else {
+              <dd class="row__value">
+                @if (phoneText(); as phone) {
+                  {{ phone }}
+                } @else {
+                  <span class="row__missing">Todavía no lo registraste</span>
+                }
+                @if (savedRow() === 'phone') {
+                  <ng-container [ngTemplateOutlet]="savedMark" />
+                }
+              </dd>
+              <dd class="row__action">
+                <button type="button" class="btn" data-toggle="phone" (click)="open('phone')">
+                  {{ p.phone ? 'Cambiar' : 'Agregar' }}<span class="visually-hidden"> teléfono</span>
+                </button>
+              </dd>
+            }
+          </div>
+        </dl>
+      </section>
+
+      <section class="group" aria-labelledby="profile-agenda">
+        <h2 id="profile-agenda" class="group__title">Tu agenda</h2>
+        <dl class="rows">
+          <div class="row" data-row="color" [class.row--open]="editing() === 'color'">
+            <dt class="row__label">Color en la agenda</dt>
+            @if (editing() === 'color') {
+              <dd class="row__editor" data-editor="color">
+                <app-color-picker inputId="agenda-color" [(value)]="color" />
+                <p class="editor__hint">Elegido: {{ draftColorName() }}. Con este color se ven tus citas en la agenda.</p>
+                <ng-container [ngTemplateOutlet]="rowActions" />
+              </dd>
+            } @else {
+              <dd class="row__value">
+                <span class="row__swatch" aria-hidden="true" [style.background]="p.color"></span>{{ colorName() }}
+                @if (savedRow() === 'color') {
+                  <ng-container [ngTemplateOutlet]="savedMark" />
+                }
+              </dd>
+              <dd class="row__action">
+                <button type="button" class="btn" data-toggle="color" (click)="open('color')">
+                  Cambiar<span class="visually-hidden"> color en la agenda</span>
+                </button>
+              </dd>
+            }
+          </div>
+
+          <div class="row" data-row="schedule" [class.row--open]="editing() === 'schedule'">
+            <dt class="row__label">Horario de atención</dt>
+            @if (editing() === 'schedule') {
+              <dd class="row__editor" data-editor="schedule">
+                <app-schedule-editor [(blocks)]="schedule" />
+                <ng-container [ngTemplateOutlet]="rowActions" />
+              </dd>
+            } @else {
+              <dd class="row__value">
+                @for (line of scheduleLines(); track line) {
+                  <span class="row__line">{{ line }}</span>
+                } @empty {
+                  <span class="row__missing">{{ emptyScheduleText }}</span>
+                }
+                @if (savedRow() === 'schedule') {
+                  <ng-container [ngTemplateOutlet]="savedMark" />
+                }
+              </dd>
+              <dd class="row__action">
+                <button type="button" class="btn" data-toggle="schedule" (click)="open('schedule')">
+                  {{ scheduleLines().length > 0 ? 'Cambiar' : 'Agregar' }}<span class="visually-hidden"> horario de atención</span>
+                </button>
+              </dd>
+            }
+          </div>
+        </dl>
+      </section>
+    }
+
+    <!-- Fuera del estado de carga: instalar la app y los avisos no dependen del perfil. -->
+    <app-pwa-device-section [role]="'odontologist'" />
+
+    <!-- En escritorio "Cerrar sesión" ya está en el menú lateral; en el celular va al final del perfil. -->
+    <div class="profile__out">
+      <button type="button" class="btn profile__logout" (click)="logout()">
+        <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+        Cerrar sesión
+      </button>
+    </div>
+  </div>
+</div>

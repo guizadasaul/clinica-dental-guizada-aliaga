@@ -3,18 +3,16 @@ import type { UserRole } from '../../../../auth/models/authenticated-user.model'
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
+import { ROLE_BENEFIT, ROLE_SETTINGS_PLACE } from '../../pwa-texts';
 
-/** «Ahora no» en este dispositivo: la tarjeta no vuelve (el menú sigue ofreciéndolo). */
+/**
+ * «Ahora no» en este dispositivo: la tarjeta no vuelve. Instalar y activar los
+ * avisos siguen a mano en «Mi perfil» (doctor), «Mis datos» (paciente) o el
+ * menú de la cuenta (administrador).
+ */
 export const PWA_CARD_DISMISSED_KEY = 'cga-pwa-card-dismissed';
 
 type CardVariant = 'install' | 'enable' | 'enabled' | 'blocked';
-
-/** Para qué le sirven los avisos a cada rol, en una línea. */
-const ROLE_BENEFIT: Record<UserRole, string> = {
-  odontologist: 'Entérate al momento de cada reserva y de cada pago con QR.',
-  patient: 'Te recordamos tus citas y te avisamos de cualquier cambio.',
-  admin: 'Te avisamos cuando haya un comentario por aprobar o un doctor active su cuenta.',
-};
 
 /**
  * Tarjeta de Inicio que ofrece el paso que falta: instalar la app (iPhone) o
@@ -41,6 +39,8 @@ export class PwaSetupCardComponent {
   private readonly outcome = signal<'enabled' | 'blocked' | null>(null);
 
   protected readonly benefit = computed(() => ROLE_BENEFIT[this.role()]);
+  /** Dónde volver a activarlos si quedaron bloqueados: cada rol tiene su lugar. */
+  protected readonly settingsPlace = computed(() => ROLE_SETTINGS_PLACE[this.role()]);
 
   protected readonly variant = computed<CardVariant | null>(() => {
     const outcome = this.outcome();

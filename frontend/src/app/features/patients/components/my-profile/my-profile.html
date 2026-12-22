@@ -191,6 +191,11 @@
       }
     }
 
+    <!-- Fuera del estado de la ficha: instalar la app y los avisos no dependen de ella. -->
+    <div class="card profile__device">
+      <app-pwa-device-section [role]="'patient'" />
+    </div>
+
     <button type="button" class="profile__logout" (click)="logout()">
       <span class="material-symbols-outlined" aria-hidden="true">logout</span>
       Cerrar sesión

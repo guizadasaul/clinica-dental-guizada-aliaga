@@ -2,18 +2,15 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
-
-const STATUS_LABEL: Record<string, string> = {
-  on: 'Activadas',
-  off: 'Desactivadas',
-  blocked: 'Bloqueadas',
-};
+import { STATUS_LABEL } from '../../pwa-texts';
 
 /**
- * El lugar fijo de la app instalable, igual para los tres roles, junto a la
- * cuenta: «Notificaciones» con su estado y, mientras no esté instalada,
- * «Instalar app». `sidebar`: filas del menú lateral negro. `menu`: ítems de un
- * menú desplegable claro (la cuenta en el celular).
+ * El lugar fijo de la app instalable para el administrador, que no tiene una
+ * pantalla de perfil: junto a la cuenta, «Notificaciones» con su estado y,
+ * mientras no esté instalada, «Instalar app». El doctor y el paciente las
+ * tienen en «Mi perfil» y «Mis datos» (`app-pwa-device-section`). `sidebar`:
+ * filas del menú lateral negro. `menu`: ítems de un menú desplegable claro (la
+ * cuenta en el celular).
  */
 @Component({
   selector: 'app-pwa-sidebar-actions',

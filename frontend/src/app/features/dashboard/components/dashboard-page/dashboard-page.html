@@ -23,36 +23,42 @@
       }
     </nav>
 
-    @if (secondaryItems().length > 0) {
-      <nav class="sidebar__nav sidebar__nav--secondary" aria-label="Ajustes">
-        @for (item of secondaryItems(); track item.path) {
-          <a
-            class="sidebar__link"
-            [routerLink]="item.path"
-            routerLinkActive="sidebar__link--active"
-            [routerLinkActiveOptions]="activeOptions(item)"
-            ariaCurrentWhenActive="page"
-          >
-            <span class="material-symbols-outlined sidebar__icon" aria-hidden="true">{{ item.icon }}</span>
-            <span class="sidebar__label">{{ item.label }}</span>
-          </a>
-        }
-      </nav>
-    }
+    <ng-template #sidebarAvatar>
+      @if (user()?.photoURL) {
+        <img class="sidebar__avatar" [src]="user()!.photoURL!" alt="" referrerpolicy="no-referrer" />
+      } @else {
+        <span class="sidebar__avatar-placeholder" aria-hidden="true">{{ initials() }}</span>
+      }
+    </ng-template>
 
     <div class="sidebar__footer">
-      <div class="sidebar__user">
-        @if (user()?.photoURL) {
-          <img class="sidebar__avatar" [src]="user()!.photoURL!" alt="" referrerpolicy="no-referrer" />
-        } @else {
-          <div class="sidebar__avatar-placeholder" aria-hidden="true">{{ initials() }}</div>
-        }
-        <div class="sidebar__user-info">
-          <p class="sidebar__user-name">{{ displayName() }}</p>
-          <p class="sidebar__user-role">{{ roleLabel() }}</p>
+      @if (profilePath(); as path) {
+        <!-- El doctor llega a su perfil desde su nombre -->
+        <a
+          class="sidebar__user sidebar__user--link"
+          [routerLink]="path"
+          routerLinkActive="sidebar__user--active"
+          ariaCurrentWhenActive="page"
+        >
+          <ng-container [ngTemplateOutlet]="sidebarAvatar" />
+          <span class="sidebar__user-info">
+            <span class="sidebar__user-name">{{ displayName() }}</span>
+            <span class="sidebar__user-role">Mi perfil</span>
+          </span>
+          <span class="material-symbols-outlined sidebar__user-go" aria-hidden="true">chevron_right</span>
+        </a>
+      } @else {
+        <div class="sidebar__user">
+          <ng-container [ngTemplateOutlet]="sidebarAvatar" />
+          <div class="sidebar__user-info">
+            <p class="sidebar__user-name">{{ displayName() }}</p>
+            <p class="sidebar__user-role">{{ roleLabel() }}</p>
+          </div>
         </div>
-      </div>
-      <app-pwa-sidebar-actions />
+      }
+      @if (showsAppActions()) {
+        <app-pwa-sidebar-actions />
+      }
       <button type="button" class="sidebar__logout" (click)="logout()">
         <span class="material-symbols-outlined" aria-hidden="true">logout</span>
         Cerrar sesión
@@ -90,13 +96,22 @@
               <p class="account__name">{{ displayName() }}</p>
               <p class="account__role">{{ roleLabel() }}</p>
             </div>
-            @for (item of secondaryItems(); track item.path) {
-              <a class="account__item" role="menuitem" [routerLink]="item.path">
-                <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
-                {{ item.label }}
+            @if (profilePath(); as path) {
+              <a
+                class="account__item"
+                role="menuitem"
+                [routerLink]="path"
+                routerLinkActive="account__item--current"
+                ariaCurrentWhenActive="page"
+                (click)="closeAccount()"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">person</span>
+                Mi perfil
               </a>
             }
-            <app-pwa-sidebar-actions variant="menu" (picked)="closeAccount()" />
+            @if (showsAppActions()) {
+              <app-pwa-sidebar-actions variant="menu" (picked)="closeAccount()" />
+            }
             <button type="button" class="account__item account__item--logout" role="menuitem" (click)="logout()">
               <span class="material-symbols-outlined" aria-hidden="true">logout</span>
               Cerrar sesión

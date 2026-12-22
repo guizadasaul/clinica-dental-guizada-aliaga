@@ -1,0 +1,69 @@
+@use '../../../settings/components/settings-rows';
+
+// La pantalla que la aloja puede ajustar dos cosas sin tocar este archivo:
+// `--pwa-device-title-size` (el tamaño del título, para igualarlo al de sus
+// otras secciones) y `--pwa-device-last-line` (0 para quitar la línea de la
+// última fila cuando la sección va dentro de una tarjeta).
+:host {
+  display: block;
+}
+
+.device__title {
+  @extend %settings-title;
+  font-size: var(--pwa-device-title-size, var(--font-size-xl));
+}
+
+.device__lead {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.device__rows {
+  @extend %settings-rows;
+}
+
+.device__row {
+  @extend %settings-row;
+
+  &:last-child {
+    border-bottom-width: var(--pwa-device-last-line, 1px);
+  }
+}
+
+.device__label {
+  @extend %settings-row-label;
+}
+
+.device__value {
+  @extend %settings-row-value;
+}
+
+.device__action {
+  @extend %settings-row-action;
+}
+
+.device__note {
+  @extend %settings-row-note;
+}
+
+// El estado lleva palabra e ícono: el verde solo acompaña.
+.device__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+}
+
+.device__state--on {
+  color: #166534;
+}
+
+.device__btn {
+  @extend %settings-button;
+}

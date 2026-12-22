@@ -2,7 +2,7 @@ import type { Routes } from '@angular/router';
 import { patientRecordResolver } from '../../patients/services/patient-record.resolver';
 import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
 
-/** Panel del doctor: Inicio · Agenda · Pacientes · Finanzas, y Configuración desde la cuenta. */
+/** Panel del doctor: Inicio · Agenda · Pacientes · Finanzas, y Mi perfil desde su nombre (o la cuenta, en el celular). */
 export const doctorRoutes: Routes = [
   {
     path: '',
@@ -86,12 +86,14 @@ export const doctorRoutes: Routes = [
       import('../../finances/components/finances-page/finances-page').then((c) => c.FinancesPageComponent),
   },
   {
-    path: 'configuracion',
-    title: 'Configuración',
+    path: 'perfil',
+    title: 'Mi perfil',
     data: { page: true },
     canDeactivate: [unsavedChangesGuard],
     loadComponent: () =>
-      import('../../settings/components/doctor-settings/doctor-settings').then((c) => c.DoctorSettingsComponent),
+      import('../../settings/components/doctor-profile/doctor-profile').then((c) => c.DoctorProfileComponent),
   },
+  // "Configuración" pasó a ser "Mi perfil": los enlaces viejos llevan ahí.
+  { path: 'configuracion', redirectTo: 'perfil', pathMatch: 'full' },
   { path: '**', redirectTo: '' },
 ];

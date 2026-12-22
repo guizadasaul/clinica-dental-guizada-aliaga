@@ -9,6 +9,7 @@ import { TestimonialsService } from '../../../testimonials/services/testimonials
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
 import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
 import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
+import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 
 @Component({ selector: 'app-home-stub', standalone: true, template: 'inicio' })
 class HomeStub {}
@@ -40,6 +41,8 @@ interface SetupOptions {
   /** El /auth/sync no termina nunca (sigue cargando). */
   syncPending?: boolean;
   url?: string;
+  /** El guard de salida de «Mi perfil» (cambios sin guardar): false = la persona se queda. */
+  canLeaveProfile?: () => boolean;
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -57,6 +60,8 @@ async function setup(options: SetupOptions = {}) {
     pendingCount: signal<number | null>(options.pendingTestimonials ?? null),
     refreshPendingCount: vi.fn(),
   };
+  // El de verdad pide HttpClient y SwPush; el shell solo necesita que exista.
+  const pushCreated = vi.fn();
   TestBed.configureTestingModule({
     providers: [
       provideRouter([
@@ -67,12 +72,25 @@ async function setup(options: SetupOptions = {}) {
             { path: '', component: HomeStub },
             { path: 'agenda', component: SectionStub, data: { page: true } },
             { path: 'citas', component: SectionStub, data: { page: true } },
+            {
+              path: 'perfil',
+              component: SectionStub,
+              data: { page: true },
+              canDeactivate: [() => options.canLeaveProfile?.() ?? true],
+            },
           ],
         },
         { path: 'auth/login', component: SectionStub },
       ]),
       { provide: AuthService, useValue: auth },
       { provide: TestimonialsService, useValue: testimonials },
+      {
+        provide: PushNotificationsService,
+        useFactory: () => {
+          pushCreated();
+          return { status: signal('unavailable'), busy: signal(false) };
+        },
+      },
     ],
   });
   TestBed.overrideComponent(DashboardPageComponent, {
@@ -86,7 +104,19 @@ async function setup(options: SetupOptions = {}) {
     [...(harness.fixture.nativeElement as HTMLElement).querySelectorAll(selector)].map((l) =>
       (l.querySelector('.sidebar__label, .bottom-nav__label') ?? l).textContent?.replace(/\s+/g, ' ').trim(),
     );
-  return { harness, root: harness.fixture.nativeElement as HTMLElement, auth, testimonials, labels };
+  const openAccount = () => {
+    (harness.fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.account__trigger')!.click();
+    harness.detectChanges();
+  };
+  return {
+    harness,
+    root: harness.fixture.nativeElement as HTMLElement,
+    auth,
+    testimonials,
+    pushCreated,
+    labels,
+    openAccount,
+  };
 }
 
 describe('DashboardPageComponent', () => {
@@ -106,24 +136,71 @@ describe('DashboardPageComponent', () => {
   });
 
   it.each([
-    ['odontologist', ['Inicio', 'Agenda', 'Pacientes', 'Finanzas'], 'Odontólogo'],
+    ['odontologist', ['Inicio', 'Agenda', 'Pacientes', 'Finanzas'], 'Mi perfil'],
     ['admin', ['Inicio', 'Doctores', 'Comentarios'], 'Administrador'],
     ['patient', ['Inicio', 'Citas', 'Tratamientos', 'Pagos', 'Mis datos'], 'Paciente'],
   ] as const)('con rol %s, el menú lateral y la barra inferior tienen los mismos destinos', async (role, items, label) => {
     const { root, labels } = await setup({ role });
 
-    expect(labels('.sidebar__nav:not(.sidebar__nav--secondary) .sidebar__link')).toEqual(items);
+    expect(labels('.sidebar__link')).toEqual(items);
     expect(labels('.bottom-nav__item')).toEqual(items);
     expect(root.querySelector('.bottom-nav')?.getAttribute('style')).toContain(`--nav-count: ${items.length}`);
-    expect(root.querySelector('.sidebar__user-role')?.textContent).toContain(label);
+    expect(root.querySelector('.sidebar__user-role')?.textContent?.trim()).toBe(label);
     expect(root.querySelector('.sidebar__user-name')?.textContent).toContain('Ana Pérez');
   });
 
-  it('Configuración del doctor va aparte, abajo en el menú lateral (no en la barra inferior)', async () => {
-    const { labels } = await setup();
+  describe('«Mi perfil» del doctor', () => {
+    it('ya no hay «Configuración» en ningún menú', async () => {
+      const { root, openAccount } = await setup();
+      openAccount();
 
-    expect(labels('.sidebar__nav--secondary .sidebar__link')).toEqual(['Configuración']);
-    expect(labels('.bottom-nav__item')).not.toContain('Configuración');
+      expect(root.textContent).not.toContain('Configuración');
+      expect(root.querySelector('.sidebar__nav--secondary')).toBeNull();
+      expect(root.querySelector('a[href="/dashboard/configuracion"]')).toBeNull();
+    });
+
+    it('su nombre, al pie del menú lateral, es el enlace a «Mi perfil»', async () => {
+      const { root } = await setup({ displayName: 'Dra. Lucía Mamani' });
+
+      const link = root.querySelector<HTMLAnchorElement>('.sidebar__footer a.sidebar__user');
+      expect(link?.getAttribute('href')).toBe('/dashboard/perfil');
+      expect(link?.querySelector('.sidebar__avatar-placeholder')?.textContent?.trim()).toBe('LM');
+      expect(link?.querySelector('.sidebar__user-name')?.textContent?.trim()).toBe('Dra. Lucía Mamani');
+      expect(link?.querySelector('.sidebar__user-role')?.textContent?.trim()).toBe('Mi perfil');
+      // Fuera del perfil no está marcado.
+      expect(link?.getAttribute('aria-current')).toBeNull();
+      expect(link?.classList).not.toContain('sidebar__user--active');
+    });
+
+    it('estando en el perfil, el enlace queda marcado y ningún destino del menú lo está', async () => {
+      const { root } = await setup({ url: '/dashboard/perfil' });
+
+      const link = root.querySelector('.sidebar__footer a.sidebar__user');
+      expect(link?.getAttribute('aria-current')).toBe('page');
+      expect(link?.classList).toContain('sidebar__user--active');
+      expect(root.querySelector('.sidebar__link[aria-current="page"]')).toBeNull();
+      expect(root.querySelector('.bottom-nav__item[aria-current="page"]')).toBeNull();
+    });
+
+    it.each(['admin', 'patient'] as const)('con rol %s el nombre no es un enlace', async (role) => {
+      const { root } = await setup({ role });
+
+      expect(root.querySelector('a.sidebar__user')).toBeNull();
+      expect(root.querySelector('div.sidebar__user .sidebar__user-name')?.textContent).toContain('Ana Pérez');
+      expect(root.querySelector('a[href="/dashboard/perfil"]')).toBeNull();
+    });
+
+    it('si cambia el nombre de la sesión (al guardarlo en el perfil), el menú muestra el nuevo', async () => {
+      const { root, auth, harness, openAccount } = await setup({ displayName: 'Dr. Saul Guizada' });
+
+      auth.currentUser.update((user) => (user ? { ...user, displayName: 'Dra. Ana Pérez' } : user));
+      harness.detectChanges();
+      openAccount();
+
+      expect(root.querySelector('.sidebar__user-name')?.textContent).toContain('Dra. Ana Pérez');
+      expect(root.querySelector('.sidebar__avatar-placeholder')?.textContent?.trim()).toBe('AP');
+      expect(root.querySelector('.account__name')?.textContent).toContain('Dra. Ana Pérez');
+    });
   });
 
   it('marca la sección donde está, también en la barra inferior', async () => {
@@ -161,7 +238,7 @@ describe('DashboardPageComponent', () => {
   });
 
   describe('menú de la cuenta (celular)', () => {
-    it('el avatar lo abre con el nombre, el rol, Configuración y Cerrar sesión', async () => {
+    it('al doctor el avatar le abre su nombre, el rol, «Mi perfil» y «Cerrar sesión»', async () => {
       const { root, harness, labels } = await setup();
       const trigger = root.querySelector<HTMLButtonElement>('.account__trigger')!;
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -171,16 +248,52 @@ describe('DashboardPageComponent', () => {
 
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(root.querySelector('.account__who')?.textContent).toContain('Ana Pérez');
-      expect(labels('.account__item')).toEqual(['settings Configuración', 'logout Cerrar sesión']);
+      expect(root.querySelector('.account__role')?.textContent).toContain('Odontólogo');
+      expect(labels('.account__item')).toEqual(['person Mi perfil', 'logout Cerrar sesión']);
+      const profile = root.querySelector<HTMLAnchorElement>('a.account__item');
+      expect(profile?.getAttribute('href')).toBe('/dashboard/perfil');
+      expect(profile?.getAttribute('role')).toBe('menuitem');
     });
 
-    it('el paciente no tiene Configuración', async () => {
-      const { root, harness, labels } = await setup({ role: 'patient' });
+    it('«Mi perfil» lleva al perfil y cierra el menú; estando ahí, queda marcado', async () => {
+      const { root, harness, openAccount } = await setup();
+      openAccount();
 
-      root.querySelector<HTMLButtonElement>('.account__trigger')!.click();
+      root.querySelector<HTMLAnchorElement>('a.account__item')!.click();
+      await harness.fixture.whenStable();
       harness.detectChanges();
 
+      expect(TestBed.inject(Router).url).toBe('/dashboard/perfil');
+      expect(root.querySelector('.account__menu')).toBeNull();
+
+      openAccount();
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      const profile = root.querySelector<HTMLAnchorElement>('a.account__item')!;
+      expect(profile.getAttribute('aria-current')).toBe('page');
+      // Ya en el perfil no hay navegación que lo cierre: lo cierra el toque.
+      profile.click();
+      harness.detectChanges();
+      expect(root.querySelector('.account__menu')).toBeNull();
+    });
+
+    it('el paciente conserva su menú, sin «Mi perfil» (tiene «Mis datos» en la barra)', async () => {
+      const { root, labels, openAccount } = await setup({ role: 'patient' });
+
+      openAccount();
+
+      expect(root.querySelector('.account__who')?.textContent).toContain('Paciente');
       expect(labels('.account__item')).toEqual(['logout Cerrar sesión']);
+    });
+
+    it('el administrador conserva su menú, con las filas de la app y «Cerrar sesión»', async () => {
+      const { root, labels, openAccount } = await setup({ role: 'admin' });
+
+      openAccount();
+
+      expect(root.querySelector('.account__who')?.textContent).toContain('Administrador');
+      expect(labels('.account__item')).toEqual(['logout Cerrar sesión']);
+      expect(root.querySelector('.account__menu app-pwa-sidebar-actions')).not.toBeNull();
     });
 
     it('se cierra con Escape, tocando afuera o al navegar', async () => {
@@ -233,16 +346,28 @@ describe('DashboardPageComponent', () => {
       expect(root.querySelector('app-pwa-setup-card')).not.toBeNull();
     });
 
-    it('en el pie del menú lateral, Notificaciones e Instalar app van justo antes de Cerrar sesión', async () => {
-      const { root } = await setup();
+    it('el administrador tiene Notificaciones e Instalar app al pie del menú lateral, justo antes de Cerrar sesión', async () => {
+      const { root } = await setup({ role: 'admin' });
 
       const actions = root.querySelector('.sidebar__footer app-pwa-sidebar-actions');
       expect(actions).not.toBeNull();
       expect(actions?.nextElementSibling?.classList.contains('sidebar__logout')).toBe(true);
     });
 
-    it('en el menú de la cuenta del celular van como ítems de menú, y tocarlos lo cierra', async () => {
-      const { root, harness } = await setup();
+    it.each(['odontologist', 'patient'] as const)(
+      'con rol %s esas filas no están ni al pie del menú lateral ni en el menú de la cuenta',
+      async (role) => {
+        const { root, openAccount } = await setup({ role });
+        openAccount();
+
+        expect(root.querySelector('.account__menu')).not.toBeNull();
+        expect(root.querySelector('app-pwa-sidebar-actions')).toBeNull();
+        expect(root.querySelector('.pwa-row')).toBeNull();
+      },
+    );
+
+    it('al administrador, en el menú de la cuenta del celular le van como ítems de menú, y tocarlos lo cierra', async () => {
+      const { root, harness } = await setup({ role: 'admin' });
       root.querySelector<HTMLButtonElement>('.account__trigger')!.click();
       harness.detectChanges();
 
@@ -267,19 +392,72 @@ describe('DashboardPageComponent', () => {
     expect(photo.root.querySelector('img.account__avatar')?.getAttribute('src')).toBe('https://example.com/foto.jpg');
   });
 
+  it.each(['odontologist', 'patient', 'admin'] as const)(
+    'con rol %s crea el servicio de avisos aunque la pantalla no lo muestre (para apagarlos al cerrar sesión)',
+    async (role) => {
+      const { pushCreated } = await setup({ role, url: '/dashboard/agenda' });
+
+      expect(pushCreated).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('monta el asistente virtual en el panel', async () => {
     const { root } = await setup();
 
     expect(root.querySelector('app-chat-widget')?.textContent).toContain('asistente');
   });
 
-  it('cerrar sesión desloguea y lleva al ingreso', async () => {
-    const { root, auth, harness } = await setup();
+  describe('cerrar sesión', () => {
+    it('primero sale del panel al ingreso y después cierra la sesión', async () => {
+      const { root, auth, harness } = await setup();
+      const router = TestBed.inject(Router);
+      let urlAtLogout = '';
+      auth.logout.mockImplementation(async () => {
+        urlAtLogout = router.url;
+      });
 
-    root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
-    await harness.fixture.whenStable();
+      root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+      await harness.fixture.whenStable();
 
-    expect(auth.logout).toHaveBeenCalled();
-    expect(TestBed.inject(Router).url).toBe('/auth/login');
+      expect(auth.logout).toHaveBeenCalledTimes(1);
+      expect(urlAtLogout).toBe('/auth/login');
+      expect(router.url).toBe('/auth/login');
+    });
+
+    it('si la pantalla tiene cambios sin guardar y la persona se queda, la sesión sigue abierta', async () => {
+      const canLeaveProfile = vi.fn(() => false);
+      const { root, auth, harness, openAccount } = await setup({
+        url: '/dashboard/perfil',
+        canLeaveProfile,
+      });
+
+      root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+      await harness.fixture.whenStable();
+
+      expect(canLeaveProfile).toHaveBeenCalledTimes(1);
+      expect(auth.logout).not.toHaveBeenCalled();
+      expect(TestBed.inject(Router).url).toBe('/dashboard/perfil');
+
+      // Lo mismo desde el menú de la cuenta del celular.
+      openAccount();
+      root.querySelector<HTMLButtonElement>('.account__item--logout')!.click();
+      await harness.fixture.whenStable();
+
+      expect(canLeaveProfile).toHaveBeenCalledTimes(2);
+      expect(auth.logout).not.toHaveBeenCalled();
+      expect(TestBed.inject(Router).url).toBe('/dashboard/perfil');
+    });
+
+    it('si la persona acepta salir, se va al ingreso y la sesión se cierra', async () => {
+      const canLeaveProfile = vi.fn(() => true);
+      const { root, auth, harness } = await setup({ url: '/dashboard/perfil', canLeaveProfile });
+
+      root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+      await harness.fixture.whenStable();
+
+      expect(canLeaveProfile).toHaveBeenCalledTimes(1);
+      expect(auth.logout).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(Router).url).toBe('/auth/login');
+    });
   });
 });

@@ -1,531 +1,472 @@
-@use 'panel';
+// ─── Inicio del doctor: el día del sillón ────────────────────────────────────
+// Responde "¿con quién estoy y cómo viene mi día?": el titular, la franja de
+// hoy y, debajo, el paciente elegido junto a lo pendiente y la semana. Plano
+// sobre el fondo del panel: la única superficie blanca es la del paciente. Se
+// abre muchas veces al día, así que nada entra animado.
 
-// ─── Inicio del doctor (CLI-267) ─────────────────────────────────────────────
-// Responde "¿quién sigue y cómo viene mi día?": la jornada del sillón es lo
-// más grande; el resumen va al costado como cifras. Se abre muchas veces al
-// día, así que nada entra animado.
-
-.doctor {
+.home {
   // Las columnas dependen del espacio que deja el menú lateral, no de la
-  // ventana: a 1024 px con el menú abierto, la jornada va sola (CLI-267).
+  // ventana: a 1024 px con el menú abierto, el paciente va solo.
   container: doctor-home / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
+  gap: var(--space-6);
   max-width: 1120px;
-  padding: var(--space-10) var(--space-8) var(--space-12);
+  padding: var(--space-8) var(--space-8) var(--space-12);
 
   @media (max-width: 767px) {
-    gap: var(--space-8);
-    padding: var(--space-6) var(--space-4) var(--space-10);
+    gap: var(--space-5);
+    padding: var(--space-5) var(--space-4) var(--space-10);
   }
 }
 
-// ─── Encabezado: sin banner ──────────────────────────────────────────────────
+// ─── Saludo y titular ────────────────────────────────────────────────────────
 
-.doctor__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
-}
-
-.doctor__greeting {
+.home__head {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-2);
-  min-width: 0;
 }
 
-.doctor__date {
+.home__hello {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
-.doctor__title {
-  @include panel.screen-title;
+.home__title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-3xl);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  text-wrap: balance;
+
+  // Recibe el foco cuando un "Reintentar" carga y su botón desaparece.
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 4px;
+    border-radius: var(--radius-md);
+  }
+
+  @media (max-width: 767px) {
+    font-size: var(--font-size-2xl);
+  }
 }
 
-.doctor__lede {
-  margin: 0;
-  font-size: var(--font-size-lg);
+// La segunda frase del titular, más suave.
+.home__title-rest {
   color: var(--color-text-muted);
 }
 
-.doctor__photo {
-  flex-shrink: 0;
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  object-fit: cover;
+// Mientras carga: dos barras del alto de la línea, una por frase. Como el
+// titular, van seguidas en escritorio y una debajo de la otra en el celular,
+// para que la franja no salte cuando llega el texto.
+.home__title--loading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  width: 100%;
+}
 
-  @media (max-width: 600px) {
-    display: none;
+.home__title-bar {
+  display: block;
+  width: min(20rem, 100%);
+  height: 1.15em;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
+  // Deja ver el fondo entre renglones, como el interlineado del texto.
+  background-clip: content-box;
+  padding-block: 0.1em;
+}
+
+.home__title-bar--short {
+  width: min(16rem, 70%);
+}
+
+// ─── Enlaces y botones de la pantalla ────────────────────────────────────────
+
+// Enlace dentro de un texto: tinta con subrayado naranja (el naranja solo no
+// alcanza el contraste sobre el crema).
+.home__link {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration-color: var(--color-text);
+    }
+  }
+
+  // Cómodo para el dedo.
+  @media (max-width: 767px) {
+    min-height: 44px;
   }
 }
 
-.doctor__heading {
+.home__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+
+  &[aria-disabled='true'] {
+    color: var(--color-text-muted);
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([aria-disabled='true']) {
+      background: var(--color-surface-dim);
+    }
+  }
+}
+
+// "Reintentar" al lado de un aviso: texto con peso, no un botón más.
+.home__retry {
+  margin-left: var(--space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &[aria-disabled='true'] {
+    color: var(--color-text-muted);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  // En el celular, alto cómodo para el dedo sin mover el renglón.
+  @media (max-width: 767px) {
+    padding: var(--space-3) var(--space-1);
+    margin-block: calc(-1 * var(--space-3));
+  }
+}
+
+// ─── La franja y lo que va debajo ────────────────────────────────────────────
+
+.home__band {
+  // Celular: de borde a borde, a 8 px de cada canto, para que cada media hora
+  // llegue a los 44 px; sus textos conservan el margen de la página.
+  @media (max-width: 767px) {
+    --band-inset: var(--space-2);
+
+    margin-inline: calc(-1 * var(--space-2));
+  }
+}
+
+// La agenda no cargó: ocupa el lugar de la franja.
+.failure {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 148px;
+  padding: var(--space-5) var(--space-6);
+  border: 1px dashed var(--color-surface-var);
+  border-radius: var(--radius-xl);
+
+  @media (max-width: 767px) {
+    padding: var(--space-4);
+  }
+}
+
+// La alerta envuelve solo los dos textos, con el mismo espacio entre ellos.
+.failure__message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.failure__title {
   margin: 0;
-  font-family: var(--font-headline);
-  font-size: var(--font-size-xl);
-  font-weight: 400;
+  font-weight: 700;
   color: var(--color-text);
 }
 
-.doctor__layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(240px, 1fr);
-  align-items: start;
-  gap: var(--space-8);
+.failure__text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
 
-  @container doctor-home (max-width: 880px) {
-    grid-template-columns: 1fr;
+.failure__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-3);
+}
+
+.home__notice {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+// La próxima jornada: una línea con su enlace a la derecha.
+.home__next {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-surface-var);
+  color: var(--color-text);
+
+  // Celular: el texto ocupa dos o tres líneas y el enlace queda debajo.
+  @media (max-width: 767px) {
+    flex-direction: column;
+    align-items: flex-start;
+    padding-bottom: var(--space-2);
   }
 }
 
-.doctor__day,
-.doctor__summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+.home__next-text {
+  min-width: 0;
 }
 
-// ─── La jornada ──────────────────────────────────────────────────────────────
+// ─── Columnas: el paciente, y al lado lo pendiente y la semana ───────────────
 
-$time-col: 72px;
-$rail-col: 28px;
-$node: 12px;
+.home__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-10);
+  margin-top: var(--space-2);
 
-.journey {
+  @container doctor-home (max-width: 819px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+}
+
+.home__main {
+  min-width: 0;
+  // Al bajar hasta el panel en el celular, no queda pegado al canto ni debajo
+  // de la barra inferior fija del panel.
+  scroll-margin-block: var(--space-4) calc(var(--panel-bottom-nav-h, 0px) + var(--space-4));
+}
+
+.home__side {
   display: flex;
   flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+// Sin panel, la semana es la pieza principal: barras más altas (si hay alguna).
+.home__cols--solo .home__week:not(.home__week--empty) {
+  --week-plot: 200px;
+
+  @media (max-width: 767px) {
+    --week-plot: 132px;
+  }
+}
+
+.block {
+  min-width: 0;
+}
+
+.block__title {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-headline);
+  font-size: var(--font-size-xl);
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--color-text);
+}
+
+// La semana no cargó: el bloque conserva su alto.
+.block__failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: var(--space-1);
+  min-height: 156px;
+  margin: 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+
+  @media (max-width: 767px) {
+    min-height: 104px;
+  }
+}
+
+// ─── Para resolver hoy ───────────────────────────────────────────────────────
+
+.resolve {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.schedule-item,
-.journey__gap {
-  display: grid;
-  grid-template-columns: $time-col $rail-col minmax(0, 1fr);
-  align-items: stretch;
-
-  @media (max-width: 480px) {
-    grid-template-columns: 56px 20px minmax(0, 1fr);
-  }
-}
-
-.journey__time {
+.resolve__row {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: var(--space-4);
-  font-variant-numeric: tabular-nums;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-size: var(--font-size-sm);
 }
 
-.schedule-item__time {
-  font-family: var(--font-headline);
-  font-size: var(--font-size-lg);
-  line-height: 1;
+.resolve__text {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
   color: var(--color-text);
 }
 
-.schedule-item__duration {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
+.resolve__name {
+  font-weight: 600;
 }
 
-// La línea vertical del día con un punto por cita.
-.journey__rail {
-  position: relative;
-  display: flex;
-  justify-content: center;
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background: var(--color-surface-var);
-  }
-}
-
-.schedule-item .journey__rail::after {
-  content: '';
-  position: relative;
-  width: $node;
-  height: $node;
-  margin-top: calc(var(--space-4) + 3px);
-  border: 2px solid var(--color-text-muted);
-  border-radius: 50%;
-  background: var(--color-bg);
-}
-
-.journey > :first-child .journey__rail::before {
-  top: calc(var(--space-4) + 3px);
-}
-
-.journey > :last-child .journey__rail::before {
-  bottom: auto;
-  height: calc(var(--space-4) + 3px);
-}
-
-.schedule-item__card {
-  @include panel.surface;
-
-  display: flex;
-  flex-direction: column;
-  // El alto sigue la duración: una cita de una hora ocupa más que una de 30 min.
-  min-height: clamp(76px, calc(var(--minutes, 30) * 1.6px), 168px);
-  margin-bottom: var(--space-3);
-  overflow: hidden;
-}
-
-// Toda la tarjeta abre el detalle de la cita.
-.schedule-item__open {
-  @extend %press;
-
-  display: flex;
-  flex: 1;
-  align-items: flex-start;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-4) var(--space-3) var(--space-4) var(--space-5);
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
-    outline-offset: -2px;
-    border-radius: var(--radius-xl);
-  }
-}
-
-.schedule-item__chevron {
-  align-self: center;
-  flex-shrink: 0;
-  margin-left: auto;
-  font-size: 1.25rem;
-  color: var(--color-text-muted);
-}
-
-.schedule-item__contact {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: 0 var(--space-5) var(--space-4);
-}
-
-.schedule-item__contact-btn {
+.resolve__action {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: 0 var(--space-4);
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: #fff;
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  text-decoration: none;
-
-  .material-symbols-outlined {
-    font-size: 1.125rem;
-  }
-
-  &:active {
-    background: var(--color-surface-dim);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
-    outline-offset: 2px;
-  }
-}
-
-.schedule-item__wa-icon {
-  font-size: 1.125rem;
-  color: #128c4a;
-}
-
-.doctor__link {
-  @extend %action-link;
-}
-
-.schedule-item__body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.schedule-item__patient {
-  display: block;
-  margin: 0;
-  font-size: var(--font-size-base);
-  font-weight: 600;
-  color: var(--color-text);
-  overflow-wrap: anywhere;
-}
-
-.schedule-item__treatment {
-  display: block;
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  overflow-wrap: anywhere;
-}
-
-.schedule-item__phone {
-  display: block;
-  margin: 0;
-  font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
-}
-
-.schedule-item__tag {
-  flex-shrink: 0;
-  padding: 2px var(--space-3);
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-
-  &--now {
-    background: var(--color-primary);
-    color: var(--color-text);
-  }
-
-  &--next {
-    background: var(--color-primary-subtle);
-    color: var(--color-primary-dark);
-  }
-
-  &--past {
-    font-weight: 600;
-    color: var(--color-text-muted);
-  }
-}
-
-// Ya pasó: queda en segundo plano.
-.schedule-item--past {
-  .schedule-item__card {
-    border-color: transparent;
-    background: var(--color-surface-dim);
-  }
-
-  .schedule-item__time,
-  .schedule-item__patient,
-  .schedule-item__treatment {
-    color: var(--color-text-muted);
-  }
-
-  .journey__rail::after {
-    border-color: var(--color-gray-400);
-    background: var(--color-gray-400);
-  }
-}
-
-// Ahora: la cita en curso se pinta del color de la marca.
-.schedule-item--now {
-  .schedule-item__card {
-    border-color: var(--color-primary);
-    background: var(--color-primary-light);
-  }
-
-  .journey__rail::after {
-    width: $node + 6px;
-    height: $node + 6px;
-    margin-top: calc(var(--space-4));
-    border-color: var(--color-primary);
-    background: var(--color-primary);
-  }
-}
-
-// La siguiente: lista para recibir.
-.schedule-item--next {
-  .schedule-item__card {
-    border-color: var(--color-primary);
-  }
-
-  .journey__rail::after {
-    border-color: var(--color-primary);
-  }
-}
-
-// Un hueco libre entre dos citas.
-.journey__gap {
-  .journey__time {
-    padding-top: 0;
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-
-  .journey__rail::before {
-    background: repeating-linear-gradient(
-      to bottom,
-      var(--color-surface-var) 0 4px,
-      transparent 4px 8px
-    );
-  }
-}
-
-.journey__gap-label {
-  align-self: start;
-  margin-bottom: var(--space-4);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-
-// Mientras carga: tres bloques quietos en el lugar de las citas.
-.journey__skeleton {
-  height: 84px;
-  margin: 0 0 var(--space-3) calc(#{$time-col} + #{$rail-col});
-  border-radius: var(--radius-xl);
-  background: var(--color-surface-dim);
-
-  @media (prefers-reduced-motion: no-preference) {
-    animation: journey-pulse 1.4s ease-in-out infinite;
-  }
-
-  @media (max-width: 480px) {
-    margin-left: 0;
-  }
-}
-
-@keyframes journey-pulse {
-  50% {
-    opacity: 0.55;
-  }
-}
-
-// ─── Vacío y error ───────────────────────────────────────────────────────────
-
-.schedule-empty {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-6);
-  border-radius: var(--radius-xl);
-  background: var(--color-surface-dim);
-}
-
-.schedule-empty__icon {
-  flex-shrink: 0;
-  font-size: 2rem;
-  color: var(--color-primary-dark);
-}
-
-.schedule-empty--error .schedule-empty__icon {
-  color: var(--color-error);
-}
-
-.schedule-empty__text {
-  margin: 0;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.schedule-empty__sub {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-
-// ─── Resumen: cifras como tipografía ─────────────────────────────────────────
-
-.kpis {
-  @include panel.surface;
-
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: var(--space-2) var(--space-5);
-  list-style: none;
-
-  @container doctor-home (min-width: 560px) and (max-width: 880px) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-6);
-  }
-}
-
-.kpi {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-4) 0;
-
-  & + & {
-    border-top: 1px solid var(--color-border);
-  }
-
-  // En dos columnas, la segunda fila lleva su línea arriba y la primera no.
-  @container doctor-home (min-width: 560px) and (max-width: 880px) {
-    &:nth-child(2) {
-      border-top: none;
-    }
-  }
-}
-
-// Una cifra con su lista detrás: toda la fila se toca.
-.kpi__link {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-5));
-  padding: var(--space-4) var(--space-10) var(--space-4) var(--space-5);
   border-radius: var(--radius-lg);
-  color: inherit;
+  background: #fff;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
   text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms ease;
 
-  &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
-    outline-offset: -2px;
+  &[aria-disabled='true'] {
+    color: var(--color-text-muted);
+    cursor: default;
   }
 
-  &:active {
-    background: var(--color-surface-dim);
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
   }
 
   @media (hover: hover) {
-    &:hover .kpi__go {
-      color: var(--color-text);
+    &:hover:not([aria-disabled='true']) {
+      background: var(--color-surface-dim);
     }
+  }
+
+  @media (max-width: 767px) {
+    min-height: 44px;
   }
 }
 
-.kpi__go {
-  position: absolute;
-  top: 50%;
-  right: var(--space-3);
-  transform: translateY(-50%);
-  font-size: 1.25rem;
-  color: var(--color-text-muted);
+// Mientras carga: dos filas del alto final.
+.resolve__skeleton {
+  height: 40px;
+  margin: var(--space-1) 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
 }
 
-.kpi__label {
+.resolve__empty {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  margin: 0;
+  border-bottom: 1px solid var(--color-surface-var);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
-.kpi__value {
-  margin: 0;
-  font-family: var(--font-headline);
-  font-size: var(--font-size-2xl);
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
+// La fila fija: lo que se debe en la clínica entera, con su cifra.
+.receivable {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-size: var(--font-size-sm);
   color: var(--color-text);
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  @media (hover: hover) {
+    &:hover .receivable__amount {
+      text-decoration: underline;
+      text-decoration-color: var(--color-primary-dark);
+      text-underline-offset: 4px;
+    }
+  }
 }
 
-.kpi--owed .kpi__value {
-  color: var(--color-primary-dark);
+.receivable__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.receivable__amount {
+  font-family: var(--font-headline);
+  font-size: var(--font-size-lg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.receivable__go {
+  font-size: 1.125rem;
+  color: var(--color-text-muted);
 }

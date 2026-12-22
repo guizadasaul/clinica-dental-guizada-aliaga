@@ -61,7 +61,7 @@
       @case ('blocked') {
         <output class="card card--compact">
           <span class="card__body">
-            Los avisos quedaron bloqueados. Puedes activarlos en el menú, en
+            Los avisos quedaron bloqueados. Puedes activarlos {{ settingsPlace() }}, en
             <strong>Notificaciones</strong>.
           </span>
           <button type="button" class="card__close" aria-label="Cerrar" (click)="closeOutcome()">

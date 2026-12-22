@@ -141,4 +141,57 @@ describe('PhoneInputComponent', () => {
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('.phone-input__dropdown')).toBeNull();
   });
+
+  describe('Escape', () => {
+    // Lo que escucha quien contiene al teléfono (una fila de Mi perfil, un diálogo).
+    const outside = vi.fn();
+    beforeEach(() => {
+      outside.mockClear();
+      document.addEventListener('keydown', outside);
+    });
+    afterEach(() => document.removeEventListener('keydown', outside));
+
+    const escape = (target: Element) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    it('con la lista abierta solo la cierra, no sigue subiendo y el foco vuelve al selector', async () => {
+      const fixture = setup();
+      await fixture.whenStable();
+      trigger(fixture).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const search: HTMLInputElement = fixture.nativeElement.querySelector('.phone-input__search');
+      search.focus();
+      search.value = 'Arg';
+      search.dispatchEvent(new Event('input'));
+
+      escape(search);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('.phone-input__dropdown')).toBeNull();
+      expect(trigger(fixture).getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(trigger(fixture));
+      expect(outside).not.toHaveBeenCalled();
+
+      // Al abrirla otra vez, el buscador arranca vacío.
+      trigger(fixture).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(fixture.nativeElement.querySelector('.phone-input__search').value).toBe('');
+    });
+
+    it('con la lista cerrada, el Escape sigue subiendo a quien contiene al teléfono', async () => {
+      const fixture = setup();
+      await fixture.whenStable();
+      typeNational(fixture, '71234567');
+
+      escape(nationalInput(fixture));
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(outside).toHaveBeenCalledTimes(1);
+      expect(nationalInput(fixture).value).toBe('71234567');
+    });
+  });
 });

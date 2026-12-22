@@ -5,6 +5,7 @@ import type { MedicalHistory } from './MedicalHistory';
 import type { HygieneHabits } from './HygieneHabits';
 import type { ClinicalExam } from './ClinicalExam';
 import type { PatientWithUser } from './PatientWithUser';
+import type { PatientBrief } from './PatientBrief';
 import type { OdontogramEntry } from './OdontogramEntry';
 import type { ToothProcedure } from './ToothProcedure';
 import type {
@@ -194,6 +195,14 @@ export interface IPatientRepository {
    * reciente primero (por fecha del tratamiento), sin fichas eliminadas.
    */
   findRecentlyTreatedIds(doctorId: string, limit: number): Promise<string[]>;
+  /**
+   * El resumen de varias fichas en una sola consulta: antecedentes (con
+   * medicamentos y embarazo), cantidad de diagnósticos y la última visita
+   * (cita confirmada o atendida) anterior
+   * a `visitsBefore`. Las fichas que no existen o están dadas de baja no
+   * vienen, y el orden no está garantizado.
+   */
+  findBriefs(patientIds: string[], visitsBefore: Date): Promise<PatientBrief[]>;
   /** Lugares de nacimiento, zonas y ciudades ya usados, el más usado primero (CLI-178). */
   findFieldOptions(): Promise<PatientFieldOptions>;
   findPatientById(id: string): Promise<Patient | null>;

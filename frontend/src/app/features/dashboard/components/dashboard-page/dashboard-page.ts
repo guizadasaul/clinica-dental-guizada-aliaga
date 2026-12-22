@@ -7,6 +7,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   ActivatedRouteSnapshot,
@@ -24,6 +25,7 @@ import { ToastHostComponent } from '../../../../shared/ui/toast/toast-host';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
 import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
 import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
+import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 
 interface NavItem {
@@ -47,10 +49,11 @@ const DOCTOR_NAV: NavItem[] = [
   { icon: 'payments', label: 'Finanzas', path: '/dashboard/finanzas' },
 ];
 
-/** Configuración se usa poco: aparte en el menú lateral y, en el celular, desde la cuenta. */
-const DOCTOR_SECONDARY: NavItem[] = [
-  { icon: 'settings', label: 'Configuración', path: '/dashboard/configuracion' },
-];
+/**
+ * «Mi perfil» del doctor no está en el menú: se llega desde su nombre, al pie
+ * del menú lateral, y en el celular desde el menú de la cuenta.
+ */
+const DOCTOR_PROFILE_PATH = '/dashboard/perfil';
 
 const ADMIN_NAV: NavItem[] = [
   HOME,
@@ -99,6 +102,7 @@ function wantsPagePadding(root: ActivatedRouteSnapshot): boolean {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    NgTemplateOutlet,
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
@@ -141,9 +145,14 @@ export class DashboardPageComponent {
     }
   });
 
-  protected readonly secondaryItems = computed<NavItem[]>(() =>
-    this.role() === 'odontologist' ? DOCTOR_SECONDARY : [],
-  );
+  /** Solo el doctor tiene «Mi perfil»; el paciente tiene «Mis datos» en su menú. */
+  protected readonly profilePath = computed(() => (this.role() === 'odontologist' ? DOCTOR_PROFILE_PATH : null));
+
+  /**
+   * «Notificaciones» e «Instalar app» junto a la cuenta son solo del
+   * administrador: el doctor las tiene en «Mi perfil» y el paciente en «Mis datos».
+   */
+  protected readonly showsAppActions = computed(() => this.role() === 'admin');
 
   protected readonly roleLabel = computed(() => ROLE_LABEL[this.role() ?? ''] ?? '');
 
@@ -181,6 +190,10 @@ export class DashboardPageComponent {
   protected readonly pendingTestimonials = this.testimonials.pendingCount;
 
   constructor() {
+    // El servicio de avisos tiene que existir en cualquier pantalla del panel,
+    // aunque ninguna lo muestre: es el que hace que este dispositivo deje de
+    // recibir avisos de la cuenta al cerrar sesión.
+    inject(PushNotificationsService);
     // El globo de Comentarios: se pide una vez al entrar como admin.
     effect(() => {
       if (this.role() === 'admin') {
@@ -232,9 +245,18 @@ export class DashboardPageComponent {
     globalThis.location.reload();
   }
 
+  /**
+   * Primero sale del panel y después cierra la sesión: si la pantalla tiene
+   * cambios sin guardar, su guard pregunta con la sesión viva, y si la persona
+   * decide quedarse, la sesión sigue abierta. El ingreso no redirige a quien
+   * tiene sesión, así que la navegación no rebota.
+   */
   protected async logout(): Promise<void> {
     this.accountOpen.set(false);
+    const left = await this.router.navigate(['/auth/login']);
+    if (!left) {
+      return;
+    }
     await this.authService.logout();
-    await this.router.navigate(['/auth/login']);
   }
 }

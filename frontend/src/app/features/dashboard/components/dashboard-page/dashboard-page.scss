@@ -140,11 +140,6 @@ $bottom-nav-h: 64px;
   }
 }
 
-.sidebar__nav--secondary {
-  padding-top: var(--space-2);
-  padding-bottom: var(--space-4);
-}
-
 .sidebar__link {
   display: flex;
   align-items: center;
@@ -209,6 +204,52 @@ $bottom-nav-h: 64px;
   padding: var(--space-2);
 }
 
+// El doctor: su nombre es el enlace a «Mi perfil». Colores opacos ya mezclados
+// sobre el negro del sidebar, igual que en los enlaces del menú.
+.sidebar__user--link {
+  border-radius: var(--radius-lg);
+  text-decoration: none;
+  transition: background var(--transition-fast);
+
+  @media (hover: hover) {
+    &:hover {
+      background: #0f0f0f;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-light);
+    outline-offset: -2px;
+  }
+}
+
+// Estando en «Mi perfil»: fondo marcado y el renglón de abajo en blanco.
+.sidebar__user--active {
+  background: #1f1f1f;
+
+  .sidebar__user-role {
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .sidebar__avatar-placeholder {
+    background: #333;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: #1f1f1f;
+    }
+  }
+}
+
+.sidebar__user-go {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: #a3a3a3;
+  font-size: 18px;
+}
+
 .sidebar__avatar {
   width: 36px;
   height: 36px;
@@ -238,6 +279,7 @@ $bottom-nav-h: 64px;
 }
 
 .sidebar__user-name {
+  display: block;
   margin: 0;
   overflow: hidden;
   color: #fff;
@@ -249,6 +291,7 @@ $bottom-nav-h: 64px;
 }
 
 .sidebar__user-role {
+  display: block;
   margin: 0;
   color: var(--color-primary-light);
   font-family: var(--font-body);
@@ -434,6 +477,15 @@ $bottom-nav-h: 64px;
   &:focus-visible {
     outline: 2px solid var(--color-primary-dark);
     outline-offset: -2px;
+  }
+}
+
+// Estando en «Mi perfil», el ítem lo dice.
+.account__item--current {
+  font-weight: 600;
+
+  .material-symbols-outlined {
+    color: var(--color-text);
   }
 }
 

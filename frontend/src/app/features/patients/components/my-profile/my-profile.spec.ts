@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideTranslateService } from '@ngx-translate/core';
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { provideRouter, Router } from '@angular/router';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
@@ -9,6 +9,9 @@ import { PatientsService } from '../../services/patients.service';
 import type { PatientClinicalRecord } from '../../models/clinical-record.model';
 import type { Patient } from '../../models/patient.model';
 import type { DentalExamFinding } from '../../models/dental-exam.model';
+import { PushNotificationsService, type PushStatus } from '../../../pwa/services/push-notifications.service';
+import { PwaInstallService } from '../../../pwa/services/pwa-install.service';
+import { PwaSheetService } from '../../../pwa/services/pwa-sheet.service';
 
 function patient(overrides: Partial<Patient> = {}): Patient {
   return {
@@ -121,7 +124,16 @@ function record(overrides: Partial<PatientClinicalRecord> = {}): PatientClinical
 
 const logout = vi.fn().mockResolvedValue(undefined);
 
-function setup(response: Observable<PatientClinicalRecord>) {
+interface AppOptions {
+  /** Estado de los avisos en este dispositivo. */
+  push?: PushStatus;
+  /** El navegador ofrece instalar la app. */
+  canInstall?: boolean;
+}
+
+function setup(response: Observable<PatientClinicalRecord>, app: AppOptions = {}) {
+  // Los servicios de verdad piden HttpClient y SwPush: aquí basta con su estado.
+  const canPromptInstall = signal(app.canInstall ?? false);
   TestBed.configureTestingModule({
     imports: [MyProfileComponent],
     providers: [
@@ -131,6 +143,21 @@ function setup(response: Observable<PatientClinicalRecord>) {
       {
         provide: AuthService,
         useValue: { currentUser: signal({ displayName: 'María Quispe', email: 'maria@correo.com' }), logout },
+      },
+      {
+        provide: PushNotificationsService,
+        useValue: { status: signal<PushStatus>(app.push ?? 'unavailable'), busy: signal(false) },
+      },
+      {
+        provide: PwaInstallService,
+        useValue: {
+          isIos: false,
+          isStandalone: signal(false),
+          canPromptInstall,
+          needsManualInstall: signal(false),
+          canInstall: computed(() => canPromptInstall()),
+          promptInstall: vi.fn(async () => true),
+        },
       },
     ],
   });
@@ -269,6 +296,49 @@ describe('MyProfileComponent (CLI-214)', () => {
         'Diagnóstico inicial',
       ]);
       expect(folds.every((f) => !f.open)).toBe(true);
+    });
+
+    describe('La app en este dispositivo', () => {
+      it.each([
+        ['con ficha', () => of(record())],
+        ['sin ficha todavía (404)', () => throwError(() => ({ status: 404 }))],
+        ['mientras carga', () => NEVER],
+        ['si la ficha no cargó', () => throwError(() => ({ status: 500 }))],
+      ] as const)('está %s, después del contenido y justo antes de «Cerrar sesión»', (_case, response) => {
+        const root = setup(response());
+
+        const section = root.querySelector('app-pwa-device-section');
+        expect(section?.querySelector('h2')?.textContent).toContain('La app en este dispositivo');
+        expect(section?.querySelectorAll('.device__row')).toHaveLength(2);
+        const card = section?.closest('.profile__device');
+        expect(card?.nextElementSibling?.classList.contains('profile__logout')).toBe(true);
+      });
+
+      it('no es una sección plegable: va abierta, fuera de la historia clínica', () => {
+        const root = setup(of(record()));
+
+        const section = root.querySelector('app-pwa-device-section');
+        expect(section?.closest('details')).toBeNull();
+        expect(section?.closest('.fold')).toBeNull();
+        expect(root.querySelectorAll('.fold')).toHaveLength(5);
+        // El título de la página sigue siendo el único h1.
+        expect(root.querySelectorAll('h1')).toHaveLength(1);
+      });
+
+      it('le dice al paciente para qué le sirven los avisos y abre la hoja para activarlos', () => {
+        const root = setup(of(record()), { push: 'off', canInstall: true });
+        const sheet = TestBed.inject(PwaSheetService);
+
+        const notifications = root.querySelector<HTMLElement>('[data-row="notifications"]')!;
+        expect(notifications.textContent).toContain('Desactivadas');
+        expect(notifications.textContent).toContain('Te recordamos tus citas y te avisamos de cualquier cambio.');
+        expect(root.querySelector('[data-row="install"] button')?.textContent).toContain('Instalar');
+
+        notifications.querySelector<HTMLButtonElement>('button')!.click();
+
+        expect(sheet.mode()).toBe('notifications');
+        sheet.close();
+      });
     });
 
     it('"Cerrar sesión" cierra la sesión y lleva al ingreso', async () => {

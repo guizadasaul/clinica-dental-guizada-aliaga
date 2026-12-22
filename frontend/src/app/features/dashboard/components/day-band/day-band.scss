@@ -1,0 +1,719 @@
+// ─── La franja horaria del Inicio del doctor ─────────────────────────────────
+// Una fila por bloque del horario y una columna cada media hora. Lo que
+// muestra cada bloque depende de SU ancho (container queries), no de la
+// pantalla: con 96 px o más, hora, nombre y marca; con menos, hora, iniciales
+// y un signo. Nada entra animado: se abre muchas veces al día.
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.band {
+  // Alto de una fila, alto mínimo de un bloque apilado y separación entre bloques.
+  --row-h: 148px;
+  --stack-h: 44px;
+  --band-gap: 4px;
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+
+  @media (max-width: 767px) {
+    --row-h: 72px;
+    --stack-h: 48px;
+    --band-gap: 2px;
+  }
+}
+
+// Con tres filas o más, cada una es más baja para que el panel siga asomando.
+.band--compact {
+  --row-h: 112px;
+
+  @media (max-width: 767px) {
+    --row-h: 72px;
+  }
+}
+
+.band__row {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+// Las horas van arriba de cada fila en escritorio; en el celular, el rango.
+.band__hours {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: var(--band-gap);
+  margin-bottom: 6px;
+  font-size: var(--font-size-xs);
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+
+  @media (max-width: 767px) {
+    display: none;
+  }
+}
+
+.band__hour {
+  width: max-content;
+  transform: translateX(-50%);
+
+  &:first-child {
+    transform: none;
+  }
+}
+
+.band__hour--covered {
+  visibility: hidden;
+}
+
+.band__range {
+  display: none;
+  margin: 0 0 6px;
+  // En el celular la franja va de borde a borde: el texto conserva el margen de la página.
+  padding-inline: var(--band-inset, 0px);
+  font-size: var(--font-size-xs);
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+
+  @media (max-width: 767px) {
+    display: block;
+  }
+}
+
+.band__track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--band-gap);
+  // La fila crece si hay citas apiladas, para que ninguna quede aplastada.
+  height: max(
+    var(--row-h),
+    calc(var(--stack, 1) * var(--stack-h) + (var(--stack, 1) - 1) * var(--band-gap))
+  );
+}
+
+// En el celular, la fila que lleva la marca de la hora le deja su renglón
+// entre el rango y los bloques, para que la etiqueta no tape el rango.
+.band__row--marked .band__track {
+  @media (max-width: 767px) {
+    margin-top: 20px;
+  }
+}
+
+// ─── Una celda: una cita o varias apiladas ───────────────────────────────────
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1;
+  gap: var(--band-gap);
+  min-width: 0;
+  min-height: 0;
+}
+
+// Lo que comparten el bloque de la franja y la ficha "Fuera de tu horario".
+%block {
+  position: relative;
+  border: 1px solid var(--color-surface-var);
+  background: #fff;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+
+  @media (hover: hover) {
+    &:hover {
+      border-color: var(--color-text-muted);
+    }
+  }
+
+  // El elegido: borde interior de 2 px, para que se vea junto con el foco.
+  // Va después del hover: pasar el cursor no le cambia el borde.
+  &[aria-pressed='true'] {
+    border-color: var(--color-text);
+    box-shadow: inset 0 0 0 1px var(--color-text);
+  }
+
+  &:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+}
+
+.slot {
+  @extend %block;
+
+  // Grilla de una celda: el contenido ocupa el alto entero del bloque.
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-lg);
+  text-align: left;
+  container-type: inline-size;
+}
+
+// Atendida o "No asistió": queda en segundo plano.
+.slot--done {
+  border-color: transparent;
+  background: var(--color-surface-dim);
+}
+
+// Ahora: el único bloque con el naranja de la marca.
+.slot--now {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.slot__in {
+  display: grid;
+  grid-template-areas:
+    'time'
+    'who'
+    'sign';
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 2px;
+  overflow: hidden;
+
+  @container (min-width: 96px) {
+    grid-template-areas:
+      'time'
+      'who'
+      'mark';
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-content: stretch;
+    justify-items: start;
+    padding: 12px 10px;
+  }
+}
+
+.slot__time {
+  grid-area: time;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+.slot__duration {
+  display: none;
+
+  @container (min-width: 88px) {
+    display: inline;
+  }
+}
+
+// Menos de 88 px: las iniciales (o un ícono de persona si no hay nombre).
+.slot__short {
+  display: flex;
+  grid-area: who;
+  align-items: center;
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  line-height: 1.2;
+
+  .material-symbols-outlined {
+    font-size: 1.25rem;
+  }
+
+  @container (min-width: 88px) {
+    display: none;
+  }
+}
+
+// De 88 a 95 px: el primer nombre.
+.slot__first {
+  display: none;
+  grid-area: who;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @container (min-width: 88px) {
+    display: block;
+  }
+
+  @container (min-width: 96px) {
+    display: none;
+  }
+}
+
+// 96 px o más: el nombre completo, en hasta tres líneas.
+.slot__name {
+  display: none;
+  grid-area: who;
+  align-self: center;
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-base);
+  line-height: 1.2;
+  overflow-wrap: break-word;
+
+  @container (min-width: 96px) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+
+.slot__mark {
+  display: none;
+  grid-area: mark;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+
+  @container (min-width: 96px) {
+    display: block;
+  }
+}
+
+.slot__mark-icon {
+  margin-right: 2px;
+  font-size: 0.875rem;
+  vertical-align: -2px;
+}
+
+// "Debe Bs. 7,000.00" entra desde 124 px; con menos, solo "Debe".
+.slot__mark-long {
+  display: none;
+
+  @container (min-width: 124px) {
+    display: inline;
+  }
+}
+
+.slot__mark-short {
+  @container (min-width: 124px) {
+    display: none;
+  }
+}
+
+.slot__mark--no_diagnosis {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.slot__mark--owes {
+  font-weight: 600;
+  color: var(--color-error);
+}
+
+// El signo del bloque angosto: distinto para cada marca, nunca solo un color.
+.slot__sign {
+  display: flex;
+  grid-area: sign;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-text-muted);
+
+  .material-symbols-outlined {
+    font-size: 0.875rem;
+  }
+
+  &:empty {
+    display: none;
+  }
+
+  @container (min-width: 96px) {
+    display: none;
+  }
+}
+
+.slot__sign--no_diagnosis {
+  color: var(--color-text);
+}
+
+.slot__sign--owes {
+  color: var(--color-error);
+}
+
+.slot--done .slot__short,
+.slot--done .slot__first,
+.slot--done .slot__name {
+  color: var(--color-text-muted);
+}
+
+.slot--now .slot__time,
+.slot--now .slot__mark,
+.slot--now .slot__sign {
+  color: var(--color-text);
+}
+
+// Con tres filas o más el nombre baja a dos líneas.
+.band--compact .slot__name {
+  @container (min-width: 96px) {
+    -webkit-line-clamp: 2;
+  }
+}
+
+// Apiladas: la hora y la marca en una línea, el nombre debajo.
+.cell--stacked .slot__in {
+  grid-template-areas:
+    'time time'
+    'who sign';
+  grid-template-columns: auto auto;
+  justify-content: center;
+  column-gap: var(--space-1);
+  padding: 4px 2px;
+
+  @container (min-width: 96px) {
+    grid-template-areas:
+      'time mark'
+      'who who';
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    justify-content: stretch;
+    column-gap: var(--space-2);
+    padding: 4px 10px;
+  }
+}
+
+.cell--stacked .slot__name {
+  align-self: start;
+  font-size: var(--font-size-sm);
+
+  @container (min-width: 96px) {
+    -webkit-line-clamp: 2;
+  }
+}
+
+.cell--stacked .slot__mark {
+  justify-self: end;
+}
+
+.cell--deep .slot__name {
+  @container (min-width: 96px) {
+    -webkit-line-clamp: 1;
+  }
+}
+
+// Más de tres a la misma hora: las que no entran se ven en la agenda del día.
+.cell__more {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  border: 1px dashed var(--color-text-muted);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-text);
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+}
+
+// ─── Libre y bloqueado: texto, sin foco ──────────────────────────────────────
+
+.free {
+  position: relative;
+  display: flex;
+  grid-row: 1;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-surface-var);
+  border-radius: var(--radius-lg);
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    var(--color-surface-dim) 6px,
+    var(--color-surface-dim) 12px
+  );
+  font-size: var(--font-size-xs);
+  line-height: 1rem;
+  color: var(--color-text-muted);
+  container-type: inline-size;
+
+  @media (max-width: 767px) {
+    align-items: center;
+    padding: 0 var(--space-2);
+  }
+}
+
+.free__label {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @container (min-width: 72px) {
+    display: block;
+  }
+}
+
+// Día sin citas: el libre lleva el acceso para agendar.
+.free__book {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  // Desde 112 px de libre ya entra junto al rótulo, que se recorta: así se ve en un celular de 320 px.
+  @container (min-width: 112px) {
+    display: inline-flex;
+  }
+}
+
+.blocked {
+  position: relative;
+  display: flex;
+  grid-row: 1;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-var);
+  font-size: var(--font-size-xs);
+  line-height: 1rem;
+  color: var(--color-text-muted);
+  container-type: inline-size;
+
+  @media (max-width: 767px) {
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px;
+  }
+}
+
+.blocked__icon {
+  flex-shrink: 0;
+  font-size: 1rem;
+}
+
+.blocked__label {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @container (min-width: 96px) {
+    display: block;
+  }
+}
+
+// ─── La hora actual ──────────────────────────────────────────────────────────
+// Una marca arriba y otra abajo: una línea entera cruzaría el nombre del paciente.
+
+.needle {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  z-index: 2;
+  width: 2px;
+  margin-left: -1px;
+  background:
+    linear-gradient(var(--color-text), var(--color-text)) top / 2px 10px no-repeat,
+    linear-gradient(var(--color-text), var(--color-text)) bottom / 2px 10px no-repeat;
+  pointer-events: none;
+}
+
+.needle__label {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  padding: 0 6px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-full);
+  background: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #fff;
+}
+
+// Cerca de un canto la etiqueta se corre hacia adentro para no salirse.
+.needle--start .needle__label {
+  left: 0;
+  transform: none;
+}
+
+.needle--end .needle__label {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+// ─── Pausa y citas fuera del horario ─────────────────────────────────────────
+
+.band__pause {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0;
+  padding-inline: var(--band-inset, 0px);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.band__off {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-inline: var(--band-inset, 0px);
+}
+
+.band__off-label {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1rem;
+  color: var(--color-text-muted);
+}
+
+.band__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chip {
+  @extend %block;
+
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-sm);
+  text-align: left;
+}
+
+.chip--done {
+  border-color: transparent;
+  background: var(--color-surface-dim);
+}
+
+.chip--now {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.chip__in {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.chip__time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip__dot {
+  color: var(--color-text-muted);
+}
+
+.chip__name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-headline);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @media (max-width: 767px) {
+    display: none;
+  }
+}
+
+// En el celular alcanza con el primer nombre.
+.chip__first {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-headline);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @media (max-width: 767px) {
+    display: block;
+  }
+}
+
+.chip__mark {
+  flex-shrink: 0;
+  margin-left: var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.chip__mark--owes {
+  color: var(--color-error);
+}
+
+.chip--now .chip__dot,
+.chip--now .chip__mark {
+  color: var(--color-text);
+}
+
+// ─── Mientras carga: una fila de celdas grises ───────────────────────────────
+
+.band__skeleton {
+  grid-row: 1;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-dim);
+}
+
+// El lugar del renglón de las horas (o del rango), para que nada salte al llegar los datos.
+.band--loading .band__track {
+  margin-top: 22px;
+}

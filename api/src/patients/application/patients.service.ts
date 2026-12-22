@@ -53,12 +53,17 @@ import {
   BLACK_CLASSES,
   MOBILITY_GRADES,
 } from '../../shared/validators/clinical-options';
+import {
+  clinicDateKey,
+  clinicDayStart,
+} from '../../notifications/application/notification-messages';
 import type { Patient } from '../domain/Patient';
 import type { AuthenticatedUser } from '../../auth/domain/AuthenticatedUser';
 import type { MedicalHistory } from '../domain/MedicalHistory';
 import type { HygieneHabits } from '../domain/HygieneHabits';
 import type { ClinicalExam } from '../domain/ClinicalExam';
 import type { PatientWithUser } from '../domain/PatientWithUser';
+import type { PatientBrief } from '../domain/PatientBrief';
 import type { OdontogramEntry } from '../domain/OdontogramEntry';
 import type { ToothProcedure } from '../domain/ToothProcedure';
 import type { PatientClinicalRecord } from '../domain/PatientClinicalRecord';
@@ -178,6 +183,28 @@ export class PatientsService {
   /** CLI-266: para agendar, primero los pacientes que el doctor atendió hace poco. */
   findRecentlyTreatedIds(doctorId: string, limit: number): Promise<string[]> {
     return this.patientRepo.findRecentlyTreatedIds(doctorId, limit);
+  }
+
+  /**
+   * El resumen de varias fichas para el Inicio del doctor, en el orden en que
+   * se pidieron. Las que no existen o están dadas de baja se omiten. La
+   * última visita es la última cita anterior al inicio de hoy en la hora de
+   * la clínica: la cita de hoy nunca cuenta como "última visita".
+   */
+  async findBriefs(
+    patientIds: string[],
+    now: Date = new Date(),
+  ): Promise<PatientBrief[]> {
+    // Postgres devuelve los UUID en minúsculas: se piden y se buscan así.
+    const ids = [...new Set(patientIds.map((id) => id.toLowerCase()))];
+    const briefs = await this.patientRepo.findBriefs(
+      ids,
+      clinicDayStart(clinicDateKey(now)),
+    );
+    const byId = new Map(briefs.map((brief) => [brief.patientId, brief]));
+    return ids
+      .map((id) => byId.get(id))
+      .filter((brief): brief is PatientBrief => brief !== undefined);
   }
 
   /**

@@ -23,8 +23,10 @@ import type { AuthenticatedUser } from '../../../auth/domain/AuthenticatedUser.j
 import { CurrentAppUser } from '../../../auth/infrastructure/CurrentAppUserDecorator.js';
 import type { User } from '../../../auth/domain/User.js';
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
+import type { PatientBrief } from '../../domain/PatientBrief.js';
 import { CreatePatientDto } from './dto/create-patient.dto.js';
 import { ListPatientsQueryDto } from './dto/list-patients-query.dto.js';
+import { PatientBriefsQueryDto } from './dto/patient-briefs-query.dto.js';
 import { UpdatePatientDto } from './dto/update-patient.dto.js';
 import { UpdateMyContactDto } from './dto/update-my-contact.dto.js';
 import { CreateMedicalHistoryDto } from './dto/create-medical-history.dto.js';
@@ -107,6 +109,17 @@ export class PatientsController {
       phone: dto.phone,
       email: dto.email,
     });
+  }
+
+  /**
+   * Antecedentes, diagnóstico y última visita de varias fichas en una sola
+   * llamada, para el Inicio del doctor: `?ids=<uuid>,<uuid>` (de 1 a 50). Las
+   * fichas que no existen o están dadas de baja se omiten.
+   */
+  @Get('briefs')
+  @Roles(UserRole.ODONTOLOGIST)
+  findBriefs(@Query() query: PatientBriefsQueryDto): Promise<PatientBrief[]> {
+    return this.patientsService.findBriefs(query.ids);
   }
 
   /** La ficha de un paciente para su página en el panel (después de las rutas fijas de arriba). */

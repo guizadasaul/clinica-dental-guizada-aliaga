@@ -1,4 +1,6 @@
 import { PatientsController } from './patients.controller';
+import { ROLES_KEY } from '../../../auth/infrastructure/roles.decorator';
+import { UserRole } from '../../../auth/domain/value-objects/UserRole';
 import { PatientsService } from '../../application/patients.service';
 import type { AuthenticatedUser } from '../../../auth/domain/AuthenticatedUser';
 import type { User } from '../../../auth/domain/User';
@@ -16,6 +18,7 @@ describe('PatientsController', () => {
     findOneWithUser: jest.fn(),
     updateMyContact: jest.fn(),
     findRecentlyTreatedIds: jest.fn(),
+    findBriefs: jest.fn(),
     findMyPatient: jest.fn(),
     findMyPatientStatus: jest.fn(),
     findMyToothProcedures: jest.fn(),
@@ -95,6 +98,36 @@ describe('PatientsController', () => {
         ['doctor-1', 20],
         ['doctor-1', 1],
       ]);
+    });
+
+    it('briefs pasa los ids del query y devuelve los resúmenes tal cual', async () => {
+      const briefs = [{ patientId: 'p1' }, { patientId: 'p2' }];
+      mockService.findBriefs.mockResolvedValue(briefs);
+
+      await expect(controller.findBriefs({ ids: ['p1', 'p2'] })).resolves.toBe(
+        briefs,
+      );
+      expect(mockService.findBriefs).toHaveBeenCalledWith(['p1', 'p2']);
+    });
+
+    it('briefs es solo para odontólogos', () => {
+      const handler = Reflect.get(
+        PatientsController.prototype,
+        'findBriefs',
+      ) as object;
+
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([
+        UserRole.ODONTOLOGIST,
+      ]);
+    });
+
+    it('briefs se declara antes que :id, para que "briefs" no se lea como un id', () => {
+      const handlers = Object.getOwnPropertyNames(PatientsController.prototype);
+
+      expect(handlers.indexOf('findBriefs')).toBeGreaterThan(-1);
+      expect(handlers.indexOf('findBriefs')).toBeLessThan(
+        handlers.indexOf('findOne'),
+      );
     });
 
     it('me y me/status usan el uid del usuario autenticado', async () => {
