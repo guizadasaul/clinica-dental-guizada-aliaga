@@ -1,0 +1,166 @@
+// ─── La semana del Inicio del doctor ─────────────────────────────────────────
+// Siete columnas, una por día: la cifra, su barra y el nombre del día. Cada
+// columna entera es un enlace a la agenda de ese día. Un solo color; hoy, en
+// el naranja de la marca.
+
+:host {
+  display: block;
+  // Alto de la zona de barras; quien lo usa puede agrandarlo.
+  --week-plot: 156px;
+
+  @media (max-width: 767px) {
+    --week-plot: 104px;
+  }
+}
+
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week__item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.week__day {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radius-lg);
+  color: var(--color-text-muted);
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    &:hover .week__bar {
+      background-color: color-mix(in srgb, var(--color-surface-var) 78%, var(--color-text));
+    }
+
+    &:hover .week__label {
+      color: var(--color-text);
+    }
+  }
+}
+
+// La zona de barras: la línea de base es continua porque las columnas no
+// tienen separación entre sí (el aire lo pone el relleno).
+.week__plot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  height: var(--week-plot);
+  padding: 0 var(--space-1);
+  border-bottom: 1px solid var(--color-surface-var);
+}
+
+.week__count {
+  font-family: var(--font-headline);
+  font-size: var(--font-size-base);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.week__bar {
+  display: block;
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 40px;
+  // La cifra ocupa 1.5rem arriba: la barra más alta llega justo debajo.
+  height: calc((100% - 1.5rem) * var(--ratio, 0));
+  min-height: 2px;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background-color: var(--color-surface-var);
+  transition: background-color 150ms ease;
+}
+
+.week__label {
+  padding: var(--space-2) 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+// Hoy: la única barra con el naranja de la marca.
+.week__day--today {
+  .week__bar {
+    background-color: var(--color-primary);
+  }
+
+  .week__label {
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  @media (hover: hover) {
+    &:hover .week__bar {
+      background-color: color-mix(in srgb, var(--color-primary) 86%, var(--color-text));
+    }
+  }
+}
+
+// Atiende y no tiene citas: un cero escrito normal, en gris.
+.week__day--zero .week__count {
+  color: var(--color-text-muted);
+}
+
+// No atiende y no tiene citas: una raya y el día más apagado.
+.week__day--off {
+  .week__count,
+  .week__label {
+    color: var(--color-gray-500);
+  }
+}
+
+.week__empty {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.week__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: var(--space-2);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+}
+
+// ─── Mientras carga: la forma final, en gris ─────────────────────────────────
+
+.week__bar--skeleton {
+  background-color: var(--color-surface-dim);
+}
+
+.week__label--skeleton {
+  align-self: center;
+  width: 60%;
+  height: 0.75rem;
+  margin: var(--space-2) 0;
+  padding: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-dim);
+}

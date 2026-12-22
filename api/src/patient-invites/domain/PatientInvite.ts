@@ -7,17 +7,21 @@ export type InviteChannel = (typeof InviteChannel)[keyof typeof InviteChannel];
 import type { InviteEmailKind } from './EmailSender.js';
 
 /**
- * Cuánto vive una invitación según a quién va dirigida. El paciente la recibe
- * en el consultorio y la usa al momento (5 min); el doctor la recibe a
- * distancia, de parte del administrador, y necesita margen (48 h). En los dos
- * casos sigue siendo de un solo uso y reenviar invalida la anterior.
+ * Vigencia de cada link de ingreso y de recuperación: 1 hora. Vale para
+ * las invitaciones de paciente y de doctor (correo o WhatsApp), los correos de
+ * confirmación y de recuperación, y el link de WhatsApp para una contraseña
+ * nueva. Siguen sirviendo una sola vez. Los de confirmación y recuperación los
+ * corta el "Email OTP Expiration" de Supabase: tiene que quedar en 3600, el
+ * valor de fábrica, para que coincida con lo que dicen los mensajes.
  */
+export const LINK_TTL_MINUTES = 60;
+
 export const INVITE_TTL_MINUTES: Record<InviteEmailKind, number> = {
-  patient: 5,
-  doctor: 48 * 60,
+  patient: LINK_TTL_MINUTES,
+  doctor: LINK_TTL_MINUTES,
 };
 
-/** "5 minutos", "48 horas" — para el copy de los mensajes que avisan cuándo vence el link. */
+/** "1 hora", "24 horas", "1 minuto" — para el copy de los mensajes que avisan cuándo vence el link. */
 export function formatInviteTtl(minutes: number): string {
   if (minutes >= 60 && minutes % 60 === 0) {
     const hours = minutes / 60;

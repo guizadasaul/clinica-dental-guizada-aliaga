@@ -2,6 +2,7 @@ import {
   Component,
   ChangeDetectionStrategy,
   DestroyRef,
+  ElementRef,
   HostListener,
   computed,
   effect,
@@ -53,6 +54,7 @@ export class PhoneInputComponent {
 
   private readonly translate = inject(TranslateService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** Último E.164 que este componente emitió — permite distinguir un `value()`
    * entrante genuinamente externo (hay que parsearlo) de la simple eco de lo que
@@ -154,6 +156,23 @@ export class PhoneInputComponent {
     if (!target.closest('.phone-input')) {
       this.open.set(false);
     }
+  }
+
+  /**
+   * Con la lista de países abierta, Escape solo la cierra y el foco vuelve al
+   * selector: no sigue subiendo, así no cierra también el formulario o la
+   * fila que contiene al teléfono. Con la lista cerrada, el Escape sigue su
+   * camino.
+   */
+  @HostListener('keydown.escape', ['$event'])
+  onEscape(event: Event): void {
+    if (!this.open()) {
+      return;
+    }
+    event.stopPropagation();
+    this.open.set(false);
+    this.search.set('');
+    this.host.nativeElement.querySelector<HTMLElement>('.phone-input__trigger')?.focus();
   }
 
   protected toggle(): void {

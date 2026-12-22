@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  DefaultValuePipe,
   Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -18,15 +20,23 @@ import { RolesGuard } from '../../../auth/infrastructure/RolesGuard.js';
 import { Roles } from '../../../auth/infrastructure/roles.decorator.js';
 import { CurrentUser } from '../../../auth/infrastructure/CurrentUserDecorator.js';
 import type { AuthenticatedUser } from '../../../auth/domain/AuthenticatedUser.js';
+import { CurrentAppUser } from '../../../auth/infrastructure/CurrentAppUserDecorator.js';
+import type { User } from '../../../auth/domain/User.js';
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
+import type { PatientBrief } from '../../domain/PatientBrief.js';
 import { CreatePatientDto } from './dto/create-patient.dto.js';
 import { ListPatientsQueryDto } from './dto/list-patients-query.dto.js';
+import { PatientBriefsQueryDto } from './dto/patient-briefs-query.dto.js';
 import { UpdatePatientDto } from './dto/update-patient.dto.js';
+import { UpdateMyContactDto } from './dto/update-my-contact.dto.js';
 import { CreateMedicalHistoryDto } from './dto/create-medical-history.dto.js';
 import { CreateHygieneHabitsDto } from './dto/create-hygiene-habits.dto.js';
 import { CreateClinicalExamDto } from './dto/create-clinical-exam.dto.js';
 import { CreateOdontogramEntriesDto } from './dto/create-odontogram-entries.dto.js';
 import { CreateDentalExamDto } from './dto/create-dental-exam.dto.js';
+
+const RECENT_LIMIT = 8;
+const MAX_RECENT_LIMIT = 20;
 
 @Controller('patients')
 @UseGuards(SupabaseAuthGuard, RolesGuard)
@@ -37,6 +47,20 @@ export class PatientsController {
   @Roles(UserRole.ODONTOLOGIST, UserRole.ADMIN)
   findAll(@Query() query: ListPatientsQueryDto) {
     return this.patientsService.findAll(query.doctorId);
+  }
+
+  /** CLI-266: ids de los pacientes que el doctor atendió hace poco, el más reciente primero. */
+  @Get('recently-treated')
+  @Roles(UserRole.ODONTOLOGIST)
+  findRecentlyTreated(
+    @CurrentAppUser() appUser: User,
+    @Query('limit', new DefaultValuePipe(RECENT_LIMIT), ParseIntPipe)
+    limit: number,
+  ): Promise<string[]> {
+    return this.patientsService.findRecentlyTreatedIds(
+      appUser.id,
+      Math.min(Math.max(limit, 1), MAX_RECENT_LIMIT),
+    );
   }
 
   @Get('me')
@@ -72,6 +96,37 @@ export class PatientsController {
   @Roles(UserRole.PATIENT)
   findMyClinicalRecord(@CurrentUser() currentUser: AuthenticatedUser) {
     return this.patientsService.findMyClinicalRecord(currentUser.uid);
+  }
+
+  /** El paciente corrige su teléfono o su correo ("Mis datos"). */
+  @Patch('me/contact')
+  @Roles(UserRole.PATIENT)
+  updateMyContact(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Body() dto: UpdateMyContactDto,
+  ) {
+    return this.patientsService.updateMyContact(currentUser, {
+      phone: dto.phone,
+      email: dto.email,
+    });
+  }
+
+  /**
+   * Antecedentes, diagnóstico y última visita de varias fichas en una sola
+   * llamada, para el Inicio del doctor: `?ids=<uuid>,<uuid>` (de 1 a 50). Las
+   * fichas que no existen o están dadas de baja se omiten.
+   */
+  @Get('briefs')
+  @Roles(UserRole.ODONTOLOGIST)
+  findBriefs(@Query() query: PatientBriefsQueryDto): Promise<PatientBrief[]> {
+    return this.patientsService.findBriefs(query.ids);
+  }
+
+  /** La ficha de un paciente para su página en el panel (después de las rutas fijas de arriba). */
+  @Get(':id')
+  @Roles(UserRole.ODONTOLOGIST, UserRole.ADMIN)
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.patientsService.findOneWithUser(id);
   }
 
   @Post()

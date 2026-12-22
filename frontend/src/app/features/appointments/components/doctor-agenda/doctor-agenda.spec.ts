@@ -1,6 +1,10 @@
+import { provideTranslateService } from '@ngx-translate/core';
+import { provideRouter, Router } from '@angular/router';
+import { Location } from '@angular/common';
+import type { PatientWithUser } from '../../../patients/models/patient.model';
 import { signal } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError, type Observable } from 'rxjs';
 import { DoctorAgendaComponent } from './doctor-agenda';
 import { AppointmentsService } from '../../services/appointments.service';
 import type {
@@ -11,6 +15,9 @@ import type {
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientsService } from '../../../patients/services/patients.service';
 import { TreatmentsService } from '../../../treatments/services/treatments.service';
+import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service';
+import { MedicalConditionsService } from '../../../medical-conditions/services/medical-conditions.service';
+import { QuotesService } from '../../../quotes/services/quotes.service';
 import { ViewportService } from '../../../../shared/services/viewport.service';
 
 // 14:00 UTC = 10:00 en La Paz (UTC-4) — dentro de la grilla (9:00–24:00).
@@ -67,6 +74,7 @@ function setup(
   schedule: DoctorScheduleBlock[] = [],
   timeBlocks: TimeBlock[] = [],
   mobile = false,
+  getById: (id: string) => Observable<PatientWithUser> = () => of({} as PatientWithUser),
 ) {
   const appointmentsService = {
     getAgenda: vi.fn(agendaOf(appointments)),
@@ -77,11 +85,33 @@ function setup(
   TestBed.configureTestingModule({
     imports: [DoctorAgendaComponent],
     providers: [
+      provideRouter([]),
       { provide: AppointmentsService, useValue: appointmentsService },
       // El modal de "Agendar cita" (CLI-150) carga pacientes y tratamientos.
-      { provide: PatientsService, useValue: { getAll: () => of([]) } },
-      { provide: TreatmentsService, useValue: { getAll: () => of([]) } },
-      // El doctor logueado — en la agenda común solo sus turnos abren la ficha.
+      {
+        provide: PatientsService,
+        useValue: {
+          getAll: () => of([]),
+          getRecentlyTreatedIds: () => of([]),
+          getCurrentDentalExam: () => of({ id: 'exam-1', recordedAt: '2026-09-01T14:00:00Z', findings: [] }),
+          getById: vi.fn(getById),
+        },
+      },
+      {
+        provide: TreatmentsService,
+        useValue: {
+          getAll: () => of([]),
+          getFrequentIds: () => of([]),
+          getToothProcedures: () => of([]),
+        },
+      },
+      // El registro de tratamientos (abierto desde el detalle del turno).
+      { provide: DiagnosesService, useValue: { getCatalog: () => of([]), getFrequentCodes: () => of([]) } },
+      // La ficha del paciente nuevo que llegó sin cita (CLI-264).
+      { provide: MedicalConditionsService, useValue: { getCatalog: () => of([]) } },
+      provideTranslateService({ defaultLanguage: 'es' }),
+      { provide: QuotesService, useValue: { getByPatient: () => of([]) } },
+      // El doctor logueado — en la agenda común solo sus turnos abren el detalle.
       { provide: AuthService, useValue: { currentUser: signal({ id: 'doctor-a' }) } },
       // CLI-248: el ancho de pantalla decide entre la semana y la vista de un día.
       {
@@ -211,10 +241,10 @@ describe('DoctorAgendaComponent', () => {
     );
   });
 
-  // CLI-151: el click abre el detalle del turno; la ficha se abre desde ahí.
-  // Renderiza el wizard completo de la ficha: con coverage en el runner del CI
+  // CLI-151: el click abre el detalle del turno; el tratamiento se registra desde ahí.
+  // Renderiza el registro de tratamientos completo: con coverage en el runner del CI
   // pasa los 5 s por defecto (CLI-212), así que tiene su propio margen.
-  it('opens the appointment detail from a slot, and the patient history from it', async () => {
+  it('opens the appointment detail from a slot, and the treatment registration from it', async () => {
     const { fixture } = setup();
     await settle(fixture);
 
@@ -224,16 +254,18 @@ describe('DoctorAgendaComponent', () => {
     await settle(fixture);
     expect(fixture.nativeElement.querySelector('app-appointment-detail-dialog')).toBeTruthy();
 
-    const openRecord = [
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const registerTreatment = [
       ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
         '.detail-modal__btn',
       ),
-    ].find((b) => b.textContent?.includes('Abrir ficha'))!;
-    openRecord.click();
+    ].find((b) => b.textContent?.includes('Registrar tratamiento'))!;
+    registerTreatment.click();
     await settle(fixture);
 
     expect(fixture.nativeElement.querySelector('app-appointment-detail-dialog')).toBeFalsy();
-    expect(fixture.nativeElement.querySelector('app-patient-wizard')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-register-treatment')).toBeTruthy();
   }, 20_000);
 
   it('does not open the patient history from a slot when readOnly is true', async () => {
@@ -246,7 +278,7 @@ describe('DoctorAgendaComponent', () => {
     slot.click();
     await settle(fixture);
 
-    expect(fixture.nativeElement.querySelector('app-patient-wizard')).toBeFalsy();
+    expect(fixture.nativeElement.querySelector('app-register-treatment')).toBeFalsy();
     expect(fixture.nativeElement.querySelector('app-appointment-detail-dialog')).toBeFalsy();
   });
 
@@ -332,7 +364,7 @@ describe('DoctorAgendaComponent', () => {
       expect(first.style.width).toContain('0.5');
     });
 
-    it('un turno de otro doctor en la agenda común no abre la ficha', async () => {
+    it('un turno de otro doctor en la agenda común no abre el detalle ni el registro', async () => {
       const { fixture } = setup([fakeAppointment({ doctorId: 'doctor-b' })]);
       await settle(fixture);
       scopeButton(fixture, 'Agenda común').click();
@@ -341,7 +373,7 @@ describe('DoctorAgendaComponent', () => {
       (fixture.nativeElement.querySelector('.agenda-slot') as HTMLButtonElement).click();
       await settle(fixture);
 
-      expect(fixture.nativeElement.querySelector('app-patient-wizard')).toBeFalsy();
+      expect(fixture.nativeElement.querySelector('app-register-treatment')).toBeFalsy();
       expect(fixture.nativeElement.querySelector('app-appointment-detail-dialog')).toBeFalsy();
     });
 
@@ -558,6 +590,82 @@ describe('DoctorAgendaComponent', () => {
       expect(fixture.nativeElement.querySelector('button.agenda-cell')).toBeFalsy();
     });
 
+    // CLI-264: el paciente que llega sin cita.
+    describe('paciente sin cita', () => {
+      type WalkIn = {
+        cellsFor: (date: string) => { minutes: number; bookable: boolean; walkIn: boolean }[];
+        onBookSlot: (date: string, cell: { minutes: number; bookable: boolean; walkIn: boolean }) => void;
+        bookingWalkIn: () => boolean;
+        onNewPatient: (choice: { minutes: number; durationMinutes: number }) => void;
+        walkInDraft: () => unknown;
+        onWalkInRegistered: (patientId: string | null) => Promise<void>;
+        detailAppointment: () => AppointmentAgendaItem | null;
+      };
+      const walk = (fixture: ComponentFixture<DoctorAgendaComponent>) =>
+        fixture.componentInstance as unknown as WalkIn;
+      // Miércoles 07/10/2026, 15:00 en La Paz. Solo se fija Date.
+      const TODAY = '2026-10-07';
+      function atWednesday3pm(): void {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(`${TODAY}T15:00:00-04:00`));
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+      }
+
+      it('las franjas libres de hoy que ya empezaron se pueden tocar, solo como "sin cita"', async () => {
+        atWednesday3pm();
+        const { fixture } = setup([]);
+        await settle(fixture);
+
+        const today = walk(fixture).cellsFor(TODAY);
+        expect(today.find((c) => c.minutes === 9 * 60)).toMatchObject({ bookable: true, walkIn: true });
+        expect(today.find((c) => c.minutes === 16 * 60)).toMatchObject({ bookable: true, walkIn: false });
+        // Un día anterior sigue cerrado.
+        const tuesday = walk(fixture).cellsFor('2026-10-06');
+        expect(tuesday.find((c) => c.minutes === 9 * 60)!.bookable).toBe(false);
+
+        walk(fixture).onBookSlot(TODAY, today.find((c) => c.minutes === 9 * 60)!);
+        expect(walk(fixture).bookingWalkIn()).toBe(true);
+      });
+
+      it('al terminar la ficha del paciente nuevo, le crea la cita en ese horario y la abre', async () => {
+        atWednesday3pm();
+        const { fixture, appointmentsService } = setup([]);
+        await settle(fixture);
+        const created = fakeAppointment({ id: 'appt-walkin', patientId: 'nuevo' });
+        appointmentsService.createByDoctor.mockReturnValue(of(created));
+        const nine = walk(fixture).cellsFor(TODAY).find((c) => c.minutes === 9 * 60)!;
+        walk(fixture).onBookSlot(TODAY, nine);
+        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 45 });
+        await settle(fixture);
+        expect((fixture.nativeElement as HTMLElement).querySelector('app-patient-wizard')).not.toBeNull();
+
+        await walk(fixture).onWalkInRegistered('nuevo');
+
+        expect(appointmentsService.createByDoctor).toHaveBeenCalledWith({
+          patientId: 'nuevo',
+          appointmentDatetime: `${TODAY}T09:00:00-04:00`,
+          durationMinutes: 45,
+          walkIn: true,
+        });
+        expect(walk(fixture).detailAppointment()?.id).toBe('appt-walkin');
+        expect(walk(fixture).walkInDraft()).toBeNull();
+      });
+
+      it('si se cancela la ficha, no se crea ninguna cita', async () => {
+        atWednesday3pm();
+        const { fixture, appointmentsService } = setup([]);
+        await settle(fixture);
+        walk(fixture).onBookSlot(TODAY, walk(fixture).cellsFor(TODAY).find((c) => c.minutes === 9 * 60)!);
+        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 30 });
+
+        await walk(fixture).onWalkInRegistered(null);
+
+        expect(appointmentsService.createByDoctor).not.toHaveBeenCalled();
+      });
+    });
+
     it('sombrea lo que queda fuera del horario de atención', async () => {
       const { fixture, appointmentsService } = setup(
         [],
@@ -570,6 +678,81 @@ describe('DoctorAgendaComponent', () => {
       const cells = internals(fixture).cellsFor(internals(fixture).visibleDates()[0]);
       expect(cells.find((c) => c.minutes === 9 * 60)!.offHours).toBe(false);
       expect(cells.find((c) => c.minutes === 15 * 60)!.offHours).toBe(true);
+    });
+
+    describe('libre y fuera del horario', () => {
+      const SPLIT_MONDAY: DoctorScheduleBlock[] = [
+        { weekday: 1, start: '09:00', end: '12:00' },
+        { weekday: 1, start: '15:00', end: '18:00' },
+      ];
+      it('lo de fuera del horario queda en blanco, sin rótulos a la vista', async () => {
+        const { fixture } = setup([], SPLIT_MONDAY);
+        await settle(fixture);
+        await nextWeek(fixture);
+        const grid = (fixture.nativeElement as HTMLElement).querySelector('.agenda-grid')!;
+
+        expect(grid.textContent).not.toContain('Pausa');
+        expect(grid.textContent).not.toContain('Fuera de horario');
+      });
+
+      it('las franjas libres del horario van pintadas; las de fuera no, y lo dicen al lector de pantalla', async () => {
+        const { fixture } = setup([], SPLIT_MONDAY);
+        await settle(fixture);
+        await nextWeek(fixture);
+        const cells = [
+          ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+            'button.agenda-cell',
+          ),
+        ];
+        const open = cells.filter((cell) => cell.classList.contains('agenda-cell--open'));
+        const off = cells.filter((cell) => !cell.classList.contains('agenda-cell--open'));
+
+        // Lunes de 09:00 a 12:00 y de 15:00 a 18:00: doce medias horas.
+        expect(open).toHaveLength(12);
+        expect(open.every((cell) => !cell.getAttribute('aria-label')!.includes('fuera'))).toBe(true);
+        expect(off.length).toBeGreaterThan(0);
+        expect(
+          off.every((cell) => cell.getAttribute('aria-label')!.endsWith(', fuera de tu horario')),
+        ).toBe(true);
+      });
+    });
+
+    describe('?hora= (desde el Inicio)', () => {
+      // Dentro de ocho días, en La Paz: siempre futuro y siempre en una semana cargable.
+      const futureDay = () =>
+        new Date(Date.now() - 4 * 60 * 60 * 1000 + 8 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+      it('abre el formulario de agendar en esa franja apenas carga la agenda', async () => {
+        const { fixture } = setup([]);
+        const day = futureDay();
+        fixture.componentRef.setInput('dia', day);
+        fixture.componentRef.setInput('hora', '10:00');
+        await settle(fixture);
+
+        expect(internals(fixture).bookingSlot()).toEqual({ date: day, minutes: 600 });
+        expect(internals(fixture).notice()).toBeNull();
+      });
+
+      it('si la franja ya está ocupada, avisa y no abre el formulario', async () => {
+        const day = futureDay();
+        const { fixture } = setup([fakeAppointment({ appointmentDatetime: at(day, '10:00') })]);
+        fixture.componentRef.setInput('dia', day);
+        fixture.componentRef.setInput('hora', '10:00');
+        await settle(fixture);
+
+        expect(internals(fixture).bookingSlot()).toBeNull();
+        expect(internals(fixture).notice()).toBe('Ese horario ya no está libre. Elige otro en la agenda.');
+      });
+
+      it('una hora mal escrita no abre nada', async () => {
+        const { fixture } = setup([]);
+        fixture.componentRef.setInput('dia', futureDay());
+        fixture.componentRef.setInput('hora', '10');
+        await settle(fixture);
+
+        expect(internals(fixture).bookingSlot()).toBeNull();
+        expect(internals(fixture).notice()).toBeNull();
+      });
     });
 
     it('no se agenda en la agenda común', async () => {
@@ -808,9 +991,9 @@ describe('DoctorAgendaComponent', () => {
         upcoming: AppointmentAgendaItem | null;
       } | null;
       followUpPick: () => AppointmentAgendaItem | null;
-      onOpenRecord: (patientId: string) => void;
-      onHistoryComplete: () => void;
-      onHistoryDone: () => void;
+      onRegisterTreatment: (patientId: string) => void;
+      onTreatmentDone: () => void;
+      onTreatmentClosed: () => void;
       onAcceptFollowUp: () => void;
       onDismissFollowUp: () => void;
     };
@@ -821,8 +1004,8 @@ describe('DoctorAgendaComponent', () => {
     const justAttended = () =>
       fakeAppointment({ appointmentDatetime: new Date(Date.now() - 3_600_000).toISOString() });
 
-    /** Con el detalle de un turno abierto, abre la ficha desde ahí. */
-    async function openRecordFrom(origin: AppointmentAgendaItem) {
+    /** Con el detalle de un turno abierto, registra el tratamiento desde ahí. */
+    async function registerFrom(origin: AppointmentAgendaItem) {
       const ctx = setup([origin]);
       await settle(ctx.fixture);
       (
@@ -830,15 +1013,15 @@ describe('DoctorAgendaComponent', () => {
           detailAppointment: { set: (a: unknown) => void };
         }
       ).detailAppointment.set(origin);
-      internals(ctx.fixture).onOpenRecord('patient-1');
+      internals(ctx.fixture).onRegisterTreatment('patient-1');
       return ctx;
     }
-    const openRecordFromToday = () => openRecordFrom(justAttended());
+    const registerFromToday = () => registerFrom(justAttended());
 
-    it('al completar la ficha desde un turno de hoy, ofrece agendar la próxima cita', async () => {
-      const { fixture } = await openRecordFromToday();
+    it('al terminar de registrar tratamientos desde un turno de hoy, ofrece agendar la próxima cita', async () => {
+      const { fixture } = await registerFromToday();
 
-      internals(fixture).onHistoryComplete();
+      internals(fixture).onTreatmentDone();
       await settle(fixture);
 
       expect(internals(fixture).followUpOffer()?.origin.id).toBe('appt-1');
@@ -847,23 +1030,23 @@ describe('DoctorAgendaComponent', () => {
       );
     });
 
-    it('si se cierra la ficha sin completarla, no ofrece nada', async () => {
-      const { fixture } = await openRecordFromToday();
+    it('si se cierra el registro sin terminar, no ofrece nada', async () => {
+      const { fixture } = await registerFromToday();
 
-      internals(fixture).onHistoryDone();
+      internals(fixture).onTreatmentClosed();
       await settle(fixture);
 
       expect(internals(fixture).followUpOffer()).toBeNull();
     });
 
     it('desde un turno futuro no ofrece nada', async () => {
-      const { fixture } = await openRecordFrom(
+      const { fixture } = await registerFrom(
         fakeAppointment({
           appointmentDatetime: new Date(Date.now() + 3 * 86_400_000).toISOString(),
         }),
       );
 
-      internals(fixture).onHistoryComplete();
+      internals(fixture).onTreatmentDone();
 
       expect(internals(fixture).followUpOffer()).toBeNull();
     });
@@ -873,10 +1056,10 @@ describe('DoctorAgendaComponent', () => {
         id: 'appt-next',
         appointmentDatetime: new Date(Date.now() + 5 * 86_400_000).toISOString(),
       });
-      const { fixture, appointmentsService } = await openRecordFromToday();
+      const { fixture, appointmentsService } = await registerFromToday();
       appointmentsService.getAgenda.mockImplementation(agendaOf([justAttended(), upcoming]));
 
-      internals(fixture).onHistoryComplete();
+      internals(fixture).onTreatmentDone();
       await settle(fixture);
 
       expect(internals(fixture).followUpOffer()?.upcoming?.id).toBe('appt-next');
@@ -887,14 +1070,14 @@ describe('DoctorAgendaComponent', () => {
 
     it('"Agendar" lleva a la semana siguiente esperando el click, y el click abre el modal con el paciente fijo', async () => {
       const origin = justAttended();
-      const { fixture } = await openRecordFrom(origin);
+      const { fixture } = await registerFrom(origin);
       // Lunes de la semana del turno (Bolivia), más 7 días.
       const originDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/La_Paz' }).format(
         new Date(origin.appointmentDatetime),
       );
       const weekday = new Date(`${originDay}T12:00:00Z`).getUTCDay();
       const originMonday = Date.parse(`${originDay}T12:00:00Z`) - ((weekday + 6) % 7) * 86_400_000;
-      internals(fixture).onHistoryComplete();
+      internals(fixture).onTreatmentDone();
       await settle(fixture);
 
       internals(fixture).onAcceptFollowUp();
@@ -919,8 +1102,8 @@ describe('DoctorAgendaComponent', () => {
     });
 
     it('"Ahora no" descarta la oferta', async () => {
-      const { fixture } = await openRecordFromToday();
-      internals(fixture).onHistoryComplete();
+      const { fixture } = await registerFromToday();
+      internals(fixture).onTreatmentDone();
 
       internals(fixture).onDismissFollowUp();
 
@@ -1065,6 +1248,122 @@ describe('DoctorAgendaComponent', () => {
         fixture.componentInstance as unknown as { blockDialog: () => { date: string } | null }
       ).blockDialog();
       expect(dialog?.date).toBe(sunday);
+    });
+  });
+
+  describe('la agenda en la URL (panel del doctor)', () => {
+    function withUrl(
+      inputs: Record<string, string | boolean>,
+      options: { appointments?: AppointmentAgendaItem[]; getById?: Parameters<typeof setup>[4] } = {},
+    ) {
+      const context = setup(options.appointments ?? [fakeAppointment()], [], [], false, options.getById);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      context.fixture.componentRef.setInput('syncUrl', true);
+      for (const [key, value] of Object.entries(inputs)) {
+        context.fixture.componentRef.setInput(key, value);
+      }
+      return { ...context, navigate };
+    }
+    const lastQuery = (navigate: ReturnType<typeof vi.spyOn>) =>
+      (navigate.mock.calls.at(-1) as [unknown, { queryParams: Record<string, unknown> }])[1].queryParams;
+
+    it('?dia= abre la agenda en ese día; uno mal escrito se ignora', async () => {
+      const { fixture, appointmentsService } = withUrl({ dia: '2026-03-18' });
+      await settle(fixture);
+
+      expect(appointmentsService.getAgenda).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-16' }));
+      TestBed.resetTestingModule();
+
+      const bad = withUrl({ dia: 'mañana' });
+      await settle(bad.fixture);
+      expect(bad.appointmentsService.getAgenda).not.toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-16' }));
+    });
+
+    it('cambiar de semana deja el día en la URL sin sumar historial', async () => {
+      const { fixture, navigate } = withUrl({});
+      await settle(fixture);
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[aria-label="Semana siguiente"]')!.click();
+      await settle(fixture);
+
+      const [, extras] = navigate.mock.calls.at(-1) as [unknown, { queryParams: { dia: string }; replaceUrl: boolean }];
+      expect(extras.queryParams.dia).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(extras.replaceUrl).toBe(true);
+    });
+
+    it('abrir una cita la pone en la URL; cerrarla vuelve atrás', async () => {
+      const { fixture, navigate } = withUrl({});
+      await settle(fixture);
+      const back = vi.spyOn(TestBed.inject(Location), 'back').mockImplementation(() => undefined);
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.agenda-slot')!.click();
+      await settle(fixture);
+      expect(lastQuery(navigate)).toEqual({ cita: 'appt-1' });
+
+      fixture.componentRef.setInput('cita', 'appt-1');
+      await settle(fixture);
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.detail-modal__close')!.click();
+      await settle(fixture);
+      expect(back).toHaveBeenCalled();
+    });
+
+    it('con ?cita= (un enlace) abre esa cita; si la URL la quita, la hoja se cierra', async () => {
+      const { fixture } = withUrl({ cita: 'appt-1' });
+      await settle(fixture);
+      expect(fixture.nativeElement.querySelector('app-appointment-detail-dialog')).toBeTruthy();
+
+      fixture.componentRef.setInput('cita', undefined);
+      await settle(fixture);
+      expect(fixture.nativeElement.querySelector('app-appointment-detail-dialog')).toBeFalsy();
+    });
+
+    it('una cita abierta por enlace se cierra limpiando la URL, sin salir de la agenda', async () => {
+      const { fixture, navigate } = withUrl({ cita: 'appt-1' });
+      await settle(fixture);
+      const back = vi.spyOn(TestBed.inject(Location), 'back').mockImplementation(() => undefined);
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.detail-modal__close')!.click();
+      await settle(fixture);
+
+      expect(back).not.toHaveBeenCalled();
+      expect(lastQuery(navigate)).toEqual({ cita: null });
+    });
+
+    it('?reprogramar= espera el horario nuevo de esa cita y se limpia de la URL', async () => {
+      const { fixture, navigate } = withUrl({ reprogramar: 'appt-1' });
+      await settle(fixture);
+
+      expect(fixture.nativeElement.querySelector('.agenda__pick')?.textContent).toContain(
+        'Elige el nuevo horario para la cita de',
+      );
+      expect(lastQuery(navigate)).toEqual({ reprogramar: null });
+    });
+
+    it('?agendar= (desde la ficha) espera el horario de la cita de ese paciente', async () => {
+      const record = {
+        userId: 'user-1',
+        displayName: 'Ana',
+        email: null,
+        phone: null,
+        patient: { id: 'patient-9', firstName: 'Ana', lastNamePaternal: 'Pérez', phone: '70000000' },
+      } as unknown as PatientWithUser;
+      const { fixture, navigate } = withUrl({ agendar: 'patient-9' }, { getById: () => of(record) });
+      await settle(fixture);
+      await settle(fixture);
+
+      expect(fixture.nativeElement.querySelector('.agenda__pick')?.textContent).toContain(
+        'Elige el horario de la próxima cita de',
+      );
+      expect(fixture.nativeElement.querySelector('.agenda__pick')?.textContent).toContain('Ana Pérez');
+      expect(lastQuery(navigate)).toEqual({ agendar: null });
+    });
+
+    it('si el paciente de ?agendar= no existe, lo avisa', async () => {
+      const { fixture } = withUrl({ agendar: 'x' }, { getById: () => throwError(() => new Error('404')) });
+      await settle(fixture);
+      await settle(fixture);
+
+      expect(fixture.nativeElement.querySelector('.agenda__notice')?.textContent).toContain('No encontramos a ese paciente');
     });
   });
 });

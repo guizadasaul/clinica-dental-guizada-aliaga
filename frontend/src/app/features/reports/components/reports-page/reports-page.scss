@@ -1,4 +1,5 @@
 @use 'breakpoints' as bp;
+@use 'responsive' as rsp;
 
 // ─── Reportes (CLI-199) ──────────────────────────────────────────────────────
 // Resumen antes que el detalle: filtros → KPIs → gráficos → tablas.
@@ -54,8 +55,10 @@ $series-2: #d9731f;
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 
-  &:hover {
-    color: var(--color-text);
+  @media (hover: hover) {
+    &:hover {
+      color: var(--color-text);
+    }
   }
 
   &[aria-pressed='true'] {
@@ -63,6 +66,9 @@ $series-2: #d9731f;
     color: var(--color-text);
     box-shadow: var(--shadow-sm);
   }
+
+  // Celular: 44 px de alto para tocar sin errar.
+  @include rsp.tap-target;
 }
 
 .reports-page__custom,
@@ -174,6 +180,7 @@ $series-2: #d9731f;
 }
 
 .reports-page__tab {
+  min-height: 44px;
   margin-bottom: -1px;
   padding: var(--space-3) var(--space-4);
   border: 0;
@@ -434,15 +441,48 @@ $series-2: #d9731f;
 // Celular (CLI-251): las tablas de reportes conservan su scroll de costado
 // (tienen muchas columnas numéricas que conviene comparar en fila), con un
 // aviso para que se note que hay más a la derecha.
-.reports-page__swipe-hint {
-  display: none;
+// ─── Celular ─────────────────────────────────────────────────────────────────
+// Las tablas largas pasan a tarjetas (cada fila con el doctor arriba y sus
+// cifras debajo, con su nombre): nada se desliza de costado. La financiera
+// tiene tres columnas y entra entera, con la letra un poco más chica.
+
+.reports-page__table--cards {
+  @include rsp.table-cards(md);
 }
 
 @include bp.down(md) {
-  .reports-page__swipe-hint {
-    display: block;
-    margin: 0 0 var(--space-2);
+  .reports-page__table--cards {
+    tbody th {
+      display: block;
+      padding: 0 0 var(--space-2);
+      border: 0;
+      font-size: var(--font-size-base);
+      white-space: normal;
+    }
+
+    td.reports-page__reason {
+      min-width: 0;
+      white-space: normal;
+      text-align: right;
+    }
+  }
+
+  .reports-page__table--compact {
     font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
+
+    thead th,
+    tbody th,
+    td {
+      padding: var(--space-2);
+      white-space: normal;
+    }
+  }
+
+  // Operativo / Financiero quedan a mano mientras se baja por los gráficos.
+  .reports-page__tabs {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--color-bg);
   }
 }

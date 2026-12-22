@@ -76,13 +76,13 @@ $tap-target: 44px;
 }
 
 /// Un diálogo centrado pasa a ser una hoja que sube desde abajo en el
-/// celular, de borde a borde: alta como su contenido y, si no entra, ocupa
+/// celular (debajo de 768 px, el mismo corte que la barra inferior), de borde a borde: alta como su contenido y, si no entra, ocupa
 /// toda la pantalla y scrollea adentro. Nada queda fuera de la vista.
 $sheet-pad-x: var(--space-4);
 $sheet-pad-y: var(--space-5);
 
 @mixin dialog-sheet {
-  @include bp.down(sm) {
+  @include bp.down(md) {
     width: 100%;
     max-width: 100%;
     height: auto;
@@ -97,7 +97,7 @@ $sheet-pad-y: var(--space-5);
 /// El fondo oscuro del diálogo, sin márgenes en el celular y con la hoja
 /// apoyada abajo.
 @mixin dialog-backdrop {
-  @include bp.down(sm) {
+  @include bp.down(md) {
     padding: 0;
     align-items: flex-end;
   }
@@ -106,7 +106,7 @@ $sheet-pad-y: var(--space-5);
 /// Barra de botones que queda pegada abajo de la hoja mientras se scrollea,
 /// de borde a borde. Va adentro del panel que usa `dialog-sheet`.
 @mixin sheet-actions($bg: var(--color-surface)) {
-  @include bp.down(sm) {
+  @include bp.down(md) {
     position: sticky;
     bottom: 0;
     z-index: 1;

@@ -20,6 +20,7 @@ import type { MedicalHistory } from '../../domain/MedicalHistory';
 import type { HygieneHabits } from '../../domain/HygieneHabits';
 import type { ClinicalExam } from '../../domain/ClinicalExam';
 import type { PatientWithUser } from '../../domain/PatientWithUser';
+import type { PatientBrief } from '../../domain/PatientBrief';
 import type { OdontogramEntry } from '../../domain/OdontogramEntry';
 import type { ToothProcedure } from '../../domain/ToothProcedure';
 import type {
@@ -32,6 +33,7 @@ import type { CreatePlaceholderUserData } from '../../../auth/domain/UserReposit
 import { OdontogramEntryMapper } from './odontogram-entry.mapper';
 import { ToothProcedureMapper } from './tooth-procedure.mapper';
 import { DentalExamMapper } from './dental-exam.mapper';
+import { AppointmentStatus } from '../../../appointments/domain/Appointment';
 
 const DENTAL_EXAM_INCLUDE = {
   users: true,
@@ -55,6 +57,48 @@ const TOOTH_PROCEDURE_INCLUDE = {
   // CLI-211: el historial del paciente muestra quién lo realizó.
   users: { select: { display_name: true } },
 } as const;
+
+/**
+ * Lo que findBriefs trae de cada ficha. Las citas ya vienen filtradas: solo
+ * la visita más reciente anterior a `visitsBefore`.
+ */
+function patientBriefSelect(visitsBefore: Date) {
+  return {
+    id: true,
+    _count: { select: { dental_exams: true } },
+    medical_history: {
+      select: {
+        other_diseases: true,
+        anesthesia_reactions: true,
+        gestation_lmp_date: true,
+      },
+    },
+    patient_medical_conditions: {
+      select: { medical_conditions: { select: { name: true } } },
+      orderBy: { medical_conditions: { display_order: 'asc' } },
+    },
+    // En el orden en que se cargaron, igual que en la ficha (findMedicalHistory).
+    patient_medications: {
+      select: { drug_name: true },
+      orderBy: { created_at: 'asc' },
+    },
+    appointments: {
+      where: {
+        // Una visita es una cita confirmada o atendida; "No asistió" no cuenta (CLI-208).
+        status: {
+          in: [AppointmentStatus.CONFIRMED, AppointmentStatus.ATTENDED],
+        },
+        appointment_datetime: { lt: visitsBefore },
+      },
+      orderBy: { appointment_datetime: 'desc' },
+      take: 1,
+      select: {
+        appointment_datetime: true,
+        treatments: { select: { name: true } },
+      },
+    },
+  } satisfies Prisma.patientsSelect;
+}
 
 function surfacesCreate(codes?: string[]) {
   return codes?.length
@@ -267,6 +311,40 @@ export class PrismaPatientsRepository implements IPatientRepository {
       orderBy: { created_at: 'desc' },
     });
     return records.map((u) => PatientMapper.toDomainPatientWithUser(u));
+  }
+
+  async findWithUserByPatientId(
+    patientId: string,
+  ): Promise<PatientWithUser | null> {
+    const record = await this.prisma.users.findFirst({
+      where: {
+        role: 'patient',
+        is_active: true,
+        patients: { id: patientId, deleted_at: null },
+      },
+      include: {
+        patients: {
+          include: {
+            _count: { select: { dental_exams: true } },
+          },
+        },
+      },
+    });
+    return record ? PatientMapper.toDomainPatientWithUser(record) : null;
+  }
+
+  // Una sola consulta para el lote completo: antecedentes, condiciones,
+  // medicamentos, conteo de diagnósticos y última visita salen del mismo
+  // findMany, sin una consulta por paciente.
+  async findBriefs(
+    patientIds: string[],
+    visitsBefore: Date,
+  ): Promise<PatientBrief[]> {
+    const records = await this.prisma.patients.findMany({
+      where: { id: { in: patientIds }, deleted_at: null },
+      select: patientBriefSelect(visitsBefore),
+    });
+    return records.map((r) => PatientMapper.toDomainPatientBrief(r));
   }
 
   async findPatientById(id: string): Promise<Patient | null> {
@@ -663,6 +741,24 @@ export class PrismaPatientsRepository implements IPatientRepository {
     return this.prisma.transaction((tx) =>
       insertToothProcedureGroup(tx, patientId, data),
     );
+  }
+
+  async findRecentlyTreatedIds(
+    doctorId: string,
+    limit: number,
+  ): Promise<string[]> {
+    const rows = await this.prisma.tooth_procedures.groupBy({
+      by: ['patient_id'],
+      where: { performed_by: doctorId, patients: { deleted_at: null } },
+      _max: { procedure_date: true, created_at: true },
+      // A igual fecha, el registrado último primero.
+      orderBy: [
+        { _max: { procedure_date: 'desc' } },
+        { _max: { created_at: 'desc' } },
+      ],
+      take: limit,
+    });
+    return rows.map((r) => r.patient_id);
   }
 
   async findToothProcedures(patientId: string): Promise<ToothProcedure[]> {

@@ -6,6 +6,7 @@ import type {
   CreateTestimonialData,
 } from '../domain/TestimonialRepository';
 import type { Testimonial, TestimonialStatus } from '../domain/Testimonial';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 /**
  * Ms mínimos entre que se abre el formulario y se manda — un bot típico
@@ -25,6 +26,7 @@ export class TestimonialsService {
   constructor(
     @Inject(TestimonialRepository)
     private readonly testimonialRepo: ITestimonialRepository,
+    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   /**
@@ -35,12 +37,19 @@ export class TestimonialsService {
    * sintético — misma forma de respuesta que un alta real — pero sin tocar
    * la base. Cero señal distinguible para el bot de que fue rechazado.
    */
-  create(request: CreateTestimonialRequest): Promise<Testimonial> {
+  async create(request: CreateTestimonialRequest): Promise<Testimonial> {
     if (this.looksLikeBot(request)) {
-      return Promise.resolve(this.buildSyntheticTestimonial(request));
+      return this.buildSyntheticTestimonial(request);
     }
     const { name, treatment, comment } = request;
-    return this.testimonialRepo.create({ name, treatment, comment });
+    const created = await this.testimonialRepo.create({
+      name,
+      treatment,
+      comment,
+    });
+    // Aviso push al admin: queda un comentario por aprobar.
+    void this.notificationEvents.testimonialSubmitted(created.name);
+    return created;
   }
 
   findApproved(): Promise<Testimonial[]> {

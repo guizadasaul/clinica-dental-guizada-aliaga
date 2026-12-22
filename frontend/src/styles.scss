@@ -10,6 +10,10 @@ html {
   font-family: var(--font-body);
   background: var(--color-bg);
   color: var(--color-text);
+  // Sin el destello gris que el navegador pinta sobre lo que se toca: delata
+  // que es una web, y los botones ya tienen su propio estado al tocarlos.
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
 
 *, *::before, *::after {
@@ -22,17 +26,70 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+// === APP INSTALADA EN EL CELULAR (PWA) ===
+// Sin la espera del doble toque (zoom) antes del clic.
+a,
+button,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+// Mantener el dedo sobre un botón no selecciona su texto ni abre el menú de
+// copiar. Solo en controles: el texto de las páginas se sigue pudiendo copiar.
+button,
+[role='button'] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+// Instalada, la app no rebota ni recarga al tirar hacia abajo: el panel tiene
+// sus propias zonas con scroll. En el navegador la landing queda como siempre.
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+}
+
 // === CAMPOS EN EL CELULAR (CLI-247) ===
 // iOS hace zoom a la página al enfocar un campo con letra de menos de 16 px, y
 // no vuelve solo. !important porque cada componente fija su propio tamaño.
 // Antes, html y body tenían overflow-x: hidden, que escondía cualquier
 // desborde horizontal del panel: el contenido quedaba cortado sin que se
 // notara. Esa red de seguridad ahora vive solo en la landing (su carrusel 3D).
-@media (max-width: 767px) {
+// El iPad también hace ese zoom y pasa de 767 px, por eso además va para
+// cualquier pantalla táctil.
+@media (max-width: 767px), (pointer: coarse) {
   input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
   select,
   textarea {
     font-size: 16px !important;
+  }
+}
+
+// Safari dibuja el <select> nativo con su propio alto (unos 26 px) e ignora el
+// padding y el min-height del componente: en el celular quedaba chico para el
+// dedo y distinto de los demás campos. Sin la apariencia nativa se ve igual en
+// todos los navegadores; la flecha la pone el fondo. !important porque cada
+// componente fija `background` y `padding` con el atajo, que borraría esto.
+select:not([multiple], [size]) {
+  -webkit-appearance: none;
+  appearance: none !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.75rem center !important;
+  background-size: 1rem !important;
+  padding-right: 2.25rem !important;
+}
+
+// En iOS Safari los campos de fecha y hora centran el valor y, vacíos, se
+// encogen más bajos que los demás campos del formulario.
+input[type='date'],
+input[type='time'] {
+  &::-webkit-date-and-time-value {
+    min-height: 1.5em;
+    text-align: left;
   }
 }
 
@@ -126,4 +183,11 @@ body {
   }
 
   html { scroll-behavior: auto; }
+}
+
+// === BOTÓN DEL CHAT CON UN DIÁLOGO ABIERTO ===
+// Mientras hay un diálogo u hoja abierta (agendar, el QR de pago...), el botón
+// flotante del chat se esconde: en el celular tapaba los botones de abajo.
+body:has(dialog[open]:not(.chat-panel)) app-chat-widget {
+  visibility: hidden;
 }

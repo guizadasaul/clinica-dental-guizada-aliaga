@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, Injector, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import type { User as SupabaseUser } from '@supabase/supabase-js';
@@ -7,6 +7,7 @@ import { environment } from '../../../environments/environment';
 import type { AuthenticatedUser } from '../models/authenticated-user.model';
 import type { BackendUser } from '../models/backend-user.model';
 import { mapAuthError } from './auth-error.util';
+import { BEFORE_LOGOUT } from './before-logout.token';
 
 function toAuthenticatedUser(user: SupabaseUser): AuthenticatedUser {
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
@@ -24,6 +25,7 @@ function toAuthenticatedUser(user: SupabaseUser): AuthenticatedUser {
 export class AuthService {
   private readonly supabase = inject(SUPABASE_CLIENT);
   private readonly http = inject(HttpClient);
+  private readonly injector = inject(Injector);
 
   readonly currentUser = signal<AuthenticatedUser | null>(null);
 
@@ -276,6 +278,10 @@ export class AuthService {
   }
 
   async logout(): Promise<void> {
+    // Las tareas previas se piden recién ahora (y no en el constructor): pueden
+    // depender de servicios que a su vez usan AuthService.
+    const beforeLogout = this.injector.get(BEFORE_LOGOUT, []);
+    await Promise.all(beforeLogout.map((task) => task().catch(() => undefined)));
     // scope 'global' explícito: además de cerrar esta sesión, invalida el
     // refresh token del usuario en TODOS sus dispositivos. reset-password.ts
     // llama a logout() justo después de updatePassword() — esto es lo que
@@ -299,6 +305,14 @@ export class AuthService {
     if (this.pendingSync) {
       await this.pendingSync;
     }
+  }
+
+  /**
+   * El doctor cambió su nombre público en "Mi perfil": el menú lo muestra al
+   * momento, sin esperar al próximo /auth/sync. Sin sesión no hace nada.
+   */
+  setDisplayName(displayName: string): void {
+    this.currentUser.update((user) => (user ? { ...user, displayName } : null));
   }
 
   private async syncWithBackend(): Promise<void> {

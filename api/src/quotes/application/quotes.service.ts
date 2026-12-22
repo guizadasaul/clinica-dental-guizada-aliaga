@@ -21,6 +21,8 @@ import type { IPatientRepository } from '../../patients/domain/PatientRepository
 import { ExchangeRateProvider } from '../../exchange-rate/domain/ExchangeRateProvider';
 import type { ExchangeRateProvider as IExchangeRateProvider } from '../../exchange-rate/domain/ExchangeRateProvider';
 import { buildQuoteLine, priceInBob } from './quote-pricing';
+import { chargedLines } from './charged-lines';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 interface AddQuoteItemInput {
   treatmentId: string;
@@ -30,18 +32,10 @@ interface AddQuoteItemInput {
 }
 
 interface AddPaymentInput {
-  amount: number;
+  /** CLI-261: los tratamientos que se pagan, cada uno por su saldo completo. */
+  lineKeys: string[];
   paymentMethod?: string;
   notes?: string;
-}
-
-/** No se cobra más que el saldo pendiente (CLI-159) — vale para efectivo y QR. */
-export function assertWithinBalance(quote: Quote, amount: number): void {
-  if (amount > quote.balance) {
-    throw new BadRequestException(
-      `El monto (Bs. ${amount.toFixed(2)}) supera el saldo pendiente (Bs. ${quote.balance.toFixed(2)})`,
-    );
-  }
 }
 
 @Injectable()
@@ -55,6 +49,7 @@ export class QuotesService {
     private readonly patientRepo: IPatientRepository,
     @Inject(ExchangeRateProvider)
     private readonly exchangeRateProvider: IExchangeRateProvider,
+    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   async createForPatient(patientId: string, notes?: string): Promise<Quote> {
@@ -140,11 +135,12 @@ export class QuotesService {
         `Presupuesto con id ${quoteId} no encontrado`,
       );
     }
-    assertWithinBalance(quote, data.amount);
+    const { lines, amount } = chargedLines(quote, data.lineKeys);
     return this.quoteRepo.addPayment(quoteId, {
-      amount: data.amount,
+      amount,
       paymentMethod: data.paymentMethod ?? PaymentMethod.CASH,
       notes: data.notes ?? null,
+      lines,
     });
   }
 
@@ -166,7 +162,13 @@ export class QuotesService {
         'No se puede compartir un presupuesto sin tratamientos',
       );
     }
-    return this.quoteRepo.share(quoteId);
+    const shared = await this.quoteRepo.share(quoteId);
+    // Aviso push al paciente solo la primera vez: volver a guardar y
+    // compartir después de editar no es un presupuesto nuevo.
+    if (!quote.sharedAt) {
+      void this.notificationEvents.quoteShared(quoteId);
+    }
+    return shared;
   }
 
   async removeItem(quoteId: string, itemId: string): Promise<Quote> {

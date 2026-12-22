@@ -1,342 +1,472 @@
-// ─── Doctor Dashboard ─────────────────────────────────────────────────────────
+// ─── Inicio del doctor: el día del sillón ────────────────────────────────────
+// Responde "¿con quién estoy y cómo viene mi día?": el titular, la franja de
+// hoy y, debajo, el paciente elegido junto a lo pendiente y la semana. Plano
+// sobre el fondo del panel: la única superficie blanca es la del paciente. Se
+// abre muchas veces al día, así que nada entra animado.
 
-.doctor {
-  padding: var(--space-8) var(--space-8) var(--space-12);
-  max-width: 1000px;
+.home {
+  // Las columnas dependen del espacio que deja el menú lateral, no de la
+  // ventana: a 1024 px con el menú abierto, el paciente va solo.
+  container: doctor-home / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-6);
+  max-width: 1120px;
+  padding: var(--space-8) var(--space-8) var(--space-12);
 
   @media (max-width: 767px) {
-    padding: var(--space-6) var(--space-4) var(--space-10);
-    gap: var(--space-6);
+    gap: var(--space-5);
+    padding: var(--space-5) var(--space-4) var(--space-10);
   }
 }
 
-// ─── Header ──────────────────────────────────────────────────────────────────
+// ─── Saludo y titular ────────────────────────────────────────────────────────
 
-.doctor__header {
-  position: relative;
+.home__head {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   align-items: flex-start;
-  padding: var(--space-8) var(--space-8);
-  background: var(--color-navy);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(ellipse at 80% 50%, rgb(232 152 88 / 0.35) 0%, transparent 60%);
-    pointer-events: none;
-  }
+  gap: var(--space-2);
 }
 
-.doctor__greeting {
-  position: relative;
-  z-index: 1;
+.home__hello {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 
-.doctor__date {
-  font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  color: var(--color-primary-light);
-  text-transform: capitalize;
-  letter-spacing: 0.04em;
-  margin: 0 0 var(--space-2);
-}
-
-.doctor__title {
+.home__title {
+  margin: 0;
   font-family: var(--font-headline);
   font-size: var(--font-size-3xl);
-  color: #fff;
-  margin: 0 0 var(--space-2);
-  line-height: 1.2;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  text-wrap: balance;
+
+  // Recibe el foco cuando un "Reintentar" carga y su botón desaparece.
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 4px;
+    border-radius: var(--radius-md);
+  }
 
   @media (max-width: 767px) {
     font-size: var(--font-size-2xl);
   }
 }
 
-.doctor__subtitle {
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  color: rgb(255 255 255 / 0.55);
-  margin: 0;
+// La segunda frase del titular, más suave.
+.home__title-rest {
+  color: var(--color-text-muted);
 }
 
-.doctor__badge {
-  position: relative;
-  z-index: 1;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: rgb(232 152 88 / 0.2);
+// Mientras carga: dos barras del alto de la línea, una por frase. Como el
+// titular, van seguidas en escritorio y una debajo de la otra en el celular,
+// para que la franja no salte cuando llega el texto.
+.home__title--loading {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  width: 100%;
+}
+
+.home__title-bar {
+  display: block;
+  width: min(20rem, 100%);
+  height: 1.15em;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
+  // Deja ver el fondo entre renglones, como el interlineado del texto.
+  background-clip: content-box;
+  padding-block: 0.1em;
+}
+
+.home__title-bar--short {
+  width: min(16rem, 70%);
+}
+
+// ─── Enlaces y botones de la pantalla ────────────────────────────────────────
+
+// Enlace dentro de un texto: tinta con subrayado naranja (el naranja solo no
+// alcanza el contraste sobre el crema).
+.home__link {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration-color: var(--color-text);
+    }
+  }
+
+  // Cómodo para el dedo.
+  @media (max-width: 767px) {
+    min-height: 44px;
+  }
+}
+
+.home__button {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-  border: 2px solid rgb(232 152 88 / 0.4);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color 150ms ease;
 
-  .material-symbols-outlined {
-    font-size: 36px;
-    color: var(--color-primary-light);
+  &[aria-disabled='true'] {
+    color: var(--color-text-muted);
+    cursor: default;
   }
 
-  @media (max-width: 600px) {
-    display: none;
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([aria-disabled='true']) {
+      background: var(--color-surface-dim);
+    }
   }
 }
 
-.doctor__badge-photo {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  object-fit: cover;
+// "Reintentar" al lado de un aviso: texto con peso, no un botón más.
+.home__retry {
+  margin-left: var(--space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &[aria-disabled='true'] {
+    color: var(--color-text-muted);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  // En el celular, alto cómodo para el dedo sin mover el renglón.
+  @media (max-width: 767px) {
+    padding: var(--space-3) var(--space-1);
+    margin-block: calc(-1 * var(--space-3));
+  }
 }
 
-// ─── Section ─────────────────────────────────────────────────────────────────
+// ─── La franja y lo que va debajo ────────────────────────────────────────────
 
-.doctor__section {
+.home__band {
+  // Celular: de borde a borde, a 8 px de cada canto, para que cada media hora
+  // llegue a los 44 px; sus textos conservan el margen de la página.
+  @media (max-width: 767px) {
+    --band-inset: var(--space-2);
+
+    margin-inline: calc(-1 * var(--space-2));
+  }
+}
+
+// La agenda no cargó: ocupa el lugar de la franja.
+.failure {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 148px;
+  padding: var(--space-5) var(--space-6);
+  border: 1px dashed var(--color-surface-var);
+  border-radius: var(--radius-xl);
+
+  @media (max-width: 767px) {
+    padding: var(--space-4);
+  }
 }
 
-.doctor__section-header {
+// La alerta envuelve solo los dos textos, con el mismo espacio entre ellos.
+.failure__message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.failure__title {
+  margin: 0;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.failure__text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.failure__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-3);
+}
+
+.home__notice {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+// La próxima jornada: una línea con su enlace a la derecha.
+.home__next {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-surface-var);
+  color: var(--color-text);
+
+  // Celular: el texto ocupa dos o tres líneas y el enlace queda debajo.
+  @media (max-width: 767px) {
+    flex-direction: column;
+    align-items: flex-start;
+    padding-bottom: var(--space-2);
+  }
+}
+
+.home__next-text {
+  min-width: 0;
+}
+
+// ─── Columnas: el paciente, y al lado lo pendiente y la semana ───────────────
+
+.home__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-10);
+  margin-top: var(--space-2);
+
+  @container doctor-home (max-width: 819px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+}
+
+.home__main {
+  min-width: 0;
+  // Al bajar hasta el panel en el celular, no queda pegado al canto ni debajo
+  // de la barra inferior fija del panel.
+  scroll-margin-block: var(--space-4) calc(var(--panel-bottom-nav-h, 0px) + var(--space-4));
+}
+
+.home__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+// Sin panel, la semana es la pieza principal: barras más altas (si hay alguna).
+.home__cols--solo .home__week:not(.home__week--empty) {
+  --week-plot: 200px;
+
+  @media (max-width: 767px) {
+    --week-plot: 132px;
+  }
+}
+
+.block {
+  min-width: 0;
+}
+
+.block__title {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-headline);
+  font-size: var(--font-size-xl);
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--color-text);
+}
+
+// La semana no cargó: el bloque conserva su alto.
+.block__failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: var(--space-1);
+  min-height: 156px;
+  margin: 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+
+  @media (max-width: 767px) {
+    min-height: 104px;
+  }
+}
+
+// ─── Para resolver hoy ───────────────────────────────────────────────────────
+
+.resolve {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resolve__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-size: var(--font-size-sm);
 }
 
-// ─── Schedule empty ───────────────────────────────────────────────────────────
+.resolve__text {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+}
 
-.schedule-empty {
-  display: flex;
-  flex-direction: column;
+.resolve__name {
+  font-weight: 600;
+}
+
+.resolve__action {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-12) var(--space-8);
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   background: #fff;
-  border: 1.5px dashed var(--color-border);
-  border-radius: var(--radius-xl);
-  text-align: center;
-  gap: var(--space-2);
-}
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms ease;
 
-.schedule-empty__icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: var(--color-primary-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: var(--space-2);
+  &[aria-disabled='true'] {
+    color: var(--color-text-muted);
+    cursor: default;
+  }
 
-  .material-symbols-outlined {
-    font-size: 32px;
-    color: var(--color-primary-dark);
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([aria-disabled='true']) {
+      background: var(--color-surface-dim);
+    }
+  }
+
+  @media (max-width: 767px) {
+    min-height: 44px;
   }
 }
 
-.schedule-empty__text {
-  font-family: var(--font-body);
-  font-size: var(--font-size-base);
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
+// Mientras carga: dos filas del alto final.
+.resolve__skeleton {
+  height: 40px;
+  margin: var(--space-1) 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
 }
 
-.schedule-empty__sub {
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin: 0;
-}
-
-// ─── Schedule list ────────────────────────────────────────────────────────────
-
-.schedule-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.schedule-item {
+.resolve__empty {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  background: #fff;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
+  min-height: 48px;
+  margin: 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 
-.schedule-item__time {
-  font-family: var(--font-headline);
-  font-size: var(--font-size-base);
-  color: var(--color-primary-dark);
-  min-width: 56px;
-  flex-shrink: 0;
+// La fila fija: lo que se debe en la clínica entera, con su cifra.
+.receivable {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  @media (hover: hover) {
+    &:hover .receivable__amount {
+      text-decoration: underline;
+      text-decoration-color: var(--color-primary-dark);
+      text-underline-offset: 4px;
+    }
+  }
 }
 
-.schedule-item__body {
+.receivable__label {
   flex: 1;
   min-width: 0;
 }
 
-.schedule-item__patient {
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.schedule-item__phone {
-  font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  margin: 0;
-}
-
-.schedule-item__badge {
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-full);
-  font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  flex-shrink: 0;
-
-  &--confirmed {
-    background: var(--color-success-light);
-    color: #16a34a;
-  }
-}
-
-// ─── KPIs ─────────────────────────────────────────────────────────────────────
-
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-4);
-
-  @media (max-width: 900px) {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  @media (max-width: 480px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.kpi {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  padding: var(--space-5);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  background: #fff;
-}
-
-.kpi__icon {
-  font-size: 24px;
-  padding: var(--space-2);
-  border-radius: var(--radius-lg);
-  margin-bottom: var(--space-2);
-  color: var(--color-primary-dark);
-  background: var(--color-primary-subtle);
-}
-
-.kpi__value {
+.receivable__amount {
   font-family: var(--font-headline);
-  font-size: var(--font-size-2xl);
-  font-weight: 700;
-  color: var(--color-text);
-  line-height: 1.1;
+  font-size: var(--font-size-lg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.kpi__label {
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
+.receivable__go {
+  font-size: 1.125rem;
   color: var(--color-text-muted);
-  line-height: 1.4;
-}
-
-// ─── Invite success toast ──────────────────────────────────────────────────
-
-.invite-toast {
-  position: sticky;
-  top: var(--space-4);
-  z-index: 20;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  margin: var(--space-4) var(--space-8) 0;
-  padding: var(--space-4) var(--space-4);
-  background: var(--color-success-light);
-  border: 1px solid var(--color-success);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  animation: invite-toast-in var(--transition-base);
-
-  @media (max-width: 767px) {
-    margin: var(--space-4) var(--space-4) 0;
-  }
-}
-
-.invite-toast__icon {
-  color: var(--color-success);
-  font-size: 22px;
-  flex-shrink: 0;
-}
-
-.invite-toast__text {
-  flex: 1;
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  color: var(--color-text);
-  margin: 0;
-  line-height: 1.4;
-}
-
-.invite-toast__close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  border-radius: var(--radius-full);
-  transition: background var(--transition-fast);
-
-  .material-symbols-outlined {
-    font-size: 18px;
-  }
-
-  &:hover {
-    background: rgb(0 0 0 / 0.06);
-  }
-}
-
-@keyframes invite-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }

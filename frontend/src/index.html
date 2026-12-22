@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <title>Clínica Dental Guizada-Aliaga — Cuidado de la Salud Reimaginado</title>
   <base href="/">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Una experiencia boutique que combina excelencia clínica con calidez humana. Odontología estética, ortodoncia invisible e implantes dentales en Cochabamba, Bolivia.">
 
   <!-- Vista previa al compartir el enlace (LinkedIn, WhatsApp, Facebook, X) -->
@@ -21,6 +21,18 @@
   <meta name="twitter:card" content="summary_large_image">
 
   <link rel="icon" type="image/png" href="assets/images/ClinicaIcono.png">
+
+  <!-- App instalable (PWA): Android usa el manifest; iPhone, las etiquetas apple-*.
+       En el navegador la barra toma el crema de la landing; en la app instalada
+       (y en el panel, ver DashboardPageComponent) va negra, como su barra superior. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#fff9ed">
+  <meta name="theme-color" media="(display-mode: standalone)" content="#000000">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Guizada Aliaga">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
 
   <!-- Google Fonts preconnect -->
   <link rel="preconnect" href="https://fonts.googleapis.com">

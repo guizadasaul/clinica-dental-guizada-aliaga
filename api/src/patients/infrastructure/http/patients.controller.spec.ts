@@ -1,6 +1,9 @@
 import { PatientsController } from './patients.controller';
+import { ROLES_KEY } from '../../../auth/infrastructure/roles.decorator';
+import { UserRole } from '../../../auth/domain/value-objects/UserRole';
 import { PatientsService } from '../../application/patients.service';
 import type { AuthenticatedUser } from '../../../auth/domain/AuthenticatedUser';
+import type { User } from '../../../auth/domain/User';
 import type { CreatePatientDto } from './dto/create-patient.dto';
 import type { CreateMedicalHistoryDto } from './dto/create-medical-history.dto';
 import type { CreateHygieneHabitsDto } from './dto/create-hygiene-habits.dto';
@@ -12,6 +15,10 @@ const PATIENT_ID = 'patient-1';
 describe('PatientsController', () => {
   const mockService = {
     findAll: jest.fn(),
+    findOneWithUser: jest.fn(),
+    updateMyContact: jest.fn(),
+    findRecentlyTreatedIds: jest.fn(),
+    findBriefs: jest.fn(),
     findMyPatient: jest.fn(),
     findMyPatientStatus: jest.fn(),
     findMyToothProcedures: jest.fn(),
@@ -43,6 +50,29 @@ describe('PatientsController', () => {
   });
 
   describe('lecturas que delegan tal cual', () => {
+    it('findOne trae la ficha con su cuenta', async () => {
+      mockService.findOneWithUser.mockResolvedValue({ userId: 'u' });
+
+      await expect(controller.findOne(PATIENT_ID)).resolves.toEqual({
+        userId: 'u',
+      });
+      expect(mockService.findOneWithUser).toHaveBeenCalledWith(PATIENT_ID);
+    });
+
+    it('updateMyContact pasa la sesión y solo teléfono y correo', async () => {
+      const me = { uid: 'patient-auth-1', email: null } as AuthenticatedUser;
+      mockService.updateMyContact.mockResolvedValue({ id: PATIENT_ID });
+
+      await controller.updateMyContact(me, {
+        phone: '+59171234567',
+        email: 'ana@example.com',
+      });
+      expect(mockService.updateMyContact).toHaveBeenCalledWith(me, {
+        phone: '+59171234567',
+        email: 'ana@example.com',
+      });
+    });
+
     it('findAll filtra por el doctorId del query', async () => {
       mockService.findAll.mockResolvedValue(['p']);
 
@@ -50,6 +80,54 @@ describe('PatientsController', () => {
         controller.findAll({ doctorId: 'doctor-1' }),
       ).resolves.toEqual(['p']);
       expect(mockService.findAll).toHaveBeenCalledWith('doctor-1');
+    });
+
+    it('recently-treated usa el id del doctor y acota el límite entre 1 y 20 (CLI-266)', async () => {
+      const doctor = { id: 'doctor-1' } as User;
+      mockService.findRecentlyTreatedIds.mockResolvedValue(['p2', 'p1']);
+
+      await expect(controller.findRecentlyTreated(doctor, 8)).resolves.toEqual([
+        'p2',
+        'p1',
+      ]);
+      await controller.findRecentlyTreated(doctor, 500);
+      await controller.findRecentlyTreated(doctor, 0);
+
+      expect(mockService.findRecentlyTreatedIds.mock.calls).toEqual([
+        ['doctor-1', 8],
+        ['doctor-1', 20],
+        ['doctor-1', 1],
+      ]);
+    });
+
+    it('briefs pasa los ids del query y devuelve los resúmenes tal cual', async () => {
+      const briefs = [{ patientId: 'p1' }, { patientId: 'p2' }];
+      mockService.findBriefs.mockResolvedValue(briefs);
+
+      await expect(controller.findBriefs({ ids: ['p1', 'p2'] })).resolves.toBe(
+        briefs,
+      );
+      expect(mockService.findBriefs).toHaveBeenCalledWith(['p1', 'p2']);
+    });
+
+    it('briefs es solo para odontólogos', () => {
+      const handler = Reflect.get(
+        PatientsController.prototype,
+        'findBriefs',
+      ) as object;
+
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([
+        UserRole.ODONTOLOGIST,
+      ]);
+    });
+
+    it('briefs se declara antes que :id, para que "briefs" no se lea como un id', () => {
+      const handlers = Object.getOwnPropertyNames(PatientsController.prototype);
+
+      expect(handlers.indexOf('findBriefs')).toBeGreaterThan(-1);
+      expect(handlers.indexOf('findBriefs')).toBeLessThan(
+        handlers.indexOf('findOne'),
+      );
     });
 
     it('me y me/status usan el uid del usuario autenticado', async () => {

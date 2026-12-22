@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AuthService } from './auth.service';
 import { SUPABASE_CLIENT } from '../../core/supabase/supabase.client';
+import { BEFORE_LOGOUT } from './before-logout.token';
 
 type AuthChangeCallback = (event: string, session: { user: { id: string } } | null) => void;
 
@@ -61,13 +62,14 @@ describe('AuthService', () => {
     localStorage.clear();
   });
 
-  function setup() {
+  function setup(beforeLogout: Array<() => Promise<void>> = []) {
     const fakeSupabase = createFakeSupabaseClient();
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: SUPABASE_CLIENT, useValue: fakeSupabase.client },
+        ...beforeLogout.map((task) => ({ provide: BEFORE_LOGOUT, multi: true, useValue: task })),
       ],
     });
     const service = TestBed.inject(AuthService);
@@ -149,6 +151,30 @@ describe('AuthService', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(service.currentUser()?.role).toBe('odontologist');
+    httpMock.verify();
+  });
+
+  it('setDisplayName cambia solo el nombre del usuario en sesión, y sin sesión no hace nada', async () => {
+    vi.useFakeTimers();
+    const { service, httpMock, fakeSupabase } = setup();
+
+    service.setDisplayName('Dra. Nadie');
+    expect(service.currentUser()).toBeNull();
+
+    fakeSupabase.fireEvent('SIGNED_IN', { user: { id: 'user-1' } });
+    await vi.advanceTimersByTimeAsync(0);
+    httpMock.expectOne((r) => r.url.endsWith('/auth/sync')).flush(BACKEND_USER);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.currentUser()?.displayName).toBe('Sistema Amigos');
+
+    service.setDisplayName('Dra. Ana Pérez');
+
+    expect(service.currentUser()).toMatchObject({
+      id: 'u-1',
+      role: 'odontologist',
+      email: 'sistemaamigos9@gmail.com',
+      displayName: 'Dra. Ana Pérez',
+    });
     httpMock.verify();
   });
 
@@ -353,6 +379,32 @@ describe('AuthService', () => {
       await service.logout();
 
       expect(await service.hasRecoverySession()).toBe(false);
+      expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'global' });
+    });
+
+    it('antes de cerrar sesión corre las tareas previas (con el token todavía válido)', async () => {
+      const order: string[] = [];
+      const { service, fakeSupabase } = setup([
+        async () => {
+          order.push('avisos');
+        },
+      ]);
+      const signOut = fakeSupabase.client.auth.signOut;
+      fakeSupabase.client.auth.signOut = async (options?: SignOutOptions) => {
+        order.push('signOut');
+        return signOut(options);
+      };
+
+      await service.logout();
+
+      expect(order).toEqual(['avisos', 'signOut']);
+    });
+
+    it('si una tarea previa falla, la sesión se cierra igual', async () => {
+      const { service, fakeSupabase } = setup([() => Promise.reject(new Error('sin red'))]);
+
+      await service.logout();
+
       expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'global' });
     });
 

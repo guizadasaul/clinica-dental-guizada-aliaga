@@ -1,5 +1,29 @@
 <div class="testimonial-review">
-  <app-page-header title="Comentarios" subtitle="Testimonios de pacientes pendientes de revisión" />
+  <app-page-header title="Comentarios" subtitle="Lo que escriben los pacientes en la página. Se publica solo lo que apruebas." />
+
+  <div class="testimonial-review__tabs" role="tablist" aria-label="Qué comentarios ver">
+    <button
+      type="button"
+      role="tab"
+      class="testimonial-review__tab"
+      [attr.aria-selected]="list() === 'pending'"
+      (click)="showList('pending')"
+    >
+      Por revisar
+      @if (pendingCount(); as count) {
+        <span class="testimonial-review__count">{{ count }}</span>
+      }
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="testimonial-review__tab"
+      [attr.aria-selected]="list() === 'published'"
+      (click)="showList('published')"
+    >
+      Publicados
+    </button>
+  </div>
 
   @if (error()) {
     <p class="testimonial-review__error" role="alert">{{ error() }}</p>
@@ -7,15 +31,17 @@
 
   @if (loading()) {
     <p class="testimonial-review__hint">Cargando comentarios...</p>
-  } @else if (pending().length === 0) {
+  } @else if (items().length === 0) {
     <div class="testimonial-review__empty">
-      <span class="material-symbols-outlined">task_alt</span>
-      <p>No hay comentarios pendientes de revisión.</p>
+      <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
+      <p>
+        {{ list() === 'pending' ? 'No hay comentarios por revisar.' : 'Todavía no hay comentarios publicados.' }}
+      </p>
     </div>
   } @else {
     <div class="testimonial-review__list">
-      @for (item of pending(); track item.id) {
-        <div class="review-item">
+      @for (item of items(); track item.id) {
+        <article class="review-item">
           <div class="review-item__head">
             <div>
               <p class="review-item__name">{{ item.name }}</p>
@@ -27,26 +53,38 @@
           <p class="review-item__comment">{{ item.comment }}</p>
 
           <div class="review-item__actions">
-            <button
-              type="button"
-              class="review-item__btn review-item__btn--reject"
-              [disabled]="actingOn().has(item.id)"
-              (click)="onReject(item.id)"
-            >
-              <span class="material-symbols-outlined">close</span>
-              Rechazar
-            </button>
-            <button
-              type="button"
-              class="review-item__btn review-item__btn--approve"
-              [disabled]="actingOn().has(item.id)"
-              (click)="onApprove(item.id)"
-            >
-              <span class="material-symbols-outlined">check</span>
-              Aprobar
-            </button>
+            @if (list() === 'pending') {
+              <button
+                type="button"
+                class="review-item__btn review-item__btn--reject"
+                [disabled]="actingOn().has(item.id)"
+                (click)="onReject(item)"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                Rechazar
+              </button>
+              <button
+                type="button"
+                class="review-item__btn review-item__btn--approve"
+                [disabled]="actingOn().has(item.id)"
+                (click)="onApprove(item)"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">check</span>
+                Publicar
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="review-item__btn review-item__btn--reject"
+                [disabled]="actingOn().has(item.id)"
+                (click)="onHide(item)"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">visibility_off</span>
+                Ocultar de la página
+              </button>
+            }
           </div>
-        </div>
+        </article>
       }
     </div>
   }

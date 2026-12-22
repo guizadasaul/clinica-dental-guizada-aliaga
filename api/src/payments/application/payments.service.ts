@@ -21,6 +21,7 @@ import { BookingConfirmationRepository } from '../domain/BookingConfirmationRepo
 import type { IBookingConfirmationRepository } from '../domain/BookingConfirmationRepository.js';
 import { HoldExpiryScheduler } from './hold-expiry-scheduler.service.js';
 import { QrChargeReconciler } from '../../finances/application/qr-charge-reconciler.service.js';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 export interface CheckoutResult {
   qrId: string;
@@ -49,6 +50,7 @@ export class PaymentsService {
     private readonly confirmationRepo: IBookingConfirmationRepository,
     private readonly holdExpiryScheduler: HoldExpiryScheduler,
     private readonly qrChargeReconciler: QrChargeReconciler,
+    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   async checkout(appointmentId: string): Promise<CheckoutResult> {
@@ -198,6 +200,12 @@ export class PaymentsService {
       return;
     }
 
+    // CLI-257: la línea del presupuesto lleva el tratamiento de la cita o, si
+    // no tiene, la consulta por defecto (la que se cobró al reservar).
+    const treatmentId =
+      appointment.treatmentId ??
+      (await this.treatmentRepo.findDefaultConsultation())?.id ??
+      null;
     const confirmed = await this.confirmationRepo.confirmPaidBooking({
       appointmentId: appointment.id,
       paidAt: statusResult.payment?.paidAt ?? new Date(),
@@ -208,11 +216,15 @@ export class PaymentsService {
       guestLastNameMaternal: appointment.guestLastNameMaternal,
       guestPhone: appointment.guestPhone,
       guestEmail: appointment.guestEmail,
+      treatmentId,
     });
     if (!confirmed) {
       this.logger.debug(
         `Confirmación duplicada ignorada para appointmentId=${appointment.id}`,
       );
+      return;
     }
+    // Aviso push al doctor (nueva cita) y al paciente con cuenta (pago).
+    void this.notificationEvents.bookingConfirmed(appointment.id);
   }
 }

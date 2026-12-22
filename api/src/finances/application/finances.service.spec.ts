@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   NotFoundException,
   ServiceUnavailableException,
@@ -10,6 +9,7 @@ import type { QuotesService } from '../../quotes/application/quotes.service';
 import type { IQuoteRepository } from '../../quotes/domain/QuoteRepository';
 import type { Quote } from '../../quotes/domain/Quote';
 import type { QrCharge } from '../../quotes/domain/QrCharge';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 const NOW = new Date('2026-09-27T12:00:00Z');
 
@@ -69,11 +69,13 @@ describe('FinancesService', () => {
     getQrStatus: jest.fn(),
     cancelQr: jest.fn(),
   };
+  const notificationEvents = { qrChargePaid: jest.fn() };
   const service = new FinancesService(
     quotesService as unknown as QuotesService,
     quoteRepo as unknown as IQuoteRepository,
     readRepo,
     gateway,
+    notificationEvents as unknown as NotificationEvents,
   );
 
   beforeEach(() => jest.resetAllMocks());
@@ -94,43 +96,55 @@ describe('FinancesService', () => {
       );
     });
 
-    it('elige el presupuesto activo aunque haya uno pagado más nuevo', async () => {
+    it('devuelve todos los presupuestos: el pagado y el nuevo (CLI-265)', async () => {
       readRepo.findPatientName.mockResolvedValue('Ana Pérez');
-      const active = quote({ id: 'active' });
-      quotesService.findByPatient.mockResolvedValue([
-        quote({ id: 'paid', status: 'paid' }),
-        active,
-      ]);
+      const fresh = quote({ id: 'fresh' });
+      const paid = quote({ id: 'paid', status: 'paid' });
+      quotesService.findByPatient.mockResolvedValue([fresh, paid]);
 
       await expect(service.getPatientDetail('patient-1')).resolves.toEqual({
         patientId: 'patient-1',
         patientName: 'Ana Pérez',
-        quote: active,
+        quotes: [fresh, paid],
       });
     });
 
-    it('sin activo usa el más reciente; sin presupuestos, null', async () => {
+    it('sin presupuestos, una lista vacía', async () => {
       readRepo.findPatientName.mockResolvedValue('Ana Pérez');
-      const paid = quote({ id: 'paid', status: 'paid' });
-      quotesService.findByPatient
-        .mockResolvedValueOnce([paid])
-        .mockResolvedValueOnce([]);
+      quotesService.findByPatient.mockResolvedValue([]);
 
-      expect((await service.getPatientDetail('patient-1')).quote).toBe(paid);
-      expect((await service.getPatientDetail('patient-1')).quote).toBeNull();
+      expect((await service.getPatientDetail('patient-1')).quotes).toEqual([]);
     });
   });
 
-  describe('createQrCharge', () => {
-    it('genera el QR en BANECO y guarda el cobro', async () => {
-      quotesService.findById.mockResolvedValue(quote());
+  describe('createQrCharge (CLI-261: el doctor elige los tratamientos)', () => {
+    const withLines = () =>
+      quote({
+        items: [{ id: 'item-1', applicationGroupId: null }] as Quote['items'],
+        lines: [
+          {
+            key: 'item-1',
+            treatmentName: 'Resina',
+            toothNumbers: [16],
+            total: 300,
+            paid: 150,
+            pending: 150,
+            performedAt: null,
+          },
+        ],
+      });
+
+    it('genera el QR en BANECO por el saldo de lo elegido y lo guarda como del doctor', async () => {
+      quotesService.findById.mockResolvedValue(withLines());
       gateway.generateQr.mockResolvedValue({
         qrId: 'qr-1',
         qrImageBase64: 'img',
       });
       quoteRepo.createQrCharge.mockResolvedValue(charge());
 
-      await expect(service.createQrCharge('quote-1', 150)).resolves.toEqual({
+      await expect(
+        service.createQrCharge('quote-1', ['item-1']),
+      ).resolves.toEqual({
         chargeId: 'charge-1',
         quoteId: 'quote-1',
         amount: 150,
@@ -150,15 +164,16 @@ describe('FinancesService', () => {
         qrId: 'qr-1',
         transactionId: params.transactionId,
         qrImageBase64: 'img',
-        lines: undefined,
+        origin: 'doctor',
+        lines: [{ quoteItemId: 'item-1', amount: 150 }],
       });
     });
 
-    it('400 si el monto supera el saldo, sin llamar a BANECO', async () => {
-      quotesService.findById.mockResolvedValue(quote({ balance: 100 }));
+    it('422 si el tratamiento no es de este presupuesto, sin llamar a BANECO', async () => {
+      quotesService.findById.mockResolvedValue(withLines());
 
-      await expect(service.createQrCharge('quote-1', 150)).rejects.toThrow(
-        BadRequestException,
+      await expect(service.createQrCharge('quote-1', ['otro'])).rejects.toThrow(
+        UnprocessableEntityException,
       );
       expect(gateway.generateQr).not.toHaveBeenCalled();
     });
@@ -232,6 +247,7 @@ describe('FinancesService', () => {
         quote: updated,
       });
       expect(quoteRepo.settleQrCharge).toHaveBeenCalledWith('charge-1');
+      expect(notificationEvents.qrChargePaid).toHaveBeenCalledWith('charge-1');
     });
 
     it('si otra verificación simultánea ya lo registró, devuelve el presupuesto actual', async () => {
@@ -244,6 +260,8 @@ describe('FinancesService', () => {
         status: 'paid',
         quote: quote(),
       });
+      // El aviso lo mandó la verificación que sí lo registró.
+      expect(notificationEvents.qrChargePaid).not.toHaveBeenCalled();
     });
   });
 
@@ -489,6 +507,7 @@ describe('FinancesService', () => {
         expect.objectContaining({
           quoteId: 'quote-1',
           amount: 500.5,
+          origin: 'patient',
           lines: [
             { quoteItemId: 'item-1', amount: 300 },
             { applicationGroupId: 'group-1', amount: 200.5 },

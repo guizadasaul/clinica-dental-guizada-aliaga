@@ -1,0 +1,179 @@
+@if (band(); as current) {
+  <section class="band" [class.band--compact]="current.compact" [attr.aria-label]="current.ariaLabel">
+    @for (row of current.rows; track row.key) {
+      @if (row.pauseBefore) {
+        <p class="band__pause">{{ row.pauseBefore }}</p>
+      }
+      @if (row.kind === 'off') {
+        <div class="band__off">
+          <p class="band__off-label">{{ row.label }}</p>
+          <div class="band__chips">
+            @for (a of row.appointments; track a.id) {
+              <button
+                type="button"
+                class="chip"
+                [class.chip--done]="a.state === 'attended' || a.state === 'no_show'"
+                [class.chip--now]="a.state === 'now'"
+                [attr.data-appointment]="a.id"
+                [attr.aria-label]="a.ariaLabel"
+                [attr.aria-pressed]="a.id === selectedId()"
+                (click)="picked.emit(a.id)"
+                (keydown)="onKeydown($event, a.id)"
+              >
+                <span class="chip__in" aria-hidden="true">
+                  <span class="chip__time">{{ a.time }}</span>
+                  <span class="chip__dot">·</span>
+                  <span class="chip__name">{{ a.name }}</span>
+                  <span class="chip__first">{{ a.firstName || a.name }}</span>
+                  @if (a.mark; as mark) {
+                    <span class="chip__mark chip__mark--{{ mark.kind }}">{{ mark.short }}</span>
+                  }
+                </span>
+              </button>
+            }
+          </div>
+        </div>
+      } @else {
+        <div
+          class="band__row"
+          [class.band__row--marked]="markerOf(current, row) !== null"
+          [style.--cols]="row.gridColumns"
+          [style.--stack]="row.stack"
+        >
+          <p class="band__range">{{ row.rangeLabel }}</p>
+          <div class="band__hours" aria-hidden="true">
+            @for (hour of row.hours; track hour; let i = $index) {
+              <span class="band__hour" [class.band__hour--covered]="hourCovered(current, row, i)">{{ hour }}</span>
+            }
+          </div>
+          <div class="band__track">
+            @for (cell of row.cells; track cell.key) {
+              @switch (cell.kind) {
+                @case ('appointments') {
+                  <div
+                    class="cell"
+                    [class.cell--stacked]="depth(cell) > 1"
+                    [class.cell--deep]="depth(cell) > 2"
+                    [style.grid-column]="cell.colStart + ' / span ' + cell.colSpan"
+                  >
+                    @for (a of cell.appointments; track a.id) {
+                      <button
+                        type="button"
+                        class="slot"
+                        [class.slot--done]="a.state === 'attended' || a.state === 'no_show'"
+                        [class.slot--now]="a.state === 'now'"
+                        [attr.data-appointment]="a.id"
+                        [attr.aria-label]="a.ariaLabel"
+                        [attr.aria-pressed]="a.id === selectedId()"
+                        (click)="picked.emit(a.id)"
+                        (keydown)="onKeydown($event, a.id)"
+                      >
+                        <span class="slot__in" aria-hidden="true">
+                          <span class="slot__time">
+                            {{ a.time }}
+                            @if (a.durationLabel) {
+                              <span class="slot__duration">· {{ a.durationLabel }}</span>
+                            }
+                          </span>
+                          <span class="slot__short">
+                            @if (a.initials) {
+                              {{ a.initials }}
+                            } @else {
+                              <span class="material-symbols-outlined">person</span>
+                            }
+                          </span>
+                          <span class="slot__first">{{ a.firstName || a.name }}</span>
+                          <span class="slot__name">{{ a.name }}</span>
+                          @if (a.mark; as mark) {
+                            <span class="slot__mark slot__mark--{{ mark.kind }}">
+                              @if (iconOf(mark.kind); as icon) {
+                                <span class="material-symbols-outlined slot__mark-icon">{{ icon }}</span>
+                              }
+                              @if (mark.short === mark.label) {
+                                {{ mark.label }}
+                              } @else {
+                                <span class="slot__mark-long">{{ mark.label }}</span>
+                                <span class="slot__mark-short">{{ mark.short }}</span>
+                              }
+                            </span>
+                            <span class="slot__sign slot__sign--{{ mark.kind }}">
+                              @if (mark.kind === 'owes') {
+                                Bs
+                              } @else if (iconOf(mark.kind); as icon) {
+                                <span class="material-symbols-outlined">{{ icon }}</span>
+                              }
+                            </span>
+                          }
+                        </span>
+                      </button>
+                    }
+                    @if (cell.moreLabel; as more) {
+                      <a
+                        class="cell__more"
+                        [routerLink]="current.agendaLink.route"
+                        [queryParams]="current.agendaLink.queryParams"
+                        [attr.aria-label]="more + ' a esta hora. Abrir la agenda del día'"
+                      >
+                        {{ more }}
+                      </a>
+                    }
+                  </div>
+                }
+                @case ('free') {
+                  <div
+                    class="free"
+                    [class.free--open]="cell.book"
+                    [style.grid-column]="cell.colStart + ' / span ' + cell.colSpan"
+                  >
+                    <span class="free__label" aria-hidden="true">{{ cell.label }}</span>
+                    <span class="visually-hidden">{{ cell.ariaLabel }}</span>
+                    @if (cell.book; as book) {
+                      <a
+                        class="free__book"
+                        [routerLink]="book.route"
+                        [queryParams]="book.queryParams"
+                        [attr.aria-label]="cell.bookLabel"
+                      >
+                        <span class="material-symbols-outlined free__book-icon" aria-hidden="true">add</span>
+                        <span class="free__book-text">Agendar una cita</span>
+                        <span class="free__book-short">{{ cell.label }}</span>
+                      </a>
+                    }
+                  </div>
+                }
+                @case ('blocked') {
+                  <div class="blocked" [style.grid-column]="cell.colStart + ' / span ' + cell.colSpan">
+                    <span class="material-symbols-outlined blocked__icon" aria-hidden="true">event_busy</span>
+                    <span class="blocked__label" aria-hidden="true">{{ cell.label }}</span>
+                    <span class="visually-hidden">{{ cell.ariaLabel }}</span>
+                  </div>
+                }
+              }
+            }
+            @if (markerOf(current, row); as marker) {
+              <span
+                class="needle"
+                [class.needle--start]="atStart(marker)"
+                [class.needle--end]="atEnd(marker)"
+                [style.left.%]="marker.gridFraction * 100"
+                aria-hidden="true"
+              >
+                <span class="needle__label">{{ marker.label }}</span>
+              </span>
+            }
+          </div>
+        </div>
+      }
+    }
+  </section>
+} @else {
+  <section class="band band--loading" aria-busy="true" aria-label="Cargando tu jornada de hoy">
+    <div class="band__row" [style.--cols]="skeleton.length">
+      <div class="band__track">
+        @for (cell of skeleton; track cell) {
+          <span class="band__skeleton"></span>
+        }
+      </div>
+    </div>
+  </section>
+}

@@ -1,53 +1,56 @@
 import {
-  Component,
   ChangeDetectionStrategy,
+  Component,
   computed,
+  effect,
   inject,
+  input,
+  linkedSignal,
   signal,
+  untracked,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DecimalPipe } from '@angular/common';
+import { Router } from '@angular/router';
 import { catchError, debounceTime, map, merge, of, Subject, switchMap } from 'rxjs';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { FinancesService } from '../../services/finances.service';
-import type { PatientBalance, PatientFinanceDetail } from '../../models/finance.model';
-import type { Quote } from '../../../quotes/models/quote.model';
-import { groupQuoteLines, paymentMethodLabel } from '../../../quotes/utils/quote-lines';
+import type { PatientBalance } from '../../models/finance.model';
 import { PaginationComponent, PAGE_SIZE } from '../../../../shared/ui/pagination/pagination';
-import { ScrollIntoViewOnMobileDirective } from '../../../../shared/directives/scroll-into-view-on-mobile.directive';
 import { clampPage, pageSlice } from '../../../../shared/utils/pagination.util';
-import { RegisterPaymentComponent } from '../register-payment/register-payment';
+import { PatientFinancePanelComponent } from '../patient-finance-panel/patient-finance-panel';
 
 type ListState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; patients: PatientBalance[] };
-type DetailState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'error' }
-  | { status: 'ready'; detail: PatientFinanceDetail };
 
 const SEARCH_DEBOUNCE_MS = 250;
 
+/** Primero quien más debe; los que están al día, en el orden de la API (último tratamiento primero). */
+function byDebt(patients: PatientBalance[]): PatientBalance[] {
+  const owing = patients.filter((p) => p.balance > 0);
+  owing.sort((a, b) => b.balance - a.balance);
+  return [...owing, ...patients.filter((p) => p.balance <= 0)];
+}
+
 /**
- * Finanzas del doctor (CLI-160): elegir un paciente con presupuesto activo,
- * ver cuánto debe y registrar pagos en efectivo o con QR BANECO.
+ * Finanzas del doctor (CLI-160): quién debe y cuánto, y cobrar. La búsqueda y
+ * el paciente elegido van en la URL (?q=, ?paciente=): en el celular, elegir
+ * un paciente reemplaza la lista y Atrás vuelve a ella tal como estaba.
  */
 @Component({
   selector: 'app-finances-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    PageHeaderComponent,
-    DecimalPipe,
-    DatePipe,
-    RegisterPaymentComponent,
-    PaginationComponent,
-    ScrollIntoViewOnMobileDirective,
-  ],
+  imports: [PageHeaderComponent, DecimalPipe, PaginationComponent, PatientFinancePanelComponent],
   templateUrl: './finances-page.html',
   styleUrl: './finances-page.scss',
 })
 export class FinancesPageComponent {
   private readonly financesService = inject(FinancesService);
+  private readonly router = inject(Router);
+
+  /** ?q= y ?paciente= de la URL. */
+  readonly q = input<string | undefined>(undefined);
+  readonly paciente = input<string | undefined>(undefined);
 
   protected readonly search = signal('');
   /** Fuerza recargar la lista tras un pago (el saldo cambió). */
@@ -70,7 +73,7 @@ export class FinancesPageComponent {
 
   protected readonly patients = computed(() => {
     const state = this.list();
-    return state.status === 'ready' ? state.patients : [];
+    return state.status === 'ready' ? byDebt(state.patients) : [];
   });
 
   /** Página pedida; la que se ve se ajusta si la lista se achicó (CLI-204). */
@@ -82,54 +85,47 @@ export class FinancesPageComponent {
     pageSlice(this.patients(), this.currentPage(), PAGE_SIZE),
   );
 
+  /** El paciente abierto: cambia al instante al tocarlo y sigue a la URL (Atrás, recargar). */
+  protected readonly selectedId = linkedSignal(() => this.paciente() ?? null);
+
+  constructor() {
+    // Al entrar (o volver con Atrás) la búsqueda sale de la URL.
+    effect(() => {
+      const fromUrl = this.q() ?? '';
+      untracked(() => {
+        if (fromUrl !== this.search()) {
+          this.search.set(fromUrl);
+        }
+      });
+    });
+  }
+
   protected onSearch(value: string): void {
     this.search.set(value);
     this.requestedPage.set(1);
+    // replaceUrl: escribir no llena el historial de entradas.
+    void this.router.navigate([], {
+      queryParams: { q: value.trim() || null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   protected goToPage(page: number): void {
     this.requestedPage.set(page);
   }
 
-  protected readonly selectedId = signal<string | null>(null);
-  protected readonly detailState = signal<DetailState>({ status: 'idle' });
-  protected readonly paying = signal(false);
-  protected readonly lastPaymentNotice = signal<string | null>(null);
-
-  protected readonly detail = computed(() => {
-    const state = this.detailState();
-    return state.status === 'ready' ? state.detail : null;
-  });
-
-  protected readonly lines = computed(() => groupQuoteLines(this.detail()?.quote?.items ?? []));
-
-  /** Más recientes primero. */
-  protected readonly payments = computed(() =>
-    [...(this.detail()?.quote?.payments ?? [])].sort((a, b) =>
-      b.paymentDate.localeCompare(a.paymentDate),
-    ),
-  );
-
-  protected readonly methodLabel = paymentMethodLabel;
-
   protected onSelect(patientId: string): void {
     this.selectedId.set(patientId);
-    this.paying.set(false);
-    this.lastPaymentNotice.set(null);
-    this.detailState.set({ status: 'loading' });
-    this.financesService.getPatientDetail(patientId).subscribe({
-      next: (detail) => this.detailState.set({ status: 'ready', detail }),
-      error: () => this.detailState.set({ status: 'error' }),
-    });
+    void this.router.navigate([], { queryParams: { paciente: patientId }, queryParamsHandling: 'merge' });
   }
 
-  protected onPaid(quote: Quote): void {
-    const detail = this.detail();
-    if (!detail) { return; }
-    const paid = quote.totalPaid - (detail.quote?.totalPaid ?? 0);
-    this.detailState.set({ status: 'ready', detail: { ...detail, quote } });
-    this.paying.set(false);
-    this.lastPaymentNotice.set(`Pago de Bs. ${paid.toFixed(2)} registrado.`);
+  protected backToList(): void {
+    this.selectedId.set(null);
+    void this.router.navigate([], { queryParams: { paciente: null }, queryParamsHandling: 'merge' });
+  }
+
+  protected onPaid(): void {
     this.reloadList$.next();
   }
 }

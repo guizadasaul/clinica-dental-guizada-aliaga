@@ -1,234 +1,87 @@
-// ─── Admin Dashboard ────────────────────────────────────────────────────────
+@use 'panel';
 
 .admin {
-  padding: var(--space-8) var(--space-8) var(--space-12);
-  max-width: 1000px;
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
+  max-width: 1200px;
+  padding: var(--space-8) var(--space-8) var(--space-12);
 
   @media (max-width: 767px) {
-    padding: var(--space-6) var(--space-4) var(--space-10);
     gap: var(--space-6);
+    padding: var(--space-6) var(--space-4) var(--space-10);
   }
-}
-
-// ─── Header ──────────────────────────────────────────────────────────────────
-
-.admin__header {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: var(--space-8) var(--space-8);
-  background: var(--color-navy);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(ellipse at 80% 50%, rgb(232 152 88 / 0.15) 0%, transparent 60%);
-    pointer-events: none;
-  }
-}
-
-.admin__greeting {
-  position: relative;
-  z-index: 1;
-}
-
-.admin__date {
-  font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  color: var(--color-primary-light);
-  text-transform: capitalize;
-  letter-spacing: 0.04em;
-  margin: 0 0 var(--space-2);
 }
 
 .admin__title {
-  font-family: var(--font-headline);
-  font-size: var(--font-size-3xl);
-  color: #fff;
-  margin: 0 0 var(--space-2);
-  line-height: 1.2;
-
-  @media (max-width: 767px) {
-    font-size: var(--font-size-2xl);
-  }
+  @include panel.screen-title;
 }
 
-.admin__subtitle {
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  color: rgb(255 255 255 / 0.55);
-  margin: 0;
-}
-
-.admin__header-deco {
-  height: 4rem;
-  opacity: 0.3;
-  align-self: center;
-  flex-shrink: 0;
-
-  @media (max-width: 600px) {
-    display: none;
-  }
-}
-
-// ─── Section ─────────────────────────────────────────────────────────────────
-
-.admin__section {
+.admin__review {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
-// ─── Reportes rápidos (CLI-197) ──────────────────────────────────────────────
-
-.admin__section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-
-  .section-title {
-    margin: 0;
-  }
-}
-
-.admin__section-sub {
-  margin: var(--space-1) 0 0;
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-
-.admin__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: #fff;
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-tertiary);
-  cursor: pointer;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-
-  .material-symbols-outlined {
-    font-size: 18px;
-  }
-
-  &:hover {
-    border-color: var(--color-tertiary);
-    box-shadow: var(--shadow-sm);
-  }
-}
-
-.kpi-grid {
+.admin__review-list {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 
-  @media (max-width: 900px) {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  @media (max-width: 480px) {
+  @media (max-width: 640px) {
     grid-template-columns: 1fr;
   }
 }
 
-.kpi-skeleton {
-  height: 128px;
-  border-radius: var(--radius-xl);
-  background: linear-gradient(90deg, var(--color-surface-dim) 0%, var(--color-surface) 50%, var(--color-surface-dim) 100%);
-  background-size: 200% 100%;
-  animation: kpi-shimmer 1.4s ease-in-out infinite;
+// Cada pendiente se toca y lleva a su lista.
+.admin__review-item {
+  @include panel.surface;
+  @extend %press;
 
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-
-@keyframes kpi-shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
-
-.admin__banner {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  min-height: 64px;
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--color-error-light);
-  color: var(--color-error);
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-}
+  color: var(--color-text);
+  text-decoration: none;
 
-.admin__retry {
-  margin-left: auto;
-  border: none;
-  background: transparent;
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-error);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-// ─── Coming soon ─────────────────────────────────────────────────────────────
-
-.coming-soon {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-12) var(--space-8);
-  background: #fff;
-  border: 1.5px dashed var(--color-border);
-  border-radius: var(--radius-xl);
-  text-align: center;
-  gap: var(--space-2);
-}
-
-.coming-soon__icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: var(--color-primary-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: var(--space-2);
-
-  .material-symbols-outlined {
-    font-size: 32px;
-    color: var(--color-primary);
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
   }
 }
 
-.coming-soon__text {
-  font-family: var(--font-body);
-  font-size: var(--font-size-base);
-  font-weight: 600;
+.admin__review-count {
+  min-width: 2ch;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-2xl);
+  font-variant-numeric: tabular-nums;
   color: var(--color-text);
-  margin: 0;
 }
 
-.coming-soon__sub {
-  font-family: var(--font-body);
+.admin__review-label {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.admin__review-go {
+  color: var(--color-text-muted);
+}
+
+.admin__clear {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  margin: 0;
+
+  .material-symbols-outlined {
+    color: #166534;
+  }
 }

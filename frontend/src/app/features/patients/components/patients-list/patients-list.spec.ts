@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { FinancesService } from '../../../finances/services/finances.service';
 import { signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 import { PatientsListComponent } from './patients-list';
@@ -86,6 +88,7 @@ function setup(
   patients: PatientWithUser[] = [fakePatientWithUser()],
   doctors: Doctor[] = [DOCTOR_A, DOCTOR_B],
   authService = createAuthServiceStub(),
+  balances: { patientId: string; balance: number }[] = [],
 ) {
   const patientsService = {
     getAll: vi.fn().mockReturnValue(of(patients)),
@@ -95,9 +98,12 @@ function setup(
   const resetLinks = {
     createLink: vi.fn().mockReturnValue(of({ whatsappUrl: 'https://wa.me/59170011122?text=x' })),
   };
+  const financesService = { listPatients: vi.fn().mockReturnValue(of(balances)) };
   TestBed.configureTestingModule({
     imports: [PatientsListComponent],
     providers: [
+      provideRouter([]),
+      { provide: FinancesService, useValue: financesService },
       { provide: PatientsService, useValue: patientsService },
       { provide: BookingService, useValue: bookingService },
       { provide: AuthService, useValue: authService },
@@ -166,32 +172,38 @@ describe('PatientsListComponent', () => {
     expect(patientsService.getAll).toHaveBeenLastCalledWith(undefined);
   });
 
-  it('"Nuevo diagnóstico" vive en el menú ⋮, no en la fila, y emite el id del paciente (CLI-113)', async () => {
+  it('el menú ⋮ queda solo para lo raro: lo del paciente está en su ficha', async () => {
     const { fixture } = setup();
     await settle(fixture);
-    const emitted: string[] = [];
-    fixture.componentInstance.newDiagnosis.subscribe((id) => emitted.push(id));
-
-    const rowButtons = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.patients-list__btn')];
-    expect(rowButtons.some((b) => b.textContent?.includes('Nuevo diagnóstico'))).toBe(false);
 
     el<HTMLButtonElement>(fixture, '.patients-list__menu-trigger').click();
     await settle(fixture);
     const items = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.patients-list__menu-item')];
     expect(items.map((i) => i.textContent?.trim())).toEqual([
-      expect.stringContaining('Nuevo diagnóstico'),
-      expect.stringContaining('Corregir diagnóstico actual'),
-      expect.stringContaining('Ver historia clínica'),
-      expect.stringContaining('Registrar tratamiento'),
-      expect.stringContaining('Hacer presupuesto'),
       expect.stringContaining('Link para nueva contraseña'),
       expect.stringContaining('Eliminar paciente'),
     ]);
+  });
 
-    items[0].click();
+  it('el nombre lleva a la ficha y el teléfono se puede tocar para llamar', async () => {
+    const { fixture } = setup();
     await settle(fixture);
-    expect(emitted).toEqual(['patient-1']);
-    expect(el(fixture, '.patients-list__menu')).toBeFalsy();
+
+    expect(el<HTMLAnchorElement>(fixture, '.patients-list__name-link').getAttribute('href')).toBe('/dashboard/pacientes/patient-1');
+    expect(el<HTMLAnchorElement>(fixture, '.patients-list__phone').getAttribute('href')).toBe('tel:+59170011122');
+  });
+
+  it('muestra cuánto debe cada paciente, o que está al día', async () => {
+    const { fixture } = setup(
+      [fakePatientWithUser(), fakePatientWithUser({ userId: 'user-2', patient: { ...fakePatientWithUser().patient!, id: 'patient-2' } })],
+      undefined,
+      undefined,
+      [{ patientId: 'patient-1', balance: 150 }],
+    );
+    await settle(fixture);
+
+    const cells = [...(fixture.nativeElement as HTMLElement).querySelectorAll('[data-label="Saldo"]')].map((c) => c.textContent?.trim());
+    expect(cells).toEqual(['Debe Bs. 150.00', 'Al día']);
   });
 });
 
@@ -287,37 +299,29 @@ describe('PatientsListComponent — búsqueda, acciones y menú', () => {
     expect(started).toEqual(['user-3']);
   });
 
-  it('sin diagnóstico ni cuenta ofrece registrar el diagnóstico y mandar la invitación', async () => {
+  it('sin diagnóstico, la acción de la fila es registrarlo', async () => {
     const patient = fakePatientWithUser({ dentalExamsCount: 0, hasAccount: false });
     const { fixture } = setup([patient]);
     await settle(fixture);
     const diagnosed: unknown[] = [];
-    const invited: unknown[] = [];
     fixture.componentInstance.registerDiagnosis.subscribe((p) => diagnosed.push(p));
-    fixture.componentInstance.sendInvite.subscribe((c) => invited.push(c));
 
     rowButton(fixture, 'Registrar diagnóstico').click();
-    rowButton(fixture, 'Enviar registro').click();
 
     expect(diagnosed).toEqual([patient.patient]);
-    expect(invited).toEqual([
-      { patientId: 'patient-1', firstName: 'Juana', lastNamePaternal: 'Perez', phone: '70011122', email: 'juana@example.com' },
-    ]);
+    expect(rowButton(fixture, 'Tratamiento')).toBeUndefined();
   });
 
-  it('con diagnóstico y cuenta ofrece tratamiento, historial y presupuesto', async () => {
+  it('con diagnóstico, la acción de la fila es el tratamiento, y al lado está la ficha', async () => {
     const { fixture } = setup();
     await settle(fixture);
     const events: string[] = [];
     fixture.componentInstance.registerTreatment.subscribe((id) => events.push(`tratamiento:${id}`));
-    fixture.componentInstance.viewHistory.subscribe((id) => events.push(`historial:${id}`));
-    fixture.componentInstance.buildQuote.subscribe((id) => events.push(`presupuesto:${id}`));
 
     rowButton(fixture, 'Tratamiento').click();
-    rowButton(fixture, 'Historial').click();
-    rowButton(fixture, 'Presupuesto').click();
 
-    expect(events).toEqual(['tratamiento:patient-1', 'historial:patient-1', 'presupuesto:patient-1']);
+    expect(events).toEqual(['tratamiento:patient-1']);
+    expect(rowButton(fixture, 'Ficha').getAttribute('href')).toBe('/dashboard/pacientes/patient-1');
   });
 
   it('en modo solo lectura no muestra acciones', async () => {
@@ -370,7 +374,7 @@ describe('PatientsListComponent — búsqueda, acciones y menú', () => {
     const confirmButton = (fixture: ReturnType<typeof setup>['fixture']) =>
       el<HTMLButtonElement>(fixture, '.delete-modal__btn--danger');
 
-    it('todas las filas tienen el menú ⋮, también una persona sin ficha, con tratamiento y presupuesto deshabilitados', async () => {
+    it('todas las filas tienen el menú ⋮, también una persona sin ficha (solo eliminar)', async () => {
       const { fixture } = setup([
         fakePatientWithUser(),
         fakePatientWithUser({ userId: 'user-3', patient: null, displayName: null }),
@@ -381,14 +385,7 @@ describe('PatientsListComponent — búsqueda, acciones y menú', () => {
       expect(triggers).toHaveLength(2);
       triggers[1].click();
       await settle(fixture);
-      expect(menuItems(fixture).map((i) => i.textContent?.trim())).toEqual([
-        expect.stringContaining('Registrar tratamiento'),
-        expect.stringContaining('Hacer presupuesto'),
-        expect.stringContaining('Eliminar paciente'),
-      ]);
-      const [treatment, quote] = menuItems(fixture) as HTMLButtonElement[];
-      expect(treatment.disabled).toBe(true);
-      expect(quote.disabled).toBe(true);
+      expect(menuItems(fixture).map((i) => i.textContent?.trim())).toEqual([expect.stringContaining('Eliminar paciente')]);
     });
 
     it('en modo solo lectura (panel de admin) no hay menú ni opción de eliminar', async () => {
@@ -496,68 +493,6 @@ describe('PatientsListComponent — búsqueda, acciones y menú', () => {
     });
   });
 
-  // CLI-189: tratamiento y presupuesto solo después de terminar el diagnóstico.
-  describe('tratamiento y presupuesto desde el menú ⋮ (CLI-189)', () => {
-    async function openRowMenu(patients: PatientWithUser[], row = 0) {
-      const context = setup(patients);
-      await settle(context.fixture);
-      const triggers = (context.fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-        '.patients-list__menu-trigger',
-      );
-      triggers[row].click();
-      await settle(context.fixture);
-      const items = [
-        ...(context.fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.patients-list__menu-item'),
-      ];
-      const byLabel = (label: string) => items.find((i) => i.textContent?.includes(label))!;
-      return { ...context, byLabel };
-    }
-
-    const NO_DIAGNOSIS = fakePatientWithUser({ dentalExamsCount: 0 });
-
-    it('sin diagnóstico quedan deshabilitados, con la pista, y no emiten nada', async () => {
-      const { fixture, byLabel } = await openRowMenu([NO_DIAGNOSIS]);
-      const emitted: string[] = [];
-      fixture.componentInstance.registerTreatment.subscribe((id) => emitted.push(`t:${id}`));
-      fixture.componentInstance.buildQuote.subscribe((id) => emitted.push(`q:${id}`));
-
-      expect(byLabel('Registrar tratamiento').disabled).toBe(true);
-      expect(byLabel('Hacer presupuesto').disabled).toBe(true);
-      expect(el(fixture, '.patients-list__menu-hint')?.textContent).toContain('terminar el diagnóstico');
-      byLabel('Registrar tratamiento').click();
-      byLabel('Hacer presupuesto').click();
-      expect(emitted).toEqual([]);
-    });
-
-    it('con diagnóstico se habilitan, sin pista, y emiten el id de la ficha', async () => {
-      const { fixture, byLabel } = await openRowMenu([fakePatientWithUser()]);
-      const emitted: string[] = [];
-      fixture.componentInstance.registerTreatment.subscribe((id) => emitted.push(`t:${id}`));
-      fixture.componentInstance.buildQuote.subscribe((id) => emitted.push(`q:${id}`));
-
-      expect(byLabel('Registrar tratamiento').disabled).toBe(false);
-      expect(el(fixture, '.patients-list__menu-hint')).toBeNull();
-      byLabel('Registrar tratamiento').click();
-      fixture.detectChanges();
-      el<HTMLButtonElement>(fixture, '.patients-list__menu-trigger').click();
-      fixture.detectChanges();
-      [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.patients-list__menu-item')]
-        .find((i) => i.textContent?.includes('Hacer presupuesto'))!
-        .click();
-      fixture.detectChanges();
-
-      expect(emitted).toEqual(['t:patient-1', 'q:patient-1']);
-      expect(el(fixture, '.patients-list__menu')).toBeNull();
-    });
-
-    it('un paciente pendiente de cuenta con diagnóstico también puede (no depende de la cuenta)', async () => {
-      const { byLabel } = await openRowMenu([fakePatientWithUser({ hasAccount: false })]);
-
-      expect(byLabel('Registrar tratamiento').disabled).toBe(false);
-      expect(byLabel('Hacer presupuesto').disabled).toBe(false);
-    });
-  });
-
   describe('menú ⋮', () => {
     async function openMenu() {
       const context = setup();
@@ -632,24 +567,6 @@ describe('PatientsListComponent — búsqueda, acciones y menú', () => {
 
       window.dispatchEvent(new Event('scroll'));
 
-      expect(el(fixture, '.patients-list__menu')).toBeNull();
-    });
-
-    it('"Corregir diagnóstico actual" y "Ver historia clínica" emiten y cierran el menú', async () => {
-      const { fixture } = await openMenu();
-      const events: unknown[] = [];
-      fixture.componentInstance.openOdontogram.subscribe((id) => events.push(id));
-      fixture.componentInstance.viewClinicalRecord.subscribe((p) => events.push(p.id));
-      const items = () => [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.patients-list__menu-item')];
-
-      items()[1].click();
-      fixture.detectChanges();
-      el<HTMLButtonElement>(fixture, '.patients-list__menu-trigger').click();
-      fixture.detectChanges();
-      items()[2].click();
-      fixture.detectChanges();
-
-      expect(events).toEqual(['patient-1', 'patient-1']);
       expect(el(fixture, '.patients-list__menu')).toBeNull();
     });
   });

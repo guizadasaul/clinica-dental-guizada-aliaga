@@ -91,6 +91,8 @@
     align-items: center;
     gap: var(--space-3);
     padding: 0.625rem 0.875rem 0.625rem 1rem;
+    width: max-content;
+    max-width: calc(100vw - 2rem);
     border-radius: var(--radius-full);
     background: var(--color-text);
     color: var(--color-cream);
@@ -99,6 +101,19 @@
 
     .material-symbols-outlined {
       font-size: 1.125rem;
+    }
+
+    // Celular: una franja a lo ancho arriba (con left: 50% se encogía a la
+    // mitad de la pantalla y el texto quedaba de a una palabra por línea).
+    @media (max-width: 767px) {
+      top: var(--space-2);
+      right: var(--space-3);
+      left: var(--space-3);
+      justify-content: space-between;
+      width: auto;
+      max-width: none;
+      border-radius: var(--radius-xl);
+      transform: none;
     }
   }
 
@@ -123,8 +138,9 @@
   &__followup {
     position: fixed;
     right: var(--space-6);
-    // Por encima del botón flotante del chat, que ocupa la esquina.
-    bottom: calc(var(--space-6) + 4.5rem);
+    // Por encima del botón flotante del chat, que ocupa la esquina (y en el
+    // celular está sobre la barra inferior).
+    bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-6) + 4.5rem + env(safe-area-inset-bottom, 0px));
     z-index: 50;
     display: flex;
     flex-direction: column;
@@ -181,7 +197,7 @@
   // Flotante: si empujara la grilla, al desaparecer la movería bajo el cursor.
   &__notice {
     position: fixed;
-    bottom: var(--space-6);
+    bottom: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
     left: 50%;
     z-index: 50;
     transform: translateX(-50%);
@@ -268,8 +284,14 @@
 }
 
 .agenda-grid {
+  // Alto del encabezado de los días: lo usan el encabezado y la columna del
+  // fin de semana, que se pega justo debajo (con dos medidas distintas el
+  // encabezado tapaba la primera cita del sábado).
+  --agenda-header-h: 4.25rem;
+
   display: grid;
   max-height: calc(100vh - 130px);
+  max-height: calc(100dvh - 130px); // iOS Safari: sin la barra del navegador
   overflow: auto;
   position: relative;
 }
@@ -288,7 +310,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  min-height: 3.375rem;
+  height: var(--agenda-header-h);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -348,18 +370,15 @@
   position: relative;
   border-left: 1px solid var(--color-border);
 
-  &--today {
-    background: rgb(232 152 88 / 0.04);
-  }
-
   // Sábado y domingo apilados (CLI-192): la columna se queda a la vista, bajo el
   // encabezado fijo, con el alto del área visible de la grilla; cada panel
   // toma la mitad y scrollea por su cuenta.
   &--split {
     position: sticky;
-    top: 3.375rem;
+    top: var(--agenda-header-h);
     align-self: start;
-    height: calc(100vh - 130px - 3.375rem);
+    height: calc(100vh - 130px - var(--agenda-header-h));
+    height: calc(100dvh - 130px - var(--agenda-header-h));
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -443,9 +462,11 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  // Desde arriba: si la cita es muy corta, lo que se recorta es la segunda
+  // línea y nunca el nombre (centrado, se cortaban las dos por la mitad).
+  justify-content: flex-start;
   gap: 0.0625rem;
-  padding: 0.1875rem 0.5rem;
+  padding: 0.25rem 0.5rem;
   border: none;
   border-left: 3px solid var(--slot-color);
   border-radius: var(--radius-md);
@@ -463,16 +484,12 @@
     cursor: default;
   }
 
-  // CLI-208: el paciente no vino — atenuada y tachada, pero se puede abrir para deshacerlo.
+  // CLI-208: el paciente no vino — blanca y tachada, con el color del doctor en
+  // la barra punteada; se puede abrir para deshacerlo.
   &--no-show {
     border-left-style: dashed;
-    background: repeating-linear-gradient(
-      -45deg,
-      var(--color-gray-50),
-      var(--color-gray-50) 6px,
-      #fff 6px,
-      #fff 12px
-    );
+    background: #fff;
+    box-shadow: inset 0 0 0 1px var(--color-border);
 
     .agenda-slot__patient {
       color: var(--color-text-muted);
@@ -488,32 +505,50 @@
   }
 }
 
-.agenda-slot__time {
-  font-family: var(--font-body);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--slot-color) 75%, #000);
-  white-space: nowrap;
-}
-
 .agenda-slot__patient {
+  flex-shrink: 0;
   font-family: var(--font-body);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
+  line-height: 1.25;
   color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+// Segunda línea: la hora y, si entra, el tratamiento.
+.agenda-slot__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  font-family: var(--font-body);
+  font-size: 0.6875rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.agenda-slot__time {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--slot-color) 75%, #000);
+}
+
+.agenda-slot__treatment {
+  min-width: 0;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .agenda-slot__source {
+  flex-shrink: 0;
   font-size: 0.75rem;
-  vertical-align: -0.125rem;
-  margin-left: 0.125rem;
 }
 
 .agenda-slot__badge {
-  margin-left: 0.25rem;
+  flex-shrink: 0;
   padding: 0 0.375rem;
   border-radius: var(--radius-full);
   background: var(--color-error-light);
@@ -524,8 +559,10 @@
   white-space: nowrap;
 }
 
-// CLI-150: franjas de 30 min detrás de los turnos. Las libres se clickean
-// para agendar; las que caen fuera del horario de atención se sombrean.
+// CLI-150: franjas de 30 min detrás de los turnos; las libres se clickean para
+// agendar. Las libres dentro del horario son un "asiento" en el naranja suave
+// del libre; lo de fuera del horario queda en blanco, sin rótulo (igual se
+// puede agendar, y el lector de pantalla lo dice en cada franja).
 .agenda-cell {
   position: absolute;
   left: 0;
@@ -538,33 +575,36 @@
   background: transparent;
   cursor: pointer;
 
-  &--off {
-    background: repeating-linear-gradient(
-      -45deg,
-      var(--color-surface-dim),
-      var(--color-surface-dim) 4px,
-      transparent 4px,
-      transparent 8px
-    );
-  }
-
-  &--static {
-    pointer-events: none;
-    cursor: default;
-  }
-
-  &:hover,
-  &:focus-visible {
-    background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  &--open::before {
+    content: '';
+    position: absolute;
+    inset: 2px 3px;
+    border-radius: var(--radius-md);
+    background: var(--color-slot-free);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-text);
     outline-offset: -2px;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+    }
+
+    &--open:hover {
+      background: transparent;
+    }
+
+    &--open:hover::before {
+      background: var(--color-primary-light);
+    }
   }
 }
 
 .agenda-cell__plus {
+  position: relative;
   font-size: 1.125rem;
   color: var(--color-text-muted);
   opacity: 0;
@@ -576,7 +616,7 @@
   }
 }
 
-// CLI-195: horario que el doctor apartó (emergencia, curso…): franja rayada sobre las celdas.
+// CLI-195: horario que el doctor apartó (emergencia, curso…): bloque gris liso sobre las celdas.
 .agenda-block {
   position: absolute;
   left: 2px;
@@ -587,15 +627,9 @@
   gap: 0.25rem;
   padding: 0.25rem 0.5rem;
   overflow: hidden;
-  border: 1px solid var(--color-gray-300);
+  border: none;
   border-radius: var(--radius-md);
-  background: repeating-linear-gradient(
-    45deg,
-    var(--color-surface-var),
-    var(--color-surface-var) 6px,
-    var(--color-surface) 6px,
-    var(--color-surface) 12px
-  );
+  background: var(--color-surface-var);
   font-family: var(--font-body);
   font-size: var(--font-size-xs);
   font-weight: 600;
@@ -671,8 +705,8 @@
   }
 
   .agenda__nav-today {
-    min-height: 32px;
-    padding: 0.25rem 0.75rem;
+    min-height: 44px;
+    padding: 0.25rem 1rem;
   }
 
   .agenda__block-btn {
@@ -689,8 +723,12 @@
   }
 
   .agenda-grid--day .agenda-grid__hour-label,
-  .agenda-grid--day .agenda-slot__time {
+  .agenda-grid--day .agenda-slot__meta {
     font-size: var(--font-size-xs);
+  }
+
+  .agenda-grid--day .agenda-slot__patient {
+    font-size: var(--font-size-sm);
   }
 }
 
@@ -749,6 +787,19 @@
 
     &--on {
       background: var(--color-primary);
+    }
+  }
+}
+
+// iOS Safari anterior a 16.2 no conoce color-mix(): sin esto la cita queda
+// transparente sobre las líneas de la grilla. El borde de color la sigue
+// distinguiendo.
+@supports not (color: color-mix(in srgb, red 50%, white)) {
+  .agenda-slot {
+    background: #fff;
+
+    &:hover {
+      background: var(--color-gray-50);
     }
   }
 }

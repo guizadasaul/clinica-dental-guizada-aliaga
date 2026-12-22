@@ -12,15 +12,22 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { catchError, firstValueFrom, map, of } from 'rxjs';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
 import { AppointmentsService } from '../../services/appointments.service';
 import { PatientsService } from '../../../patients/services/patients.service';
 import { TreatmentsService } from '../../../treatments/services/treatments.service';
+import { QuotesService } from '../../../quotes/services/quotes.service';
+import { pendingPlanLines, type PlanLine } from '../../../quotes/utils/treatment-plan';
+import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service';
+import { diagnosisSuggestions } from '../../../treatments/utils/diagnosis-suggestions';
+import type { DentalExam } from '../../../patients/models/dental-exam.model';
+import type { ToothProcedure } from '../../../treatments/models/treatment.model';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { ScrollLockService } from '../../../../shared/services/scroll-lock.service';
 import {
   CatalogPickerComponent,
+  type CatalogPickerExtraGroup,
   type CatalogPickerItem,
 } from '../../../../shared/ui/catalog-picker/catalog-picker';
 import type { AppointmentAgendaItem, DoctorScheduleBlock } from '../../models/appointment.model';
@@ -43,6 +50,12 @@ export const MAX_DURATION = 8 * 60;
 const HOURS_OPTIONS = Array.from({ length: MAX_DURATION / 60 + 1 }, (_, i) => i);
 const MINUTES_OPTIONS = Array.from({ length: 60 / STEP_MINUTES }, (_, i) => i * STEP_MINUTES);
 
+/** CLI-264: hora de inicio y duración elegidas para el paciente nuevo. */
+export interface NewPatientSlot {
+  readonly minutes: number;
+  readonly durationMinutes: number;
+}
+
 /** Otra cita del día, en minutos desde la medianoche, para avisar si la nueva la pisa. */
 export interface BusyInterval {
   readonly start: number;
@@ -56,6 +69,29 @@ const LONG_DATE_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   day: 'numeric',
   month: 'long',
 });
+
+/** CLI-263: prefijo de las opciones del selector que son un pendiente del presupuesto, no un tratamiento del catálogo. */
+const PLAN_PREFIX = 'plan:';
+/** CLI-266: prefijo de las opciones que sugiere el diagnóstico vigente. */
+const DIAGNOSIS_PREFIX = 'diag:';
+
+/** Lo que el doctor tiene a mano del paciente elegido para sugerirle qué agendar (CLI-263, CLI-266). */
+interface PatientContext {
+  readonly planLines: PlanLine[];
+  readonly exam: DentalExam | null;
+  readonly procedures: ToothProcedure[];
+}
+const EMPTY_CONTEXT: PatientContext = { planLines: [], exam: null, procedures: [] };
+
+/** Un tratamiento sugerido (pendiente o por diagnóstico): qué tratamiento es y en qué piezas. */
+interface SuggestionTarget {
+  readonly treatmentId: string;
+  readonly toothNumbers: readonly number[];
+}
+
+function teethLabel(teeth: readonly number[]): string {
+  return `pieza${teeth.length === 1 ? '' : 's'} ${teeth.join(', ')}`;
+}
 
 /** Duración de un tratamiento o de una cita: de 5 en 5 hacia arriba, dentro de lo que se puede agendar (no a 30). */
 function normalizeDuration(minutes: number): number {
@@ -103,6 +139,8 @@ export class BookAppointmentDialogComponent implements OnInit {
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly patientsService = inject(PatientsService);
   private readonly treatmentsService = inject(TreatmentsService);
+  private readonly quotesService = inject(QuotesService);
+  private readonly diagnosesService = inject(DiagnosesService);
   private readonly authService = inject(AuthService);
   private readonly scrollLock = inject(ScrollLockService);
 
@@ -123,7 +161,15 @@ export class BookAppointmentDialogComponent implements OnInit {
    */
   readonly followUpOf = input<AppointmentAgendaItem | null>(null);
 
+  /**
+   * CLI-264: el horario es de hoy y ya empezó — solo para un paciente que
+   * llegó sin cita y se atiende ahora.
+   */
+  readonly walkIn = input(false);
+
   readonly booked = output<AppointmentAgendaItem>();
+  /** CLI-264: registrar un paciente nuevo para este horario; la agenda abre su ficha y después le crea la cita. */
+  readonly newPatient = output<NewPatientSlot>();
   readonly closed = output<void>();
 
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
@@ -142,6 +188,24 @@ export class BookAppointmentDialogComponent implements OnInit {
       catchError(() => of([])),
     ),
     { initialValue: undefined },
+  );
+
+  /** CLI-266: los pacientes que el doctor atendió hace poco, primero; si falla, no hay atajo. */
+  private readonly recentlyTreatedIds = toSignal(
+    this.patientsService.getRecentlyTreatedIds().pipe(catchError(() => of([] as string[]))),
+    { initialValue: [] as string[] },
+  );
+  protected readonly patientShortcuts = computed<CatalogPickerExtraGroup[]>(() => [
+    { id: 'recent', label: 'Atendidos recientemente', itemIds: this.recentlyTreatedIds() },
+  ]);
+
+  /** Qué tratamientos sugiere cada diagnóstico (CLI-119), por código. */
+  private readonly suggestedByCode = toSignal(
+    this.diagnosesService.getCatalog().pipe(
+      map((categories) => new Map(categories.flatMap((c) => c.diagnoses).map((d) => [d.code, d.suggestedTreatmentIds ?? []]))),
+      catchError(() => of(new Map<string, string[]>())),
+    ),
+    { initialValue: new Map<string, string[]>() },
   );
 
   protected readonly patientsLoading = computed(() => this.patients() === undefined);
@@ -167,19 +231,112 @@ export class BookAppointmentDialogComponent implements OnInit {
       .sort((a, b) => a.label.localeCompare(b.label, 'es'));
   });
 
-  protected readonly treatmentOptions = computed<CatalogPickerItem[]>(() =>
-    (this.treatments() ?? []).map((t) => ({
-      id: t.id,
-      label: t.name,
-      groupId: t.categoryCode,
-      groupLabel: t.categoryName,
-      color: t.categoryColor,
-      hint: `${t.estimatedMinutes} min`,
-    })),
-  );
-
   protected readonly patientId = signal<string | null>(null);
   protected readonly treatmentId = signal<string | null>(null);
+  /** Lo elegido en el selector: un tratamiento del catálogo o un pendiente del presupuesto (`plan:<línea>`). */
+  protected readonly treatmentChoice = signal<string | null>(null);
+
+  /**
+   * Del paciente elegido: lo que tiene por realizar en sus presupuestos
+   * (CLI-263) y su diagnóstico vigente con lo ya tratado (CLI-266). Son una
+   * ayuda: lo que no se pueda cargar queda vacío y sigue el catálogo.
+   */
+  private readonly patientContext = toSignal(
+    toObservable(this.patientId).pipe(
+      switchMap((id) =>
+        id
+          ? forkJoin({
+              planLines: this.quotesService.getByPatient(id).pipe(
+                map(pendingPlanLines),
+                catchError(() => of([] as PlanLine[])),
+              ),
+              exam: this.patientsService.getCurrentDentalExam(id).pipe(catchError(() => of(null))),
+              procedures: this.treatmentsService.getToothProcedures(id).pipe(
+                catchError(() => of([] as ToothProcedure[])),
+              ),
+            })
+          : of(EMPTY_CONTEXT),
+      ),
+    ),
+    { initialValue: EMPTY_CONTEXT },
+  );
+
+  private readonly planLines = computed(() => this.patientContext().planLines);
+
+  private readonly diagnosisSuggestions = computed(() => {
+    const { exam, procedures, planLines } = this.patientContext();
+    return diagnosisSuggestions(exam, this.suggestedByCode(), procedures, planLines);
+  });
+
+  /** Opción del selector → tratamiento y piezas, para los pendientes y las sugerencias. */
+  private readonly suggestionTargets = computed(() => {
+    const targets = new Map<string, SuggestionTarget>();
+    for (const line of this.planLines()) {
+      targets.set(`${PLAN_PREFIX}${line.key}`, line);
+    }
+    for (const suggestion of this.diagnosisSuggestions()) {
+      targets.set(`${DIAGNOSIS_PREFIX}${suggestion.key}`, suggestion);
+    }
+    return targets;
+  });
+
+  protected readonly treatmentOptions = computed<CatalogPickerItem[]>(() => {
+    const catalog = this.treatments() ?? [];
+    const byId = new Map(catalog.map((t) => [t.id, t]));
+    const pending = this.planLines().map((line) => {
+      const treatment = byId.get(line.treatmentId);
+      return {
+        id: `${PLAN_PREFIX}${line.key}`,
+        label:
+          line.toothNumbers.length > 0
+            ? `${line.treatmentName} · ${teethLabel(line.toothNumbers)}`
+            : line.treatmentName,
+        groupId: 'plan',
+        groupLabel: 'Del presupuesto',
+        color: treatment?.categoryColor,
+        hint: treatment ? `${treatment.estimatedMinutes} min` : undefined,
+      };
+    });
+    // Solo tratamientos activos del catálogo.
+    const suggested = this.diagnosisSuggestions().flatMap((suggestion) => {
+      const treatment = byId.get(suggestion.treatmentId);
+      if (!treatment) {
+        return [];
+      }
+      const teeth = suggestion.toothNumbers.length > 0 ? ` · ${teethLabel(suggestion.toothNumbers)}` : '';
+      return [{
+        id: `${DIAGNOSIS_PREFIX}${suggestion.key}`,
+        label: `${treatment.name}${teeth} (${suggestion.diagnosisNames.join(', ').toLowerCase()})`,
+        groupId: 'diagnosis',
+        groupLabel: 'Según su diagnóstico',
+        color: treatment.categoryColor,
+        hint: `${treatment.estimatedMinutes} min`,
+      }];
+    });
+    return [
+      ...pending,
+      ...suggested,
+      ...catalog.map((t) => ({
+        id: t.id,
+        label: t.name,
+        groupId: t.categoryCode,
+        groupLabel: t.categoryName,
+        color: t.categoryColor,
+        hint: `${t.estimatedMinutes} min`,
+      })),
+    ];
+  });
+
+  /** CLI-266: primero lo del presupuesto y después lo que pide el diagnóstico. */
+  protected readonly treatmentShortcuts = computed<CatalogPickerExtraGroup[]>(() => {
+    const ids = (group: string) =>
+      this.treatmentOptions().filter((o) => o.groupId === group).map((o) => o.id);
+    return [
+      { id: 'plan', label: 'Del presupuesto', itemIds: ids('plan') },
+      { id: 'diagnosis', label: 'Según su diagnóstico', itemIds: ids('diagnosis') },
+    ];
+  });
+
   protected readonly duration = signal(30);
   /** Hora de inicio, en minutos desde la medianoche; arranca con la del horario clickeado y se puede cambiar de 5 en 5 (CLI-194). */
   protected readonly startMinutes = signal(0);
@@ -234,7 +391,10 @@ export class BookAppointmentDialogComponent implements OnInit {
     if (this.isReschedule()) {
       return 'Reprogramar cita';
     }
-    return this.followUpOf() ? 'Agendar próxima cita' : 'Agendar cita';
+    if (this.followUpOf()) {
+      return 'Agendar próxima cita';
+    }
+    return this.walkIn() ? 'Paciente sin cita' : 'Agendar cita';
   });
 
   protected readonly canSubmit = computed(
@@ -264,20 +424,42 @@ export class BookAppointmentDialogComponent implements OnInit {
     if (origin) {
       this.patientId.set(origin.patientId);
       this.treatmentId.set(origin.treatmentId);
+      this.treatmentChoice.set(origin.treatmentId);
       this.duration.set(normalizeDuration(origin.durationMinutes));
     }
   }
 
   protected onPatientChange(id: string): void {
+    if (id !== this.patientId() && this.suggestionTargets().has(this.treatmentChoice() ?? '')) {
+      // El pendiente o la sugerencia era del paciente anterior.
+      this.treatmentChoice.set(null);
+      this.treatmentId.set(null);
+    }
     this.patientId.set(id);
     this.error.set(null);
   }
 
+  /** CLI-264: no hay ficha todavía; se registra y la cita se crea al terminar. */
+  protected onNewPatient(): void {
+    if (this.crossesMidnight() || this.overlapsNext() || !this.durationValid()) {
+      return;
+    }
+    this.newPatient.emit({ minutes: this.startMinutes(), durationMinutes: this.duration() });
+  }
+
   protected onTreatmentChange(id: string): void {
-    this.treatmentId.set(id);
-    const treatment = this.treatments()?.find((t) => t.id === id);
+    this.treatmentChoice.set(id);
+    const line = this.suggestionTargets().get(id);
+    const treatmentId = line ? line.treatmentId : id;
+    this.treatmentId.set(treatmentId);
+    const treatment = this.treatments()?.find((t) => t.id === treatmentId);
     if (treatment) {
       this.duration.set(normalizeDuration(treatment.estimatedMinutes));
+    }
+    // Un pendiente o una sugerencia en piezas concretas las deja anotadas, si no hay notas todavía.
+    if (line && line.toothNumbers.length > 0 && !this.notes().trim()) {
+      const teeth = teethLabel(line.toothNumbers);
+      this.notes.set(teeth.charAt(0).toUpperCase() + teeth.slice(1));
     }
   }
 
@@ -342,6 +524,7 @@ export class BookAppointmentDialogComponent implements OnInit {
       treatmentId: this.treatmentId() ?? undefined,
       durationMinutes: this.duration(),
       notes: this.notes().trim() || undefined,
+      ...(this.walkIn() && { walkIn: true }),
     });
   }
 

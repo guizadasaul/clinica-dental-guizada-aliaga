@@ -37,20 +37,20 @@ describe('ResendEmailSender', () => {
   }
 
   // CLI-77: el vencimiento depende de a quién va dirigida la invitación.
-  it('tells a patient the link expires in 5 minutes, in both the html and the plain-text part', async () => {
+  it('tells a patient the link expires in 1 hour, in both the html and the plain-text part', async () => {
     const email = await sentEmail('patient');
 
-    expect(email.html).toContain('vence en <strong>5 minutos</strong>');
-    expect(email.text).toContain('vence en 5 minutos');
+    expect(email.html).toContain('vence en <strong>1 hora</strong>');
+    expect(email.text).toContain('vence en 1 hora');
   });
 
-  it('tells a doctor the link expires in 48 hours and uses the doctor subject', async () => {
+  it('tells a doctor the link expires in 1 hour and uses the doctor subject', async () => {
     const email = await sentEmail('doctor');
 
     expect(email.subject).toContain('unirte al equipo');
-    expect(email.html).toContain('vence en <strong>48 horas</strong>');
-    expect(email.text).toContain('vence en 48 horas');
-    expect(email.html).not.toContain('5 minutos');
+    expect(email.html).toContain('vence en <strong>1 hora</strong>');
+    expect(email.text).toContain('vence en 1 hora');
+    expect(email.html).not.toContain('48 horas');
   });
 
   // CLI-174: el preheader y la línea del enlace en texto plano decían
@@ -167,6 +167,8 @@ describe('ResendEmailSender', () => {
       expect(email.html).toContain('Crear nueva contraseña');
       expect(email.text).toContain('tu contraseña actual sigue funcionando');
       expect(email.text).toContain('reset-password?token_hash=r&type=recovery');
+      expect(email.html).toContain('vence en <strong>1 hora</strong>');
+      expect(email.text).toContain('vence en 1 hora');
     });
 
     it('sin nombre saluda solo con "Hola,"', async () => {

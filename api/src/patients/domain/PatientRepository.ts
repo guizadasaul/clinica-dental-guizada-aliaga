@@ -5,6 +5,7 @@ import type { MedicalHistory } from './MedicalHistory';
 import type { HygieneHabits } from './HygieneHabits';
 import type { ClinicalExam } from './ClinicalExam';
 import type { PatientWithUser } from './PatientWithUser';
+import type { PatientBrief } from './PatientBrief';
 import type { OdontogramEntry } from './OdontogramEntry';
 import type { ToothProcedure } from './ToothProcedure';
 import type {
@@ -189,9 +190,24 @@ export interface PatientDeletionBlockers {
 export interface IPatientRepository {
   /** CLI-58: doctorId es un filtro de conveniencia, no de seguridad — sin él devuelve todos los pacientes, igual que siempre (visibilidad compartida). */
   findAllWithUsers(doctorId?: string): Promise<PatientWithUser[]>;
+  /**
+   * CLI-266: los pacientes a los que el doctor les hizo un tratamiento, el más
+   * reciente primero (por fecha del tratamiento), sin fichas eliminadas.
+   */
+  findRecentlyTreatedIds(doctorId: string, limit: number): Promise<string[]>;
+  /**
+   * El resumen de varias fichas en una sola consulta: antecedentes (con
+   * medicamentos y embarazo), cantidad de diagnósticos y la última visita
+   * (cita confirmada o atendida) anterior
+   * a `visitsBefore`. Las fichas que no existen o están dadas de baja no
+   * vienen, y el orden no está garantizado.
+   */
+  findBriefs(patientIds: string[], visitsBefore: Date): Promise<PatientBrief[]>;
   /** Lugares de nacimiento, zonas y ciudades ya usados, el más usado primero (CLI-178). */
   findFieldOptions(): Promise<PatientFieldOptions>;
   findPatientById(id: string): Promise<Patient | null>;
+  /** La ficha con su cuenta, igual que una fila de findAllWithUsers; null si no existe o está dada de baja. */
+  findWithUserByPatientId(patientId: string): Promise<PatientWithUser | null>;
   findByUserId(userId: string): Promise<Patient | null>;
   create(userId: string, data: CreatePatientData): Promise<Patient>;
   /** Paciente nuevo sin cuenta ni reserva previa (CLI-171): usuario placeholder + ficha, atómico. */

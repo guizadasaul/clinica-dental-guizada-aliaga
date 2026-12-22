@@ -1,10 +1,17 @@
 import { TestBed } from '@angular/core/testing';
+import { provideTranslateService } from '@ngx-translate/core';
+import { computed, signal } from '@angular/core';
+import { provideRouter, Router } from '@angular/router';
+import { AuthService } from '../../../../auth/application/auth.service';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import { MyProfileComponent } from './my-profile';
 import { PatientsService } from '../../services/patients.service';
 import type { PatientClinicalRecord } from '../../models/clinical-record.model';
 import type { Patient } from '../../models/patient.model';
 import type { DentalExamFinding } from '../../models/dental-exam.model';
+import { PushNotificationsService, type PushStatus } from '../../../pwa/services/push-notifications.service';
+import { PwaInstallService } from '../../../pwa/services/pwa-install.service';
+import { PwaSheetService } from '../../../pwa/services/pwa-sheet.service';
 
 function patient(overrides: Partial<Patient> = {}): Patient {
   return {
@@ -115,10 +122,44 @@ function record(overrides: Partial<PatientClinicalRecord> = {}): PatientClinical
   };
 }
 
-function setup(response: Observable<PatientClinicalRecord>) {
+const logout = vi.fn().mockResolvedValue(undefined);
+
+interface AppOptions {
+  /** Estado de los avisos en este dispositivo. */
+  push?: PushStatus;
+  /** El navegador ofrece instalar la app. */
+  canInstall?: boolean;
+}
+
+function setup(response: Observable<PatientClinicalRecord>, app: AppOptions = {}) {
+  // Los servicios de verdad piden HttpClient y SwPush: aquí basta con su estado.
+  const canPromptInstall = signal(app.canInstall ?? false);
   TestBed.configureTestingModule({
     imports: [MyProfileComponent],
-    providers: [{ provide: PatientsService, useValue: { getMyClinicalRecord: () => response } }],
+    providers: [
+      provideTranslateService({ defaultLanguage: 'es' }),
+      provideRouter([]),
+      { provide: PatientsService, useValue: { getMyClinicalRecord: () => response, updateMyContact: vi.fn() } },
+      {
+        provide: AuthService,
+        useValue: { currentUser: signal({ displayName: 'María Quispe', email: 'maria@correo.com' }), logout },
+      },
+      {
+        provide: PushNotificationsService,
+        useValue: { status: signal<PushStatus>(app.push ?? 'unavailable'), busy: signal(false) },
+      },
+      {
+        provide: PwaInstallService,
+        useValue: {
+          isIos: false,
+          isStandalone: signal(false),
+          canPromptInstall,
+          needsManualInstall: signal(false),
+          canInstall: computed(() => canPromptInstall()),
+          promptInstall: vi.fn(async () => true),
+        },
+      },
+    ],
   });
   const fixture = TestBed.createComponent(MyProfileComponent);
   fixture.detectChanges();
@@ -151,15 +192,13 @@ describe('MyProfileComponent (CLI-214)', () => {
   it('el encabezado dice cuándo y quién hizo la historia inicial', () => {
     const root = setup(of(record()));
 
-    expect(root.querySelector('.page-header__subtitle')?.textContent).toContain(
-      'Historia clínica inicial · 14/03/2025 · Dra. Lucía Mamani',
-    );
+    expect(root.querySelector('.profile__record-head')?.textContent).toContain('14/03/2025 · Dra. Lucía Mamani');
   });
 
   it('muestra los datos personales una sola vez, legibles', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
-    const personal = facts(setup(of(record())).querySelectorAll('.card')[0]);
+    const personal = facts(setup(of(record())).querySelectorAll('.fold')[0]);
 
     expect(personal).toMatchObject({
       Nombre: 'María Quispe Mamani',
@@ -175,7 +214,7 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra antecedentes, medicamentos y reacción a la anestesia', () => {
-    const medical = facts(setup(of(record())).querySelectorAll('.card')[1]);
+    const medical = facts(setup(of(record())).querySelectorAll('.fold')[1]);
 
     expect(medical).toMatchObject({
       Condiciones: 'Hipertensión',
@@ -186,7 +225,7 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra los hábitos de higiene con Sí/No en texto', () => {
-    const hygiene = facts(setup(of(record())).querySelectorAll('.card')[2]);
+    const hygiene = facts(setup(of(record())).querySelectorAll('.fold')[2]);
 
     expect(hygiene).toMatchObject({
       Cepillado: '3 veces al día',
@@ -196,13 +235,13 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra el examen clínico', () => {
-    const exam = facts(setup(of(record())).querySelectorAll('.card')[3]);
+    const exam = facts(setup(of(record())).querySelectorAll('.fold')[3]);
 
     expect(exam).toMatchObject({ Sarro: 'Sí', Saburra: 'No', 'Placa bacteriana': 'Sí', Oclusión: 'Normal' });
   });
 
   it('muestra el odontograma de solo lectura y los hallazgos ordenados por pieza', () => {
-    const diagnosis = setup(of(record())).querySelectorAll('.card')[4];
+    const diagnosis = setup(of(record())).querySelectorAll('.fold')[4];
 
     expect(diagnosis.querySelector('app-odontogram-chart')).not.toBeNull();
     const items = [...diagnosis.querySelectorAll('.findings__item')];
@@ -227,8 +266,8 @@ describe('MyProfileComponent (CLI-214)', () => {
     );
     const text = root.textContent ?? '';
 
-    expect(root.querySelector('.page-header__subtitle')?.textContent).toContain('Historia clínica inicial · 14/03/2025');
-    expect(facts(root.querySelectorAll('.card')[0])).not.toHaveProperty('Documento');
+    expect(root.querySelector('.profile__record-head')?.textContent).toContain('14/03/2025');
+    expect(facts(root.querySelectorAll('.fold')[0])).not.toHaveProperty('Documento');
     expect(text).toContain('Sin antecedentes registrados');
     expect(text).toContain('Sin hábitos registrados');
     expect(text).toContain('Todavía no hay un diagnóstico registrado');
@@ -240,5 +279,78 @@ describe('MyProfileComponent (CLI-214)', () => {
 
     expect(root.textContent).toContain('No se registraron hallazgos');
     expect(root.querySelector('.diagnosis__notes')).toBeNull();
+  });
+
+  describe('Mis datos', () => {
+    it('arriba van sus datos de contacto; la historia clínica queda plegada', () => {
+      const root = setup(of(record()));
+
+      expect(root.querySelector('h1')?.textContent).toContain('Mis datos');
+      expect(root.querySelector('app-my-contact')).not.toBeNull();
+      const folds = [...root.querySelectorAll<HTMLDetailsElement>('details.fold')];
+      expect(folds.map((f) => f.querySelector('summary')?.textContent?.replace('expand_more', '').trim())).toEqual([
+        'Datos personales',
+        'Antecedentes médicos',
+        'Hábitos de higiene',
+        'Examen clínico',
+        'Diagnóstico inicial',
+      ]);
+      expect(folds.every((f) => !f.open)).toBe(true);
+    });
+
+    describe('La app en este dispositivo', () => {
+      it.each([
+        ['con ficha', () => of(record())],
+        ['sin ficha todavía (404)', () => throwError(() => ({ status: 404 }))],
+        ['mientras carga', () => NEVER],
+        ['si la ficha no cargó', () => throwError(() => ({ status: 500 }))],
+      ] as const)('está %s, después del contenido y justo antes de «Cerrar sesión»', (_case, response) => {
+        const root = setup(response());
+
+        const section = root.querySelector('app-pwa-device-section');
+        expect(section?.querySelector('h2')?.textContent).toContain('La app en este dispositivo');
+        expect(section?.querySelectorAll('.device__row')).toHaveLength(2);
+        const card = section?.closest('.profile__device');
+        expect(card?.nextElementSibling?.classList.contains('profile__logout')).toBe(true);
+      });
+
+      it('no es una sección plegable: va abierta, fuera de la historia clínica', () => {
+        const root = setup(of(record()));
+
+        const section = root.querySelector('app-pwa-device-section');
+        expect(section?.closest('details')).toBeNull();
+        expect(section?.closest('.fold')).toBeNull();
+        expect(root.querySelectorAll('.fold')).toHaveLength(5);
+        // El título de la página sigue siendo el único h1.
+        expect(root.querySelectorAll('h1')).toHaveLength(1);
+      });
+
+      it('le dice al paciente para qué le sirven los avisos y abre la hoja para activarlos', () => {
+        const root = setup(of(record()), { push: 'off', canInstall: true });
+        const sheet = TestBed.inject(PwaSheetService);
+
+        const notifications = root.querySelector<HTMLElement>('[data-row="notifications"]')!;
+        expect(notifications.textContent).toContain('Desactivadas');
+        expect(notifications.textContent).toContain('Te recordamos tus citas y te avisamos de cualquier cambio.');
+        expect(root.querySelector('[data-row="install"] button')?.textContent).toContain('Instalar');
+
+        notifications.querySelector<HTMLButtonElement>('button')!.click();
+
+        expect(sheet.mode()).toBe('notifications');
+        sheet.close();
+      });
+    });
+
+    it('"Cerrar sesión" cierra la sesión y lleva al ingreso', async () => {
+      const root = setup(of(record()));
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+      root.querySelector<HTMLButtonElement>('.profile__logout')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(logout).toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith(['/auth/login']);
+    });
   });
 });

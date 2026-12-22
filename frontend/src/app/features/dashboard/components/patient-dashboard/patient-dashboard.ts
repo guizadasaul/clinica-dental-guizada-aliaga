@@ -1,65 +1,55 @@
-import {
-  Component,
-  ChangeDetectionStrategy,
-  inject,
-  input,
-  output,
-  computed,
-} from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject, computed } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { catchError, map, of } from 'rxjs';
+import { catchError, of } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
-import { PatientsService } from '../../../patients/services/patients.service';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
-import type { PatientAppointment } from '../../../appointments/models/appointment.model';
-import { MyTreatmentHistoryComponent } from '../../../treatments/components/my-treatment-history/my-treatment-history';
-import { MyQuoteComponent } from '../../../quotes/components/my-quote/my-quote';
-import { MyVisitsComponent } from '../../../appointments/components/my-visits/my-visits';
-import { MyProfileComponent } from '../../../patients/components/my-profile/my-profile';
 import { QuotesService } from '../../../quotes/services/quotes.service';
+import type { QuoteLine } from '../../../quotes/models/quote.model';
 import { formatBs } from '../../../../shared/utils/money.util';
+import { AppointmentTicketComponent } from '../../../../shared/ui/appointment-ticket/appointment-ticket';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+import { CLINIC_TIME_ZONE } from '../../../../shared/utils/clinic-date.util';
+import { PatientAppointmentActionsComponent } from '../../../appointments/components/patient-appointment-actions/patient-appointment-actions';
+import { requestAppointmentHref } from '../../../appointments/utils/patient-whatsapp';
+import { clinicWhatsappHref } from '../../../../shared/utils/contact-links.util';
 
-/** WhatsApp de la clínica (mismo número que la landing y la reserva). */
-const CLINIC_WHATSAPP = '59157744250';
+/** Cuántos pendientes de cada tipo se listan en el inicio; el resto, en "Pagos". */
+const PENDING_LIMIT = 5;
 
-// Las citas se muestran siempre en hora de Bolivia, esté donde esté el paciente.
-const LONG_DATE_FORMATTER = new Intl.DateTimeFormat('es-BO', {
-  timeZone: 'America/La_Paz',
+/** "Conducto · piezas 21, 22", o solo el tratamiento si no es de una pieza. */
+function lineLabel(line: QuoteLine): string {
+  const teeth = line.toothNumbers;
+  if (teeth.length === 0) {
+    return line.treatmentName;
+  }
+  const noun = teeth.length === 1 ? 'pieza' : 'piezas';
+  return `${line.treatmentName} · ${noun} ${teeth.join(', ')}`;
+}
+
+// Siempre en hora de Bolivia, esté donde esté el paciente.
+const TODAY_FORMATTER = new Intl.DateTimeFormat('es-BO', {
+  timeZone: CLINIC_TIME_ZONE,
   weekday: 'long',
   day: 'numeric',
   month: 'long',
-});
-const TIME_FORMATTER = new Intl.DateTimeFormat('es-BO', {
-  timeZone: 'America/La_Paz',
-  hour: '2-digit',
-  minute: '2-digit',
 });
 
 @Component({
   selector: 'app-patient-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MyTreatmentHistoryComponent, MyQuoteComponent, MyVisitsComponent, MyProfileComponent],
+  imports: [RouterLink, AppointmentTicketComponent, WhatsappIconComponent, PatientAppointmentActionsComponent],
   templateUrl: './patient-dashboard.html',
   styleUrl: './patient-dashboard.scss',
 })
 export class PatientDashboardComponent {
   private readonly authService = inject(AuthService);
-  private readonly patientsService = inject(PatientsService);
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly quotesService = inject(QuotesService);
 
-  readonly activeNav = input<string>('home');
-  readonly navChange = output<string>();
-
   protected readonly user = this.authService.currentUser;
 
-  protected readonly myPatient = toSignal(
-    this.patientsService.getMyPatientStatus().pipe(map((status) => status.patient)),
-    { initialValue: null },
-  );
-
-  protected readonly patientId = computed(() => this.myPatient()?.id ?? null);
 
   /** CLI-153: próximas citas confirmadas (null mientras carga; si falla, como si no hubiera). */
   protected readonly upcoming = toSignal(
@@ -80,34 +70,54 @@ export class PatientDashboardComponent {
   );
   protected readonly visitsCount = computed(() => this.attended()?.length ?? null);
   /** CLI-209: lo que debe sumando sus presupuestos compartidos. */
-  private readonly quotes = toSignal(
+  protected readonly quotes = toSignal(
     this.quotesService.getMine().pipe(catchError(() => of([]))),
     { initialValue: null },
   );
-  protected readonly account = computed(() => {
-    const quotes = this.quotes();
-    if (!quotes) {
-      return null;
-    }
-    return { balance: formatBs(quotes.reduce((sum, q) => sum + q.balance, 0)) };
+  /**
+   * CLI-262: lo que tiene pendiente, en detalle. Por realizar = tratamientos
+   * del presupuesto que todavía no se hicieron; por pagar = los que deben algo.
+   */
+  protected readonly pending = computed(() => {
+    const lines = (this.quotes() ?? []).flatMap((q) => q.lines ?? []);
+    const toDo = lines.filter((l) => !l.performedAt).map((l) => ({ key: l.key, label: lineLabel(l) }));
+    const toPay = lines
+      .filter((l) => l.pending > 0)
+      .map((l) => ({ key: l.key, label: lineLabel(l), amount: formatBs(l.pending) }));
+    return {
+      toDo: toDo.slice(0, PENDING_LIMIT),
+      toDoMore: Math.max(0, toDo.length - PENDING_LIMIT),
+      toPay: toPay.slice(0, PENDING_LIMIT),
+      toPayMore: Math.max(0, toPay.length - PENDING_LIMIT),
+    };
   });
 
+  private readonly balance = computed(() => {
+    const quotes = this.quotes();
+    return quotes ? quotes.reduce((sum, q) => sum + q.balance, 0) : null;
+  });
+
+  protected readonly account = computed(() => {
+    const balance = this.balance();
+    return balance === null ? null : { balance: formatBs(balance) };
+  });
+
+  /** CLI-267: el saldo se marca solo si debe algo. */
+  protected readonly owes = computed(() => (this.balance() ?? 0) > 0);
+
+
+  /** Una consulta cualquiera a la clínica. */
   protected readonly whatsappUrl = computed(() => {
     const name = this.user()?.displayName;
-    const text = name
-      ? `Hola, soy ${name}. Quisiera hacer una consulta sobre mi atención en la clínica.`
-      : 'Hola, quisiera hacer una consulta sobre mi atención en la clínica.';
-    return `https://wa.me/${CLINIC_WHATSAPP}?text=${encodeURIComponent(text)}`;
+    return clinicWhatsappHref(
+      name
+        ? `Hola, soy ${name}. Quisiera hacer una consulta sobre mi atención en la clínica.`
+        : 'Hola, quisiera hacer una consulta sobre mi atención en la clínica.',
+    );
   });
 
-  protected longDate(a: PatientAppointment): string {
-    const text = LONG_DATE_FORMATTER.format(new Date(a.appointmentDatetime));
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  }
-
-  protected time(a: PatientAppointment): string {
-    return TIME_FORMATTER.format(new Date(a.appointmentDatetime));
-  }
+  /** "Pedir cita": la clínica le da el horario por WhatsApp. */
+  protected readonly requestHref = computed(() => requestAppointmentHref(this.user()?.displayName));
 
   protected readonly firstName = computed(() => {
     const name = this.user()?.displayName;
@@ -121,12 +131,8 @@ export class PatientDashboardComponent {
     return 'Buenas noches';
   });
 
-  protected readonly today = computed(() =>
-    new Date().toLocaleDateString('es-BO', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    }),
-  );
+  protected readonly today = computed(() => {
+    const text = TODAY_FORMATTER.format(new Date());
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  });
 }

@@ -1,179 +1,204 @@
-@if (inviteSuccessMessage()) {
-  <div class="invite-toast" aria-live="polite" aria-atomic="true">
-    <span class="material-symbols-outlined invite-toast__icon" aria-hidden="true">check_circle</span>
-    <p class="invite-toast__text">{{ inviteSuccessMessage() }}</p>
-    <button
-      type="button"
-      class="invite-toast__close"
-      aria-label="Cerrar aviso"
-      (click)="dismissInviteSuccess()"
-    >
-      <span class="material-symbols-outlined" aria-hidden="true">close</span>
-    </button>
-  </div>
-}
-
-@if (activeNav() === 'home') {
-  <div class="doctor">
-    <!-- Header -->
-    <header class="doctor__header">
-      <div class="doctor__greeting">
-        <p class="doctor__date">{{ today() }}</p>
-        <h1 class="doctor__title">{{ greeting() }}, Dr. {{ firstName() }}</h1>
-        <p class="doctor__subtitle">Este es tu panel clínico de hoy.</p>
-      </div>
-      <div class="doctor__badge" aria-hidden="true">
-        @if (user()?.photoURL) {
-          <img
-            class="doctor__badge-photo"
-            [src]="user()!.photoURL!"
-            [alt]="user()!.displayName ?? 'Doctor'"
-            referrerpolicy="no-referrer"
-          />
-        } @else {
-          <span class="material-symbols-outlined">stethoscope</span>
+<div class="home">
+  <header class="home__head">
+    <p class="home__hello">{{ greeting() }}, {{ greetingName() }} · {{ dateText() }}</p>
+    @if (headline(); as title) {
+      <h1 #heading class="home__title" tabindex="-1">
+        {{ title.lead }}
+        @if (title.rest) {
+          <span class="home__title-rest">{{ title.rest }}</span>
         }
-      </div>
-    </header>
-
-    <!-- Today's schedule -->
-    <section class="doctor__section">
-      <div class="doctor__section-header">
-        <h2 class="section-title">Mi agenda de hoy</h2>
-      </div>
-
-      @if (appointments().length === 0) {
-        <div class="schedule-empty">
-          <div class="schedule-empty__icon" aria-hidden="true">
-            <span class="material-symbols-outlined">event_busy</span>
-          </div>
-          <p class="schedule-empty__text">No hay citas programadas para hoy</p>
-          <p class="schedule-empty__sub">Cuando se asignen pacientes, aparecerán aquí.</p>
-        </div>
-      } @else {
-        <div class="schedule-list">
-          @for (appt of appointments(); track appt.time) {
-            <div class="schedule-item">
-              <div class="schedule-item__time">{{ appt.time }}</div>
-              <div class="schedule-item__body">
-                <p class="schedule-item__patient">{{ appt.patientName }}</p>
-                <p class="schedule-item__phone">{{ appt.phone }}</p>
-              </div>
-              <span class="schedule-item__badge schedule-item__badge--confirmed">Confirmada</span>
-            </div>
-          }
-        </div>
+      </h1>
+      @if (title.action; as action) {
+        <a class="home__link" [routerLink]="action.link.route" [queryParams]="action.link.queryParams">
+          {{ action.label }}
+        </a>
       }
-    </section>
-
-    <!-- KPIs básicas (CLI-205) -->
-    <section class="doctor__section">
-      <h2 class="section-title">Resumen</h2>
-      <div class="kpis">
-        <div class="kpi">
-          <span class="material-symbols-outlined kpi__icon" aria-hidden="true">today</span>
-          <span class="kpi__value">{{ kpis().todayAppointments ?? '—' }}</span>
-          <span class="kpi__label">Citas hoy</span>
-        </div>
-        <div class="kpi">
-          <span class="material-symbols-outlined kpi__icon" aria-hidden="true">date_range</span>
-          <span class="kpi__value">{{ kpis().weekAppointments ?? '—' }}</span>
-          <span class="kpi__label">Citas en los próximos 7 días</span>
-        </div>
-        <div class="kpi">
-          <span class="material-symbols-outlined kpi__icon" aria-hidden="true">groups</span>
-          <span class="kpi__value">{{ kpis().myPatients ?? '—' }}</span>
-          <span class="kpi__label">Mis pacientes</span>
-        </div>
-        <div class="kpi">
-          <span class="material-symbols-outlined kpi__icon" aria-hidden="true">payments</span>
-          <span class="kpi__value">
-            @if (kpis().pendingBalance !== null) {
-              Bs. {{ kpis().pendingBalance | number: '1.2-2' }}
-            } @else {
-              —
-            }
-          </span>
-          <span class="kpi__label">
-            Por cobrar
-            @if (kpis().debtors !== null) {
-              · {{ kpis().debtors }} {{ kpis().debtors === 1 ? 'paciente' : 'pacientes' }}
-            }
-          </span>
-        </div>
-      </div>
-    </section>
-  </div>
-}
-
-@if (activeNav() === 'schedule') {
-  <div class="page"><app-doctor-agenda /></div>
-}
-
-@if (activeNav() === 'finances') {
-  <div class="page"><app-finances-page /></div>
-}
-
-@if (activeNav() === 'settings') {
-  <div class="page"><app-doctor-settings /></div>
-}
-
-@if (activeNav() === 'patients') {
-  <div class="page">
-    @if (showInviteFlow()) {
-      <app-patient-invite-panel
-        [patientId]="selectedPatientForInvite()!.patientId"
-        [initialFirstName]="selectedPatientForInvite()!.firstName"
-        [initialLastNamePaternal]="selectedPatientForInvite()!.lastNamePaternal"
-        [initialPhone]="selectedPatientForInvite()!.phone"
-        [initialEmail]="selectedPatientForInvite()!.email"
-        (sent)="onInviteSent($event)"
-        (cancelled)="onInviteCancel()"
-      />
-    } @else if (showTreatmentFlow()) {
-      <app-register-treatment
-        [patientId]="selectedPatientForTreatment()!"
-        (done)="onTreatmentDone()"
-        (cancelled)="onTreatmentCancel()"
-      />
-    } @else if (showHistoryFlow()) {
-      <app-treatment-history
-        [patientId]="selectedPatientForHistory()!"
-        (closed)="onHistoryClose()"
-      />
-    } @else if (showClinicalRecordFlow()) {
-      <app-clinical-record-view
-        [patient]="selectedPatientForClinicalRecord()!"
-        (closed)="onClinicalRecordClose()"
-      />
-    } @else if (showQuoteFlow()) {
-      <app-quote-builder
-        [patientId]="selectedPatientForQuote()!"
-        (closed)="onQuoteClose()"
-      />
-    } @else if (showWizard()) {
-      <app-patient-wizard
-        [userId]="selectedUserId() ?? ''"
-        [existingPatientId]="selectedPatientId()"
-        [existingPatient]="selectedPatientForDiagnosis()"
-        [startStep]="wizardStartStep()"
-        [examMode]="wizardExamMode()"
-        (wizardComplete)="onWizardComplete()"
-        (cancelled)="onWizardCancel()"
-      />
+    } @else if (agendaError()) {
+      <h1 class="home__title">Tu jornada de hoy</h1>
     } @else {
-      <app-patients-list
-        (startWizard)="onStartWizard($event)"
-        (newPatient)="onNewPatient()"
-        (openOdontogram)="onOpenOdontogram($event)"
-        (newDiagnosis)="onNewDiagnosis($event)"
-        (registerDiagnosis)="onRegisterDiagnosis($event)"
-        (viewClinicalRecord)="onViewClinicalRecord($event)"
-        (registerTreatment)="onRegisterTreatment($event)"
-        (viewHistory)="onViewHistory($event)"
-        (buildQuote)="onBuildQuote($event)"
-        (sendInvite)="onSendInvite($event)"
-      />
+      <!-- Mientras carga, dos barras del alto del titular: nunca "no hay citas". -->
+      <h1 class="home__title home__title--loading" aria-busy="true">
+        <span class="visually-hidden">Tu jornada de hoy</span>
+        <span class="home__title-bar" aria-hidden="true"></span>
+        <span class="home__title-bar home__title-bar--short" aria-hidden="true"></span>
+      </h1>
+    }
+  </header>
+
+  @if (agendaError()) {
+    <div class="failure">
+      <!-- Solo los textos son la alerta: el "Reintentando…" del botón no la vuelve a leer. -->
+      <div class="failure__message" role="alert">
+        <p class="failure__title">No pudimos cargar tu agenda de hoy.</p>
+        <p class="failure__text">Revisa tu conexión y vuelve a intentarlo.</p>
+      </div>
+      <div class="failure__actions">
+        <button
+          type="button"
+          class="home__button"
+          [attr.aria-disabled]="agenda().busy"
+          (click)="retry('agenda')"
+        >
+          {{ agenda().busy ? 'Reintentando…' : 'Reintentar' }}
+        </button>
+        <a class="home__link" routerLink="/dashboard/agenda">Abrir la agenda</a>
+      </div>
+    </div>
+  } @else if (bandVisible()) {
+    <app-day-band
+      class="home__band"
+      [band]="band()"
+      [selectedId]="selectedId()"
+      (picked)="pick($event)"
+      (measured)="bandWidth.set($event)"
+    />
+  }
+
+  <!-- Solo cambia cuando el doctor elige un bloque; el panel no es una región viva. -->
+  <output class="visually-hidden" aria-live="polite" aria-atomic="true">{{ announcement() }}</output>
+
+  @if (staleNotice(); as notice) {
+    <p class="home__notice">
+      {{ notice.text }}
+      <button type="button" class="home__retry" [attr.aria-disabled]="notice.busy" (click)="retry(notice.key)">
+        {{ notice.busy ? 'Reintentando…' : 'Reintentar' }}
+      </button>
+    </p>
+  }
+  @for (notice of dayNotices(); track notice.key) {
+    <p class="home__notice">
+      {{ notice.text }}
+      <button type="button" class="home__retry" [attr.aria-disabled]="notice.busy" (click)="retry(notice.key)">
+        {{ notice.busy ? 'Reintentando…' : 'Reintentar' }}
+      </button>
+    </p>
+  }
+
+  @if (nextDay(); as next) {
+    <p class="home__next">
+      <span class="home__next-text">{{ next.text }}</span>
+      <a class="home__link" [routerLink]="next.link.route" [queryParams]="next.link.queryParams">
+        {{ next.linkLabel }}
+      </a>
+    </p>
+  }
+
+  <div class="home__cols" [class.home__cols--solo]="!panelVisible()">
+    @if (panelVisible()) {
+      <div #panelAnchor class="home__main">
+        <app-day-patient-panel
+          [appointment]="selected()?.view ?? null"
+          [item]="selected()?.item ?? null"
+          [brief]="selectedBrief()"
+          [briefState]="briefState()"
+          [briefsBusy]="briefsBusy()"
+          [owed]="owed()"
+          [treatedToday]="treatedToday()"
+          [balanceState]="balanceState()"
+          (retryBriefs)="retry('briefs')"
+          (moreOptions)="openDetail($event)"
+        />
+      </div>
+      <div class="home__side">
+        <ng-container [ngTemplateOutlet]="resolveBlock" />
+        <ng-container [ngTemplateOutlet]="weekBlock" />
+      </div>
+    } @else {
+      <!-- Sin citas hoy no hay panel: la semana ocupa la columna ancha. -->
+      <div class="home__main">
+        <ng-container [ngTemplateOutlet]="weekBlock" />
+      </div>
+      <div class="home__side">
+        <ng-container [ngTemplateOutlet]="resolveBlock" />
+      </div>
     }
   </div>
+</div>
+
+<ng-template #resolveBlock>
+  <section class="block" aria-labelledby="home-resolve-title">
+    <h2 id="home-resolve-title" class="block__title">Para resolver hoy</h2>
+    @if (resolveLoading()) {
+      <ul class="resolve" aria-busy="true" aria-label="Cargando lo pendiente de hoy">
+        <li class="resolve__skeleton"></li>
+        <li class="resolve__skeleton"></li>
+      </ul>
+    } @else {
+      @if (resolveRows().length > 0 || resolveNotices().length > 0) {
+        <ul class="resolve">
+          @for (row of resolveRows(); track row.key) {
+            <li class="resolve__row">
+              <p class="resolve__text">
+                @if (row.name) {
+                  <strong class="resolve__name">{{ row.name }}</strong>
+                }
+                {{ row.text }}
+              </p>
+              <a
+                class="resolve__action"
+                [routerLink]="row.link.route"
+                [queryParams]="row.link.queryParams"
+                [attr.aria-label]="row.actionAriaLabel"
+              >
+                {{ row.actionLabel }}
+              </a>
+            </li>
+          }
+          @for (notice of resolveNotices(); track notice.key) {
+            <li class="resolve__row">
+              <p class="resolve__text">{{ notice.text }}</p>
+              <button
+                type="button"
+                class="resolve__action"
+                [attr.aria-disabled]="notice.busy"
+                (click)="retry(notice.key)"
+              >
+                {{ notice.busy ? 'Reintentando…' : 'Reintentar' }}
+              </button>
+            </li>
+          }
+        </ul>
+      } @else if (resolveEmpty()) {
+        <p class="resolve__empty">{{ resolveEmptyText }}</p>
+      }
+      <!-- Fila fija: lo que se debe en la clínica entera, no solo hoy. -->
+      <a class="receivable" routerLink="/dashboard/finanzas">
+        <span class="receivable__label">{{ receivable()?.label ?? 'Por cobrar' }}</span>
+        <span class="receivable__amount">{{ receivable()?.amount ?? '—' }}</span>
+        <span class="material-symbols-outlined receivable__go" aria-hidden="true">chevron_right</span>
+      </a>
+    }
+  </section>
+</ng-template>
+
+<ng-template #weekBlock>
+  <section class="block" aria-labelledby="home-week-title">
+    <h2 id="home-week-title" class="block__title">Tus próximos 7 días</h2>
+    @if (agendaError()) {
+      <p class="block__failure">
+        No pudimos cargar tu semana.
+        <button
+          type="button"
+          class="home__retry"
+          [attr.aria-disabled]="agenda().busy"
+          (click)="retry('agenda')"
+        >
+          {{ agenda().busy ? 'Reintentando…' : 'Reintentar' }}
+        </button>
+      </p>
+    } @else {
+      <app-week-bars class="home__week" [class.home__week--empty]="week()?.empty" [week]="week()" />
+    }
+  </section>
+</ng-template>
+
+@if (detail(); as appt) {
+  <app-appointment-detail-dialog
+    [appointment]="appt"
+    (registerTreatment)="onRegisterTreatment($event)"
+    (reschedule)="onReschedule($event)"
+    (cancelled)="onCancelled()"
+    (attendanceChanged)="onAttendanceChanged($event)"
+    (closed)="closeDetail()"
+  />
 }

@@ -1,0 +1,148 @@
+<article class="ficha">
+  <app-page-header [title]="name()" backLabel="Volver a la lista" (back)="backToList()" />
+
+  <!-- Lo primero que se busca: cómo contactarlo, cuándo vuelve y cuánto debe -->
+  <section class="ficha__summary" aria-label="Resumen del paciente">
+    <div class="ficha__contact">
+      @if (phone(); as tel) {
+        <p class="ficha__phone">{{ tel }}</p>
+      } @else {
+        <p class="ficha__muted">Sin teléfono registrado</p>
+      }
+      @if (email(); as mail) {
+        <p class="ficha__muted ficha__email">{{ mail }}</p>
+      }
+      @if (callHref() || whatsappHref()) {
+        <div class="ficha__contact-actions">
+          @if (callHref(); as href) {
+            <a class="ficha__pill" [href]="href">
+              <span class="material-symbols-outlined" aria-hidden="true">call</span>
+              Llamar
+            </a>
+          }
+          @if (whatsappHref(); as href) {
+            <a class="ficha__pill" [href]="href" target="_blank" rel="noopener noreferrer">
+              <app-whatsapp-icon class="ficha__wa-icon" />
+              WhatsApp
+            </a>
+          }
+        </div>
+      }
+    </div>
+
+    <dl class="ficha__facts">
+      <div class="ficha__fact">
+        <dt>Próxima cita</dt>
+        <dd>
+          @switch (nextAppointment().status) {
+            @case ('loading') {
+              <span class="ficha__muted">Buscando...</span>
+            }
+            @case ('error') {
+              <span class="ficha__muted">No se pudo consultar</span>
+            }
+            @default {
+              {{ nextLabel() ?? 'Sin cita agendada' }}
+            }
+          }
+        </dd>
+      </div>
+      <div class="ficha__fact" [class.ficha__fact--owed]="(balance() ?? 0) > 0">
+        <dt>Saldo</dt>
+        <dd>
+          @if (balance() === null) {
+            <span class="ficha__muted">—</span>
+          } @else if (balance()! > 0) {
+            Debe Bs. {{ balance() | number: '1.2-2' }}
+          } @else {
+            Al día
+          }
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <!-- Lo que se hace con el paciente: una acción principal y las otras al lado -->
+  <nav class="ficha__actions" aria-label="Acciones del paciente">
+    @if (hasDiagnosis()) {
+      <a class="ficha__action ficha__action--primary" [routerLink]="['/dashboard/pacientes', patientId(), 'tratamiento']">
+        <span class="material-symbols-outlined" aria-hidden="true">healing</span>
+        Registrar tratamiento
+      </a>
+    } @else {
+      <a
+        class="ficha__action ficha__action--primary"
+        [routerLink]="['/dashboard/pacientes', patientId(), 'diagnostico']"
+        [queryParams]="{ modo: 'registrar' }"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">dentistry</span>
+        Registrar diagnóstico
+      </a>
+    }
+    <a class="ficha__action" routerLink="/dashboard/agenda" [queryParams]="{ agendar: patientId() }">
+      <span class="material-symbols-outlined" aria-hidden="true">event</span>
+      Agendar cita
+    </a>
+    @if ((balance() ?? 0) > 0) {
+      <button type="button" class="ficha__action" (click)="charge()">
+        <span class="material-symbols-outlined" aria-hidden="true">payments</span>
+        Cobrar
+      </button>
+    }
+    @if (hasDiagnosis()) {
+      <a class="ficha__action" [routerLink]="['/dashboard/pacientes', patientId(), 'presupuesto']">
+        <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+        Presupuesto
+      </a>
+    }
+  </nav>
+
+  @if (!hasDiagnosis()) {
+    <p class="ficha__notice">
+      Todavía no tiene diagnóstico: hace falta para registrar tratamientos y armar su presupuesto.
+    </p>
+  }
+
+  <section class="ficha__section" id="pagos" #payments aria-labelledby="ficha-payments">
+    <h2 id="ficha-payments" class="ficha__heading">Pagos</h2>
+    <app-patient-finance-panel #financePanel [patientId]="patientId()" (balanceChange)="balance.set($event)" />
+  </section>
+
+  <section class="ficha__section" aria-labelledby="ficha-history">
+    <h2 id="ficha-history" class="ficha__heading">Tratamientos realizados</h2>
+    <app-treatment-history [patientId]="patientId()" [embedded]="true" />
+  </section>
+
+  @if (hasDiagnosis()) {
+    <section class="ficha__section" aria-labelledby="ficha-diagnosis">
+      <h2 id="ficha-diagnosis" class="ficha__heading">Diagnóstico</h2>
+      <p class="ficha__muted">Si cambió su boca, registra uno nuevo; si te equivocaste, corrige el actual.</p>
+      <div class="ficha__links">
+        <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'diagnostico']" [queryParams]="{ modo: 'nuevo' }">
+          Nuevo diagnóstico
+        </a>
+        <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'diagnostico']" [queryParams]="{ modo: 'corregir' }">
+          Corregir el actual
+        </a>
+      </div>
+    </section>
+  }
+
+  @if (!hasAccount()) {
+    <section class="ficha__section" aria-labelledby="ficha-account">
+      <h2 id="ficha-account" class="ficha__heading">Cuenta en la web</h2>
+      <p class="ficha__muted">Todavía no tiene cuenta. Con el link de registro ve sus citas, su presupuesto y paga con QR.</p>
+      <div class="ficha__links">
+        <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'registro']">Enviar registro</a>
+      </div>
+    </section>
+  }
+
+  <details class="ficha__section ficha__record">
+    <summary class="ficha__summary-toggle">
+      <span class="ficha__heading">Historia clínica</span>
+      <span class="ficha__muted">Datos personales, antecedentes, higiene y exámenes</span>
+    </summary>
+    <app-clinical-record-view [patient]="patient()" [embedded]="true" />
+  </details>
+</article>

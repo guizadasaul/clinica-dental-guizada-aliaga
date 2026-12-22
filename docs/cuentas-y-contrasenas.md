@@ -6,7 +6,7 @@ entra acá: no tiene contraseña propia.
 ## Crear la cuenta
 
 Toda cuenta nace de una **invitación** que el doctor manda desde la ficha (Pacientes → "Enviar registro", por
-WhatsApp o correo). El link `/invitacion/:token` vence a los 5 minutos y deja elegir correo o teléfono.
+WhatsApp o correo). El link `/invitacion/:token` vence en 1 hora y deja elegir correo o teléfono.
 
 ### Con teléfono y contraseña
 
@@ -55,7 +55,7 @@ Una cuenta de teléfono no tiene correo, así que "Olvidé mi contraseña" no le
 3. El paciente abre `/recuperar/:token`, ve "Para tu cuenta con el teléfono terminado en 944", elige la
    contraseña nueva y entra desde el login con su teléfono.
 
-El link vence a los **30 minutos**, sirve **una sola vez**, cada link nuevo **anula el anterior** y solo
+El link vence en **1 hora**, sirve **una sola vez**, cada link nuevo **anula el anterior** y solo
 cambia la contraseña de la cuenta de esa ficha. En la base se guarda solo el hash del token
 (`password_reset_links`). Sirve también para una cuenta de correo, si el paciente no tiene acceso a su
 buzón.
@@ -77,8 +77,8 @@ Lo que importa para estos flujos:
 
 - Providers **Email** y **Phone** activos. Phone no necesita proveedor de SMS: las cuentas de teléfono las
   crea el backend con el número ya confirmado.
-- Email → **Confirm email** activo, y la vigencia del link (*Email OTP Expiration*) en **3600 s**: los correos
-  dicen "vence en 1 hora".
+- Email → **Confirm email** activo, y la vigencia del link (*Email OTP Expiration*) en **3600 s**, el valor
+  de fábrica: los correos dicen "vence en 1 hora" (todos los links viven 1 hora).
 - Largo mínimo de contraseña: **8** (el mismo que valida el backend).
 - El SMTP de Supabase ya no interviene en el alta ni en la recuperación con contraseña: si falla (pasó en
   el proyecto de desarrollo/staging: "Error sending confirmation/recovery email"), estos flujos siguen

@@ -1,4 +1,13 @@
-import { Component, ChangeDetectionStrategy, computed, inject, signal, OnInit } from '@angular/core';
+import {
+  Component,
+  ChangeDetectionStrategy,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  OnInit,
+} from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ReportsService } from '../../services/reports.service';
 import { AdminDoctorsService } from '../../../admin/services/admin-doctors.service';
@@ -35,10 +44,41 @@ import {
   statusTotals,
   topTreatmentsOption,
   CHART_STATUSES,
+  MOBILE_MAX_DAILY_BUCKETS,
 } from '../../utils/report-charts';
+import { ViewportService } from '../../../../shared/services/viewport.service';
 import { downloadCsv, toCsv, type CsvColumn } from '../../utils/csv';
 
 type ReportTab = 'operational' | 'financial';
+
+/** Los filtros que se guardan en la URL (?periodo=&desde=&hasta=&doctor=&pestana=). */
+export interface ReportFilters {
+  readonly preset: RangePreset;
+  readonly from: string | null;
+  readonly to: string | null;
+  readonly doctorId: string | null;
+  readonly tab: ReportTab;
+}
+
+/** El último período elegido vuelve a ser el de la próxima visita. */
+const LAST_PRESET_KEY = 'cga.reportes.periodo';
+
+function isPreset(value: unknown): value is RangePreset {
+  return RANGE_PRESETS.some((p) => p.key === value);
+}
+
+function isIsoDate(value: string | null | undefined): value is string {
+  return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function storedPreset(): RangePreset | null {
+  try {
+    const value = globalThis.localStorage?.getItem(LAST_PRESET_KEY);
+    return isPreset(value) && value !== 'custom' ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 const TOP_TREATMENTS_LIMIT = 8;
 const COUNT = new Intl.NumberFormat('es-BO');
@@ -105,6 +145,14 @@ const FINANCIAL_COLUMNS: CsvColumn<DoctorFinancialRow>[] = [
 export class ReportsPageComponent implements OnInit {
   private readonly reportsService = inject(ReportsService);
   private readonly adminDoctorsService = inject(AdminDoctorsService);
+  private readonly isMobile = inject(ViewportService).isMobile;
+
+  /** Filtros al entrar (de la URL). Sin período en la URL, el último que se usó. */
+  readonly initialFilters = input<Partial<ReportFilters>>({});
+  /** Dentro del inicio del admin: el título es una sección, no el de la página. */
+  readonly embedded = input(false);
+  /** Cambió un filtro: quien la usa lo guarda en la URL. */
+  readonly filtersChange = output<ReportFilters>();
 
   protected readonly presets = RANGE_PRESETS;
   protected readonly statuses = CHART_STATUSES;
@@ -150,11 +198,13 @@ export class ReportsPageComponent implements OnInit {
   protected readonly totals = computed(() => statusTotals(this.doctorRows()));
   protected readonly hasAppointments = computed(() => Object.values(this.totals()).some((n) => n > 0));
 
-  private readonly buckets = computed(() => bucketTrendDays(this.trends()?.days ?? []));
+  private readonly buckets = computed(() =>
+    bucketTrendDays(this.trends()?.days ?? [], this.isMobile() ? MOBILE_MAX_DAILY_BUCKETS : undefined),
+  );
   protected readonly weekly = computed(() => (this.trends()?.days.length ?? 0) !== this.buckets().length);
 
   protected readonly appointmentsByDay = computed(() => appointmentsByDayOption(this.buckets()));
-  protected readonly statusDonut = computed(() => statusDonutOption(this.totals(), this.kpis()?.appointments ?? 0));
+  protected readonly statusDonut = computed(() => statusDonutOption(this.totals()));
   protected readonly occupancy = computed(() => occupancyOption(this.doctorRows()));
   protected readonly topTreatmentsChart = computed(() => topTreatmentsOption(this.topTreatments() ?? []));
   protected readonly collectedByDay = computed(() => collectedByDayOption(this.buckets()));
@@ -199,8 +249,40 @@ export class ReportsPageComponent implements OnInit {
   protected readonly skeletons = [0, 1, 2, 3, 4, 5];
 
   ngOnInit(): void {
+    this.applyInitialFilters();
     void this.loadDoctors();
     void this.loadReports();
+  }
+
+  private applyInitialFilters(): void {
+    const initial = this.initialFilters();
+    const preset = isPreset(initial.preset) ? initial.preset : (storedPreset() ?? '30d');
+    if (preset === 'custom' && isIsoDate(initial.from) && isIsoDate(initial.to) && initial.from <= initial.to) {
+      this.customRange.set({ from: initial.from, to: initial.to });
+      this.preset.set('custom');
+    } else if (preset !== 'custom') {
+      this.preset.set(preset);
+    }
+    this.selectedDoctorId.set(initial.doctorId ?? null);
+    this.tab.set(initial.tab === 'financial' ? 'financial' : 'operational');
+  }
+
+  private emitFilters(): void {
+    const preset = this.preset();
+    if (preset !== 'custom') {
+      try {
+        globalThis.localStorage?.setItem(LAST_PRESET_KEY, preset);
+      } catch {
+        // Sin almacenamiento (modo privado): solo no se recuerda.
+      }
+    }
+    this.filtersChange.emit({
+      preset,
+      from: preset === 'custom' ? this.customRange().from : null,
+      to: preset === 'custom' ? this.customRange().to : null,
+      doctorId: this.selectedDoctorId(),
+      tab: this.tab(),
+    });
   }
 
   private async loadDoctors(): Promise<void> {
@@ -217,6 +299,7 @@ export class ReportsPageComponent implements OnInit {
     }
     this.preset.set(preset);
     this.customError.set(null);
+    this.emitFilters();
     void this.loadReports();
   }
 
@@ -232,17 +315,20 @@ export class ReportsPageComponent implements OnInit {
       return;
     }
     this.customError.set(null);
+    this.emitFilters();
     void this.loadReports();
   }
 
   protected onDoctorChange(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
     this.selectedDoctorId.set(value || null);
+    this.emitFilters();
     void this.loadReports();
   }
 
   protected setTab(tab: ReportTab): void {
     this.tab.set(tab);
+    this.emitFilters();
   }
 
   protected retry(): void {

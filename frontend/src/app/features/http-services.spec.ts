@@ -150,6 +150,12 @@ function cases(s: ReturnType<typeof services>): Case[] {
       url: `${API}/patients/p1/dental-exams`,
     },
     {
+      name: 'pacientes: los atendidos recientemente por el doctor (CLI-266)',
+      call: () => s.patients.getRecentlyTreatedIds(),
+      method: 'GET',
+      url: `${API}/patients/recently-treated`,
+    },
+    {
       name: 'pacientes: examen dental vigente',
       call: () => s.patients.getCurrentDentalExam('p1'),
       method: 'GET',
@@ -162,13 +168,13 @@ function cases(s: ReturnType<typeof services>): Case[] {
       url: `${API}/patients/p1/dental-exams/e1`,
     },
     {
-      name: 'configuración: mi perfil de doctor',
+      name: 'mi perfil: mi perfil de doctor',
       call: () => s.profile.getMine(),
       method: 'GET',
       url: `${API}/doctors/me`,
     },
     {
-      name: 'configuración: guardar mi perfil de doctor',
+      name: 'mi perfil: guardar un dato de mi perfil de doctor',
       call: () => s.profile.updateMine({ color: '#16a34a' }),
       method: 'PATCH',
       url: `${API}/doctors/me`,
@@ -297,10 +303,10 @@ function cases(s: ReturnType<typeof services>): Case[] {
     },
     {
       name: 'finanzas: generar QR',
-      call: () => s.finances.createQrCharge('q1', 150),
+      call: () => s.finances.createQrCharge('q1', ['line-1']),
       method: 'POST',
       url: `${API}/finances/quotes/q1/qr-charges`,
-      body: { amount: 150 },
+      body: { lineKeys: ['line-1'] },
     },
     {
       name: 'finanzas: verificar QR',

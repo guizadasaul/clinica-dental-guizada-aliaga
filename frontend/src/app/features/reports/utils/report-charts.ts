@@ -43,9 +43,12 @@ export interface TrendBucket {
 }
 
 /** Días tal cual, o semanas ("sem. del 6 sept") si el rango es largo. */
-export function bucketTrendDays(days: readonly TrendDay[]): TrendBucket[] {
+/** Hasta 31 barras entran en el ancho de un celular; en escritorio, 62. */
+export const MOBILE_MAX_DAILY_BUCKETS = 31;
+
+export function bucketTrendDays(days: readonly TrendDay[], maxDaily = MAX_DAILY_BUCKETS): TrendBucket[] {
   const label = (date: string) => DAY_LABEL.format(new Date(`${date}T00:00:00Z`));
-  if (days.length <= MAX_DAILY_BUCKETS) {
+  if (days.length <= maxDaily) {
     return days.map((d) => ({ label: label(d.date), appointmentsByStatus: d.appointmentsByStatus, collected: d.collected }));
   }
   const buckets: TrendBucket[] = [];
@@ -101,7 +104,12 @@ export function appointmentsByDayOption(buckets: readonly TrendBucket[]): EChart
   };
 }
 
-export function statusDonutOption(totals: Record<string, number>, appointments: number): EChartsCoreOption {
+/**
+ * El centro del anillo suma lo mismo que sus partes (canceladas incluidas).
+ * Antes mostraba las citas sin canceladas y no cuadraba con los trozos.
+ */
+export function statusDonutOption(totals: Record<string, number>): EChartsCoreOption {
+  const appointments = Object.values(totals).reduce((sum, n) => sum + n, 0);
   return {
     animationDuration: 300,
     tooltip: {

@@ -17,6 +17,18 @@ import {
 } from '../../appointments/domain/Appointment';
 import { TreatmentRepository } from '../../treatments/domain/TreatmentRepository';
 import type { Treatment } from '../../treatments/domain/Treatment';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
+
+const mockNotificationEvents = {
+  bookingConfirmed: jest.fn(),
+  appointmentScheduled: jest.fn(),
+  appointmentRescheduled: jest.fn(),
+  appointmentCancelled: jest.fn(),
+  quoteShared: jest.fn(),
+  qrChargePaid: jest.fn(),
+  testimonialSubmitted: jest.fn(),
+  doctorActivated: jest.fn(),
+};
 
 const mockGateway = {
   generateQr: jest.fn(),
@@ -80,13 +92,14 @@ interface FakeAppointmentOptions {
   guestLastNamePaternal?: string | null;
   guestPhone?: string | null;
   guestEmail?: string | null;
+  treatmentId?: string | null;
 }
 
 function fakeAppointment(options: FakeAppointmentOptions = {}): Appointment {
   return new Appointment(
     'appt-1',
     null,
-    null,
+    options.treatmentId ?? null,
     new Date('2026-08-17T13:00:00.000Z'),
     30,
     options.status ?? AppointmentStatus.HELD,
@@ -126,6 +139,7 @@ describe('PaymentsService', () => {
         },
         { provide: HoldExpiryScheduler, useValue: mockHoldExpiryScheduler },
         { provide: QrChargeReconciler, useValue: mockQrChargeReconciler },
+        { provide: NotificationEvents, useValue: mockNotificationEvents },
       ],
     }).compile();
     service = module.get(PaymentsService);
@@ -302,6 +316,11 @@ describe('PaymentsService', () => {
       await service.handleBanecoNotification('qr-1');
 
       expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledTimes(1);
+      // Aviso push al doctor y al paciente (PWA), una sola vez.
+      expect(mockNotificationEvents.bookingConfirmed).toHaveBeenCalledTimes(1);
+      expect(mockNotificationEvents.bookingConfirmed).toHaveBeenCalledWith(
+        'appt-1',
+      );
       expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
         expect.objectContaining({
           appointmentId: 'appt-1',
@@ -309,6 +328,63 @@ describe('PaymentsService', () => {
           guestFirstName: 'Juana',
           guestLastNamePaternal: 'Perez',
         }),
+      );
+    });
+
+    it('la línea del presupuesto lleva la consulta por defecto si la cita no tiene tratamiento (CLI-257)', async () => {
+      mockAppointmentRepo.findByQrId.mockResolvedValue(
+        fakeAppointment({ banecoQrId: 'qr-1', paymentAmount: 50 }),
+      );
+      mockGateway.getQrStatus.mockResolvedValue({
+        status: QrStatus.PAID,
+        payment: null,
+      });
+      mockTreatmentRepo.findDefaultConsultation.mockResolvedValue(CONSULTATION);
+      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue(null);
+
+      await service.handleBanecoNotification('qr-1');
+
+      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
+        expect.objectContaining({ treatmentId: CONSULTATION.id, amount: 50 }),
+      );
+    });
+
+    it('si la cita ya tiene tratamiento, la línea lleva ese (CLI-257)', async () => {
+      mockAppointmentRepo.findByQrId.mockResolvedValue(
+        fakeAppointment({
+          banecoQrId: 'qr-1',
+          paymentAmount: 50,
+          treatmentId: 'treat-cita',
+        }),
+      );
+      mockGateway.getQrStatus.mockResolvedValue({
+        status: QrStatus.PAID,
+        payment: null,
+      });
+      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue(null);
+
+      await service.handleBanecoNotification('qr-1');
+
+      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
+        expect.objectContaining({ treatmentId: 'treat-cita' }),
+      );
+    });
+
+    it('sin consulta configurada confirma igual, sin línea de presupuesto (CLI-257)', async () => {
+      mockAppointmentRepo.findByQrId.mockResolvedValue(
+        fakeAppointment({ banecoQrId: 'qr-1', paymentAmount: 50 }),
+      );
+      mockGateway.getQrStatus.mockResolvedValue({
+        status: QrStatus.PAID,
+        payment: null,
+      });
+      mockTreatmentRepo.findDefaultConsultation.mockResolvedValue(null);
+      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue(null);
+
+      await service.handleBanecoNotification('qr-1');
+
+      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
+        expect.objectContaining({ treatmentId: null }),
       );
     });
 
@@ -325,6 +401,8 @@ describe('PaymentsService', () => {
       await expect(
         service.handleBanecoNotification('qr-1'),
       ).resolves.toBeUndefined();
+      // La confirmación la hizo el primer webhook: el aviso ya salió.
+      expect(mockNotificationEvents.bookingConfirmed).not.toHaveBeenCalled();
     });
 
     it('flags for manual review and does NOT create User/Patient when paid after the hold expired', async () => {

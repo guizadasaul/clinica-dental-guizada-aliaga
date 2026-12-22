@@ -1,0 +1,122 @@
+<div class="sheet" (click)="onBackdropClick($event)" (keydown.escape)="close()">
+  <dialog open class="sheet__panel" aria-modal="true" aria-labelledby="pwa-sheet-title">
+    <header class="sheet__header">
+      <h2 id="pwa-sheet-title" class="sheet__title" tabindex="-1" #title>
+        {{ mode() === 'install' ? 'Instala la app en tu iPhone' : 'Notificaciones' }}
+      </h2>
+      <button type="button" class="sheet__close" aria-label="Cerrar" (click)="close()">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </header>
+
+    @if (mode() === 'install') {
+      <p class="sheet__lede">
+        En el iPhone, los avisos llegan solo a la app instalada en la pantalla de inicio. Desde
+        Safari:
+      </p>
+      <ol class="steps">
+        <li class="steps__item">
+          <span class="material-symbols-outlined steps__icon" aria-hidden="true">ios_share</span>
+          <span>Toca <strong>Compartir</strong> en la barra de Safari.</span>
+        </li>
+        <li class="steps__item">
+          <span class="material-symbols-outlined steps__icon" aria-hidden="true">add_box</span>
+          <span>Elige <strong>Agregar a inicio</strong> y después <strong>Agregar</strong>.</span>
+        </li>
+        <li class="steps__item">
+          <span class="material-symbols-outlined steps__icon" aria-hidden="true">touch_app</span>
+          <span>
+            Abre <strong>Guizada Aliaga</strong> desde el ícono, vuelve a iniciar sesión y activa
+            los avisos en Inicio.
+          </span>
+        </li>
+      </ol>
+      <div class="sheet__actions">
+        <button type="button" class="sheet__primary" (click)="close()">Entendido</button>
+      </div>
+    } @else {
+      <div class="toggle">
+        <div class="toggle__text">
+          <p class="toggle__label" id="pwa-toggle-label">Avisos en este dispositivo</p>
+          <p class="toggle__hint">
+            @switch (push.status()) {
+              @case ('on') {
+                Te avisamos de tus citas, pagos y novedades aquí.
+              }
+              @case ('blocked') {
+                Están bloqueados en los ajustes de este dispositivo.
+              }
+              @default {
+                Desactivados. Actívalos para enterarte al momento.
+              }
+            }
+          </p>
+        </div>
+        @if (push.status() !== 'blocked') {
+          <button
+            type="button"
+            role="switch"
+            class="switch"
+            [class.switch--on]="isOn()"
+            [attr.aria-checked]="isOn()"
+            aria-labelledby="pwa-toggle-label"
+            [disabled]="push.busy()"
+            (click)="toggle()"
+          >
+            <span class="switch__thumb"></span>
+          </button>
+        }
+      </div>
+
+      @if (push.status() === 'blocked') {
+        <div class="sheet__note">
+          <p class="sheet__note-title">Cómo desbloquearlos</p>
+          @if (install.isIos) {
+            <p>
+              En el iPhone: <strong>Ajustes → Notificaciones → Guizada Aliaga</strong> y activa
+              «Permitir notificaciones».
+            </p>
+          } @else {
+            <p>
+              En Android: mantén presionado el ícono de la app, toca
+              <strong>Información de la app → Notificaciones</strong> y actívalas. En el navegador:
+              toca el candado junto a la dirección → <strong>Notificaciones → Permitir</strong>.
+            </p>
+          }
+          <p>Después vuelve a abrir la app.</p>
+        </div>
+      }
+
+      @if (isOn()) {
+        <div class="sheet__test">
+          <button
+            type="button"
+            class="sheet__ghost"
+            [disabled]="testState() === 'sending'"
+            (click)="sendTest()"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">send</span>
+            {{ testState() === 'sending' ? 'Enviando…' : 'Enviar aviso de prueba' }}
+          </button>
+          <p class="sheet__test-result" aria-live="polite">
+            @switch (testState()) {
+              @case ('sent') {
+                Enviado. Te tiene que llegar en unos segundos.
+              }
+              @case ('none') {
+                No encontramos este dispositivo. Desactiva y vuelve a activar los avisos.
+              }
+              @case ('error') {
+                No se pudo enviar. Prueba de nuevo en un rato.
+              }
+            }
+          </p>
+        </div>
+      }
+
+      <div class="sheet__actions">
+        <button type="button" class="sheet__ghost" (click)="close()">Cerrar</button>
+      </div>
+    }
+  </dialog>
+</div>

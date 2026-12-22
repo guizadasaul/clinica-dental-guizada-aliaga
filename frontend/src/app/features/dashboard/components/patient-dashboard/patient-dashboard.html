@@ -1,88 +1,123 @@
-@if (activeNav() === 'quote') {
-  <app-my-quote />
-} @else if (activeNav() === 'appointments') {
-  <app-my-visits />
-} @else if (activeNav() === 'profile') {
-  <app-my-profile />
-} @else if (activeNav() === 'history') {
-  @if (patientId()) {
-    <app-my-treatment-history />
-  } @else {
-    <div class="patient__no-profile">
-      <span class="material-symbols-outlined patient__no-profile-icon">info</span>
-      <p>Completa tus datos de paciente primero para poder ver tu historial de tratamientos.</p>
-    </div>
-  }
-} @else {
-  <div class="patient">
-    <header class="patient__header">
-      <div class="patient__greeting">
-        <p class="patient__date">{{ today() }}</p>
-        <h1 class="patient__title">{{ greeting() }}, {{ firstName() }}</h1>
-        <p class="patient__subtitle">Este es tu portal de salud dental.</p>
-      </div>
-      <div class="patient__badge" aria-hidden="true">
-        <span class="material-symbols-outlined">dentistry</span>
-      </div>
-    </header>
+<div class="patient">
+  <header class="patient__header">
+    <p class="patient__date">{{ today() }}</p>
+    <h1 class="patient__title">{{ greeting() }}, {{ firstName() }}</h1>
+  </header>
 
-    <section class="patient__section">
-      <h2 class="section-title">Próxima cita</h2>
+  <div class="patient__top">
+    <section class="patient__next" aria-labelledby="patient-next-title">
+      <h2 id="patient-next-title" class="patient__heading">Tu próxima cita</h2>
       @if (nextAppointment(); as next) {
-        <div class="appointment">
-          <div class="appointment__time">{{ time(next) }}</div>
-          <div class="appointment__body">
-            <p class="appointment__date">{{ longDate(next) }}</p>
-            <p class="appointment__meta">
-              {{ next.treatmentName ?? 'Consulta' }}@if (next.doctorName) { · {{ next.doctorName }} }
-            </p>
-          </div>
-          <span class="appointment__badge">Confirmada</span>
-        </div>
+        <app-appointment-ticket
+          size="hero"
+          [datetime]="next.appointmentDatetime"
+          [durationMinutes]="next.durationMinutes"
+          [title]="next.treatmentName ?? 'Consulta odontológica'"
+          [doctorName]="next.doctorName"
+        />
+        <app-patient-appointment-actions [appointment]="next" [showAddress]="true" />
         @if (laterAppointments().length > 0) {
-          <button type="button" class="patient__link" (click)="navChange.emit('appointments')">
+          <a class="patient__link" routerLink="/dashboard/citas">
             Y {{ laterAppointments().length }} {{ laterAppointments().length === 1 ? 'cita más' : 'citas más' }}
             <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
-          </button>
+          </a>
         }
       } @else if (upcoming() === null) {
-        <p class="patient__muted">Cargando tus citas...</p>
+        <div class="patient__placeholder" aria-busy="true">
+          <p class="patient__muted">Cargando tus citas...</p>
+        </div>
       } @else {
         <div class="patient-empty">
-          <div class="patient-empty__icon" aria-hidden="true">
-            <span class="material-symbols-outlined">event_available</span>
+          <span class="material-symbols-outlined patient-empty__icon" aria-hidden="true">event_available</span>
+          <div>
+            <p class="patient-empty__text">No tienes citas programadas</p>
+            <p class="patient-empty__sub">Pídela por WhatsApp y la clínica te da el horario.</p>
+            <a class="patient__cta" [href]="requestHref()" target="_blank" rel="noopener noreferrer">
+              <app-whatsapp-icon class="patient__cta-icon" />
+              Pedir cita
+            </a>
           </div>
-          <p class="patient-empty__text">No tienes citas programadas</p>
-          <p class="patient-empty__sub">Cuando la clínica te agende una cita, la verás aquí.</p>
         </div>
       }
     </section>
 
-    <section class="patient__section">
-      <h2 class="section-title">Resumen</h2>
-      <div class="kpis">
-        <div class="kpi">
-          <span class="material-symbols-outlined kpi__icon" aria-hidden="true">event_available</span>
-          <span class="kpi__value">{{ visitsCount() ?? '—' }}</span>
-          <span class="kpi__label">{{ visitsCount() === 1 ? 'Visita a la clínica' : 'Visitas a la clínica' }}</span>
-        </div>
-        <div class="kpi">
-          <span class="material-symbols-outlined kpi__icon" aria-hidden="true">payments</span>
-          <span class="kpi__value">{{ account()?.balance ?? '—' }}</span>
-          <span class="kpi__label">
-            Saldo pendiente ·
-            <button type="button" class="kpi__link" (click)="navChange.emit('quote')">Ver presupuesto</button>
-          </span>
-        </div>
+    <section class="patient__summary" aria-label="Resumen">
+      <div class="kpi kpi--balance" [class.kpi--owes]="owes()">
+        <span class="kpi__label">Saldo pendiente</span>
+        <span class="kpi__value">{{ account()?.balance ?? '—' }}</span>
+        @if (owes()) {
+          <a class="patient__cta patient__cta--pay" routerLink="/dashboard/pagos">
+            <span class="material-symbols-outlined" aria-hidden="true">qr_code_2</span>
+            Pagar
+          </a>
+        } @else {
+          <a class="kpi__link" routerLink="/dashboard/pagos">
+            Ver pagos
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+          </a>
+        }
       </div>
-    </section>
-
-    <p class="patient__contact">
-      ¿Necesitas reprogramar o tienes una consulta?
-      <a class="patient__whatsapp" [href]="whatsappUrl()" target="_blank" rel="noopener noreferrer">
-        <span class="material-symbols-outlined" aria-hidden="true">chat</span>
-        Escríbenos por WhatsApp
+      <a class="kpi kpi--link" routerLink="/dashboard/citas">
+        <span class="kpi__label">{{ visitsCount() === 1 ? 'Visita a la clínica' : 'Visitas a la clínica' }}</span>
+        <span class="kpi__value">{{ visitsCount() ?? '—' }}</span>
+        <span class="kpi__go" aria-hidden="true">Ver citas</span>
       </a>
-    </p>
+    </section>
   </div>
-}
+
+  @if (quotes() !== null) {
+    <section class="patient__section" aria-labelledby="patient-pending-title">
+      <h2 id="patient-pending-title" class="patient__heading">Pendientes</h2>
+      @if (pending().toDo.length === 0 && pending().toPay.length === 0) {
+        <p class="patient__clear">
+          <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+          Estás al día: no tienes tratamientos ni pagos pendientes.
+        </p>
+      } @else {
+        <div class="pending">
+          <div class="pending__group">
+            <h3 class="pending__title">Por realizar</h3>
+            <ul class="pending__list">
+              @for (t of pending().toDo; track t.key) {
+                <li class="pending__item">{{ t.label }}</li>
+              } @empty {
+                <li class="pending__item pending__item--muted">Nada por realizar.</li>
+              }
+            </ul>
+            @if (pending().toDoMore > 0) {
+              <p class="patient__muted">Y {{ pending().toDoMore }} más.</p>
+            }
+          </div>
+          <div class="pending__group">
+            <h3 class="pending__title">Por pagar</h3>
+            <ul class="pending__list">
+              @for (t of pending().toPay; track t.key) {
+                <li class="pending__item">
+                  <span>{{ t.label }}</span>
+                  <strong class="pending__amount">{{ t.amount }}</strong>
+                </li>
+              } @empty {
+                <li class="pending__item pending__item--muted">Nada por pagar.</li>
+              }
+            </ul>
+            @if (pending().toPayMore > 0) {
+              <p class="patient__muted">Y {{ pending().toPayMore }} más.</p>
+            }
+          </div>
+        </div>
+        <a class="patient__link" routerLink="/dashboard/tratamientos">
+          Ver mis tratamientos
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+        </a>
+      }
+    </section>
+  }
+
+  <aside class="patient__contact">
+    <p>¿Tienes una consulta sobre tu atención?</p>
+    <a class="patient__whatsapp" [href]="whatsappUrl()" target="_blank" rel="noopener noreferrer">
+      <app-whatsapp-icon class="patient__whatsapp-icon" />
+      Escríbenos por WhatsApp
+    </a>
+  </aside>
+</div>

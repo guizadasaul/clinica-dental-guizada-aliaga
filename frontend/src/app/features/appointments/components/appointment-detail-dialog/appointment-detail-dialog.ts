@@ -5,17 +5,32 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   output,
   signal,
   viewChild,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AppointmentsService } from '../../services/appointments.service';
+import { PatientsService } from '../../../patients/services/patients.service';
 import { ScrollLockService } from '../../../../shared/services/scroll-lock.service';
 import type { AppointmentAgendaItem } from '../../models/appointment.model';
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
+import { telHref, whatsappHref } from '../../../../shared/utils/contact-links.util';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+
+const TIME_FORMATTER = new Intl.DateTimeFormat('es-BO', {
+  timeZone: 'America/La_Paz',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 const WHEN_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
@@ -33,25 +48,28 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 /**
- * Detalle de un turno propio en la agenda (CLI-151), con sus acciones: abrir
- * la ficha (lo que hacía el click antes), reprogramar (lo resuelve la agenda
- * con un click en el horario nuevo) y cancelar (con confirmación y motivo).
- * Una cita pasada permite abrir la ficha y marcar "No asistió" (CLI-208).
+ * Detalle de un turno propio en la agenda (CLI-151), con sus acciones:
+ * registrar un tratamiento al paciente (solo si ya tiene diagnóstico; el
+ * backend también lo exige), reprogramar (lo resuelve la agenda con un click
+ * en el horario nuevo) y cancelar (con confirmación y motivo). Una cita
+ * pasada permite registrar el tratamiento y marcar "No asistió" (CLI-208).
  */
 @Component({
   selector: 'app-appointment-detail-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, WhatsappIconComponent],
   templateUrl: './appointment-detail-dialog.html',
   styleUrl: './appointment-detail-dialog.scss',
 })
 export class AppointmentDetailDialogComponent {
   private readonly appointmentsService = inject(AppointmentsService);
+  private readonly patientsService = inject(PatientsService);
   private readonly scrollLock = inject(ScrollLockService);
 
   readonly appointment = input.required<AppointmentAgendaItem>();
 
-  readonly openRecord = output<string>();
+  readonly registerTreatment = output<string>();
   readonly reschedule = output<AppointmentAgendaItem>();
   readonly cancelled = output<AppointmentAgendaItem>();
   /** CLI-208: se marcó o se deshizo "No asistió". */
@@ -69,6 +87,16 @@ export class AppointmentDetailDialogComponent {
     return `${text.charAt(0).toUpperCase()}${text.slice(1)} · ${this.appointment().durationMinutes} min`;
   });
   protected readonly origin = computed(() => SOURCE_LABELS[this.appointment().source] ?? 'Reserva');
+  protected readonly callHref = computed(() => telHref(this.phone()));
+  /** WhatsApp con el saludo y la cita ya escritos (sin emoji: wa.me los rompe). */
+  protected readonly whatsappHref = computed(() => {
+    const first = this.patient().split(' ')[0];
+    const when = TIME_FORMATTER.format(new Date(this.appointment().appointmentDatetime));
+    return whatsappHref(
+      this.phone(),
+      `Hola ${first}, te escribimos de la Clínica Guizada Aliaga por tu cita del ${when}.`,
+    );
+  });
   /** Solo una cita futura y confirmada se puede mover o cancelar. */
   protected readonly editable = computed(
     () =>
@@ -92,16 +120,39 @@ export class AppointmentDetailDialogComponent {
   protected readonly cancelling = signal(false);
   protected readonly error = signal<string | null>(null);
 
+  /** Si el paciente ya tiene diagnóstico: sin él no se puede registrar un tratamiento. */
+  protected readonly diagnosis = signal<'loading' | 'ready' | 'missing' | 'error'>('loading');
+
   constructor() {
+    effect(() => {
+      const patientId = this.appointment().patientId;
+      if (patientId) {
+        void this.checkDiagnosis(patientId);
+      }
+    });
     this.scrollLock.lock();
     inject(DestroyRef).onDestroy(() => this.scrollLock.unlock());
     afterNextRender(() => this.panel()?.nativeElement.focus());
   }
 
-  protected onOpenRecord(): void {
+  private async checkDiagnosis(patientId: string): Promise<void> {
+    this.diagnosis.set('loading');
+    try {
+      const exam = await firstValueFrom(this.patientsService.getCurrentDentalExam(patientId));
+      if (this.appointment().patientId === patientId) {
+        this.diagnosis.set(exam ? 'ready' : 'missing');
+      }
+    } catch {
+      if (this.appointment().patientId === patientId) {
+        this.diagnosis.set('error');
+      }
+    }
+  }
+
+  protected onRegisterTreatment(): void {
     const patientId = this.appointment().patientId;
-    if (patientId) {
-      this.openRecord.emit(patientId);
+    if (patientId && this.diagnosis() === 'ready') {
+      this.registerTreatment.emit(patientId);
     }
   }
 

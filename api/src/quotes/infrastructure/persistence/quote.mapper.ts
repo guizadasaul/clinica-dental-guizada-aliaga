@@ -21,8 +21,17 @@ type QuoteItemRecordWithGroup = quote_items & {
   /** CLI-226: a lo sumo uno (tooth_procedures.quote_item_id es UNIQUE). */
   tooth_procedures?: { id: string; procedure_date: Date }[];
 };
+/** Una línea elegida al cobrar: la del QR (CLI-218) o la del efectivo (CLI-261). */
+type ChargedLineRecord = Pick<
+  quote_qr_charge_lines,
+  'quote_item_id' | 'application_group_id' | 'amount'
+>;
 type PaymentRecord = payments & {
   qr_charge?: { lines: quote_qr_charge_lines[] } | null;
+  /** CLI-261: los tratamientos que eligió el doctor al cobrar en efectivo. */
+  lines?: ChargedLineRecord[];
+  /** CLI-257: la línea a la que se aplica entero (el pago de una reserva web). */
+  quote_item?: { id: string; application_group_id: string | null } | null;
 };
 type QuoteRecordWithItems = quotes & {
   quote_items: QuoteItemRecordWithGroup[];
@@ -94,16 +103,39 @@ export class QuoteMapper {
       paymentDate: record.payment_date,
       notes: record.notes ?? null,
       createdAt: record.created_at,
-      allocations: QuoteMapper.linesToAllocations(
-        record.qr_charge?.lines ?? [],
-      ),
+      allocations: QuoteMapper.paymentAllocations(record),
       covered: [],
     };
   }
 
-  static linesToAllocations(
-    lines: quote_qr_charge_lines[],
-  ): PaymentAllocation[] {
+  /**
+   * A qué líneas se aplica un pago: las que se eligieron al generar el QR
+   * (CLI-218) o al cobrar en efectivo (CLI-261) o, si es el de una reserva
+   * web, entero a su consulta (CLI-257). Sin nada de eso, el reparto es FIFO
+   * (QuoteBalance): así quedan los pagos anteriores a CLI-261.
+   */
+  static paymentAllocations(record: PaymentRecord): PaymentAllocation[] {
+    const qrLines = record.qr_charge?.lines ?? [];
+    if (qrLines.length > 0) {
+      return QuoteMapper.linesToAllocations(qrLines);
+    }
+    const cashLines = record.lines ?? [];
+    if (cashLines.length > 0) {
+      return QuoteMapper.linesToAllocations(cashLines);
+    }
+    if (record.quote_item) {
+      return [
+        {
+          lineKey:
+            record.quote_item.application_group_id ?? record.quote_item.id,
+          amount: Number(record.amount),
+        },
+      ];
+    }
+    return [];
+  }
+
+  static linesToAllocations(lines: ChargedLineRecord[]): PaymentAllocation[] {
     return lines.map((l) => ({
       lineKey: l.application_group_id ?? l.quote_item_id ?? '',
       amount: Number(l.amount),

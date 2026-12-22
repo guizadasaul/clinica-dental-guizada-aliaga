@@ -1,0 +1,41 @@
+@if (week(); as current) {
+  <ul class="week" [attr.aria-label]="listLabel">
+    @for (day of current.days; track day.date) {
+      <li class="week__item">
+        <a
+          class="week__day"
+          [class.week__day--today]="day.isToday"
+          [class.week__day--zero]="day.count === 0"
+          [class.week__day--off]="day.dayOff"
+          [routerLink]="day.link.route"
+          [queryParams]="day.link.queryParams"
+          [attr.aria-label]="day.ariaLabel"
+          [attr.aria-current]="day.isToday ? 'date' : null"
+        >
+          <span class="week__plot" aria-hidden="true">
+            <span class="week__count">{{ day.countLabel }}</span>
+            <span class="week__bar" [style.--ratio]="day.ratio"></span>
+          </span>
+          <span class="week__label" aria-hidden="true">{{ day.label }}</span>
+        </a>
+      </li>
+    }
+  </ul>
+  @if (current.empty) {
+    <p class="week__empty">
+      No tienes citas en los próximos 7 días.
+      <a class="week__link" [routerLink]="agendaRoute">Abrir la agenda</a>
+    </p>
+  }
+} @else {
+  <ul class="week week--loading" aria-busy="true" aria-label="Cargando tus próximos 7 días">
+    @for (height of skeleton; track $index) {
+      <li class="week__item">
+        <span class="week__plot">
+          <span class="week__bar week__bar--skeleton" [style.--ratio]="height / 100"></span>
+        </span>
+        <span class="week__label week__label--skeleton"></span>
+      </li>
+    }
+  </ul>
+}

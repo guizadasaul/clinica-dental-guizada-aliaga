@@ -16,6 +16,8 @@ import { SupabaseAdminService } from '../infrastructure/SupabaseAdminService';
 import { EmailSender } from '../../patient-invites/domain/EmailSender';
 import type { EmailSender as IEmailSender } from '../../patient-invites/domain/EmailSender';
 import { phoneLastDigits, toLoginE164 } from '../../shared/phone.util';
+import { UserRole } from '../domain/value-objects/UserRole';
+import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 function frontendUrl(): string {
   return process.env['FRONTEND_URL'] || 'http://localhost:4200';
@@ -40,6 +42,7 @@ export class AuthService {
     private readonly patientInvitesService: PatientInvitesService,
     private readonly supabaseAdminService: SupabaseAdminService,
     @Inject(EmailSender) private readonly emailSender: IEmailSender,
+    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   async syncUser(
@@ -105,6 +108,7 @@ export class AuthService {
       );
       if (linked) {
         await this.enableFichaPhoneLogin(linked, authUser.uid);
+        this.announceDoctorActivated(linked);
       }
       return linked;
     } catch (error) {
@@ -228,7 +232,15 @@ export class AuthService {
       throw error;
     }
     await this.enableFichaPhoneLogin(linked, authUserId);
+    this.announceDoctorActivated(linked);
     return linked;
+  }
+
+  /** Aviso push al admin cuando un doctor invitado termina su alta (CLI-77). */
+  private announceDoctorActivated(user: User): void {
+    if (user.role === UserRole.ODONTOLOGIST) {
+      void this.notificationEvents.doctorActivated(user.id);
+    }
   }
 
   /**

@@ -3,7 +3,7 @@
 
   <p class="invite-panel__intro">
     <strong>{{ doctor().displayName ?? 'El doctor' }}</strong> va a crear su acceso desde un link personal. Elige por
-    dónde enviárselo: el link sirve una sola vez y vence a las 48 horas.
+    dónde enviárselo: el link sirve una sola vez y vence en 1 hora.
   </p>
 
   <dl class="invite-panel__contact">
@@ -40,7 +40,7 @@
       [title]="!doctor().phone ? 'El doctor no tiene un teléfono cargado' : ''"
       (click)="send('whatsapp')"
     >
-      <span class="material-symbols-outlined">chat</span>
+      <app-whatsapp-icon />
       {{ loadingChannel() === 'whatsapp' ? 'Abriendo...' : 'Enviar por WhatsApp' }}
     </button>
   </div>

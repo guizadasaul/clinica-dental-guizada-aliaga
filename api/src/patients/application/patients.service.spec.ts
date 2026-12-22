@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { PatientsService } from './patients.service';
 import { PatientRepository } from '../domain/PatientRepository';
 import { Patient } from '../domain/Patient';
+import type { PatientBrief } from '../domain/PatientBrief';
 import { UserRepository } from '../../auth/domain/UserRepository';
 import { User } from '../../auth/domain/User';
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
@@ -116,6 +117,9 @@ function fakeTreatment(overrides: Partial<Treatment> = {}): Treatment {
 
 const mockPatientRepo = {
   findAllWithUsers: jest.fn(),
+  findWithUserByPatientId: jest.fn(),
+  findRecentlyTreatedIds: jest.fn(),
+  findBriefs: jest.fn(),
   findPatientById: jest.fn(),
   findByUserId: jest.fn(),
   findDeletionBlockers: jest.fn(),
@@ -698,6 +702,111 @@ describe('PatientsService', () => {
       await service.findAll('doctor-a');
 
       expect(mockPatientRepo.findAllWithUsers).toHaveBeenCalledWith('doctor-a');
+    });
+  });
+
+  it('findRecentlyTreatedIds delega en el repo (CLI-266)', async () => {
+    mockPatientRepo.findRecentlyTreatedIds.mockResolvedValue(['p1']);
+
+    await expect(
+      service.findRecentlyTreatedIds('doctor-a', 8),
+    ).resolves.toEqual(['p1']);
+    expect(mockPatientRepo.findRecentlyTreatedIds).toHaveBeenCalledWith(
+      'doctor-a',
+      8,
+    );
+  });
+
+  describe('findBriefs', () => {
+    const ID_A = '11111111-1111-4111-8111-111111111111';
+    const ID_B = '22222222-2222-4222-8222-222222222222';
+    const ID_C = '33333333-3333-4333-8333-333333333333';
+
+    function brief(patientId: string): PatientBrief {
+      return {
+        patientId,
+        hasMedicalHistory: false,
+        conditions: [],
+        otherDiseases: null,
+        anesthesiaReactions: null,
+        medications: [],
+        pregnant: false,
+        dentalExamsCount: 0,
+        lastVisit: null,
+      };
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('pide las visitas anteriores al inicio de hoy en la hora de Bolivia (UTC-4)', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      // Las 23:30 del 21/12 en Bolivia ya son el 22/12 en UTC.
+      await service.findBriefs([ID_A], new Date('2026-12-22T03:30:00.000Z'));
+
+      expect(mockPatientRepo.findBriefs).toHaveBeenCalledWith(
+        [ID_A],
+        new Date('2026-12-21T04:00:00.000Z'),
+      );
+    });
+
+    it('el corte cambia justo a la medianoche de Bolivia', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      await service.findBriefs([ID_A], new Date('2026-12-22T03:59:59.999Z'));
+      await service.findBriefs([ID_A], new Date('2026-12-22T04:00:00.000Z'));
+
+      expect(mockPatientRepo.findBriefs.mock.calls).toEqual([
+        [[ID_A], new Date('2026-12-21T04:00:00.000Z')],
+        [[ID_A], new Date('2026-12-22T04:00:00.000Z')],
+      ]);
+    });
+
+    it('sin fecha usa la hora actual', async () => {
+      jest.useFakeTimers({ now: new Date('2026-07-01T15:00:00.000Z') });
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      await service.findBriefs([ID_A]);
+
+      expect(mockPatientRepo.findBriefs).toHaveBeenCalledWith(
+        [ID_A],
+        new Date('2026-07-01T04:00:00.000Z'),
+      );
+    });
+
+    it('devuelve los resúmenes en el orden pedido y omite las fichas que no vinieron', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([brief(ID_C), brief(ID_A)]);
+
+      await expect(service.findBriefs([ID_A, ID_B, ID_C])).resolves.toEqual([
+        brief(ID_A),
+        brief(ID_C),
+      ]);
+    });
+
+    it('un id repetido o en mayúsculas se pide una sola vez, en minúsculas, y encuentra su ficha', async () => {
+      const lower = 'abcdef12-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      mockPatientRepo.findBriefs.mockResolvedValue([brief(lower), brief(ID_A)]);
+
+      const result = await service.findBriefs([
+        lower.toUpperCase(),
+        ID_A,
+        lower,
+        ID_A,
+      ]);
+
+      expect(mockPatientRepo.findBriefs).toHaveBeenCalledWith(
+        [lower, ID_A],
+        expect.any(Date),
+      );
+      expect(result).toEqual([brief(lower), brief(ID_A)]);
+    });
+
+    it('si ninguna ficha existe devuelve una lista vacía', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      await expect(service.findBriefs([ID_A, ID_B])).resolves.toEqual([]);
     });
   });
 
@@ -2007,6 +2116,111 @@ describe('PatientsService', () => {
       await expect(service.findMyPatient(PATIENT_AUTH_ID)).rejects.toThrow(
         'No tienes un perfil de paciente registrado',
       );
+    });
+  });
+
+  describe('findOneWithUser', () => {
+    it('devuelve la ficha con su cuenta', async () => {
+      const row = { userId: 'user-1', patient: fakePatient() };
+      mockPatientRepo.findWithUserByPatientId.mockResolvedValue(row);
+
+      await expect(service.findOneWithUser('patient-1')).resolves.toBe(row);
+      expect(mockPatientRepo.findWithUserByPatientId).toHaveBeenCalledWith(
+        'patient-1',
+      );
+    });
+
+    it('responde 404 si no existe o está dada de baja', async () => {
+      mockPatientRepo.findWithUserByPatientId.mockResolvedValue(null);
+
+      await expect(service.findOneWithUser('patient-x')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('updateMyContact', () => {
+    const emailLogin = {
+      uid: PATIENT_AUTH_ID,
+      email: 'juana@gmail.com',
+      phone: null,
+      displayName: 'Juana',
+      photoUrl: null,
+    };
+    const phoneLogin = { ...emailLogin, email: null, phone: '59170011122' };
+
+    beforeEach(() => {
+      mockUserRepo.findByAuthUserId.mockResolvedValue(
+        makeAppUser(UserRole.PATIENT, 'user-1'),
+      );
+      mockPatientRepo.findByUserId.mockResolvedValue(fakePatient());
+      mockPatientRepo.findPatientById.mockResolvedValue(fakePatient());
+      mockPatientRepo.updatePatient.mockResolvedValue(fakePatient());
+      mockUserRepo.findById.mockResolvedValue(
+        makeAppUser(UserRole.PATIENT, 'user-1'),
+      );
+      mockSupabaseAdminService.setConfirmedPhone.mockResolvedValue({
+        ok: true,
+      });
+    });
+
+    it('quien entra con correo no puede cambiar ese correo', async () => {
+      await expect(
+        service.updateMyContact(emailLogin, { email: 'otro@gmail.com' }),
+      ).rejects.toThrow('Entras a tu cuenta con este correo');
+      expect(mockPatientRepo.updatePatient).not.toHaveBeenCalled();
+    });
+
+    it('quien entra con teléfono no puede cambiar ese teléfono', async () => {
+      await expect(
+        service.updateMyContact(phoneLogin, { phone: '+59171234567' }),
+      ).rejects.toThrow('Entras a tu cuenta con este teléfono');
+      expect(mockPatientRepo.updatePatient).not.toHaveBeenCalled();
+    });
+
+    it('quien entra con correo cambia su teléfono como lo haría la clínica', async () => {
+      await service.updateMyContact(emailLogin, { phone: '+59171234567' });
+
+      expect(mockSupabaseAdminService.setConfirmedPhone).toHaveBeenCalled();
+      expect(mockUserRepo.updateContactInfo).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ phone: '+59171234567' }),
+      );
+    });
+
+    it('quien entra con teléfono agrega su correo si nadie más lo usa', async () => {
+      mockUserRepo.findByEmail.mockResolvedValue(null);
+
+      await service.updateMyContact(phoneLogin, { email: 'juana@gmail.com' });
+
+      expect(mockUserRepo.updateContactInfo).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ email: 'juana@gmail.com' }),
+      );
+    });
+
+    it('un correo de otra cuenta se rechaza sin decir de quién es', async () => {
+      mockUserRepo.findByEmail.mockResolvedValue(
+        makeAppUser(UserRole.PATIENT, 'someone-else'),
+      );
+
+      const attempt = service.updateMyContact(phoneLogin, {
+        email: 'ajeno@gmail.com',
+      });
+      await expect(attempt).rejects.toThrow(ConflictException);
+      await expect(attempt).rejects.toThrow(
+        'Ese correo ya está en uso en otra cuenta.',
+      );
+    });
+
+    it('sin cambios devuelve la ficha y no escribe nada', async () => {
+      const result = await service.updateMyContact(emailLogin, {
+        email: 'Juana@gmail.com',
+        phone: '70011122',
+      });
+
+      expect(result.id).toBe('patient-1');
+      expect(mockPatientRepo.updatePatient).not.toHaveBeenCalled();
     });
   });
 

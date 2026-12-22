@@ -1,10 +1,20 @@
-import { Component, ChangeDetectionStrategy, inject, signal, computed, OnInit } from '@angular/core';
+import {
+  Component,
+  ChangeDetectionStrategy,
+  inject,
+  input,
+  signal,
+  computed,
+  effect,
+  untracked,
+  OnInit,
+} from '@angular/core';
+import { Location } from '@angular/common';
+import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { AdminDoctorsService } from '../../services/admin-doctors.service';
-import { BookingService } from '../../../booking/services/booking.service';
-import { DoctorPickerComponent } from '../../../booking/components/doctor-picker/doctor-picker';
 import { DoctorAgendaComponent } from '../../../appointments/components/doctor-agenda/doctor-agenda';
 import { PatientsListComponent } from '../../../patients/components/patients-list/patients-list';
 import { AdminDoctorInvitePanelComponent } from '../admin-doctor-invite-panel/admin-doctor-invite-panel';
@@ -20,9 +30,29 @@ import {
 } from '../../../../shared/validation/full-name.validator';
 import type { AdminDoctorSummary } from '../../models/admin-doctor.model';
 import type { CreateDoctorRequest, UpdateDoctorRequest } from '../../models/admin-doctor.request';
-import type { Doctor } from '../../../booking/models/booking.model';
 import type { InviteChannel } from '../../../patient-invites/services/patient-invites.service';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import { undecidedTitleError } from '../../../../shared/validation/public-name.validator';
+import { UNSAVED_CHANGES_MESSAGE, type HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
+
+/** ?vista= de la URL: qué pantalla de Doctores está abierta (sin vista, la lista). */
+const VIEW_PARAM: Record<Exclude<ViewMode, 'list'>, string> = {
+  create: 'nuevo',
+  edit: 'editar',
+  detail: 'agenda',
+  invite: 'invitar',
+};
+
+function viewFromParam(value: string | undefined): ViewMode {
+  const entry = Object.entries(VIEW_PARAM).find(([, param]) => param === value);
+  return (entry?.[0] as ViewMode | undefined) ?? 'list';
+}
+
+/** "Dr. Ana Pérez" a partir del título elegido y el nombre. */
+function withTitle(title: 'Dr.' | 'Dra.', firstName: string, lastNamePaternal: string): string {
+  const name = [normalizeFullName(firstName), normalizeFullName(lastNamePaternal)].filter(Boolean).join(' ');
+  return name ? `${title} ${name}` : `${title} `;
+}
 
 const WEEKDAY_LABELS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
@@ -80,20 +110,35 @@ function suggestPublicName(firstName: string, lastNamePaternal: string): string 
   selector: 'app-admin-doctors',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, 
+  imports: [PageHeaderComponent,
     FormsModule,
     PhoneInputComponent,
     AdminDoctorInvitePanelComponent,
-    DoctorPickerComponent,
     DoctorAgendaComponent,
     PatientsListComponent,
   ],
   templateUrl: './admin-doctors.html',
   styleUrl: './admin-doctors.scss',
 })
-export class AdminDoctorsComponent implements OnInit {
+export class AdminDoctorsComponent implements OnInit, HasUnsavedChanges {
   private readonly adminDoctorsService = inject(AdminDoctorsService);
-  private readonly bookingService = inject(BookingService);
+  private readonly router = inject(Router);
+  private readonly location = inject(Location);
+
+  /**
+   * La pantalla abierta y el doctor van en la URL (?vista=editar&doctor=…):
+   * Atrás vuelve a la lista y recargar deja donde estabas.
+   */
+  readonly vista = input<string | undefined>(undefined);
+  readonly doctor = input<string | undefined>(undefined);
+  /** Se abrió desde la lista: volver es Atrás en el historial. */
+  private openedHere = false;
+  /** Se escribió algo en el formulario y todavía no se guardó. */
+  protected readonly formDirty = signal(false);
+  /** Lo escrito en "Nuevo doctor" se conserva si se sale con Atrás y se vuelve. */
+  private createDraftKept = false;
+  /** "Aparece en la web para reservar" (solo al editar). */
+  protected readonly isBookable = signal(true);
 
   protected readonly weekdayLabels = WEEKDAY_LABELS;
 
@@ -111,7 +156,10 @@ export class AdminDoctorsComponent implements OnInit {
     personNameError(v, 'El apellido paterno', this.mode() === 'create'),
   );
   protected readonly lastNameMaternalField = field<string>('', (v) => personNameError(v, 'El apellido materno', false));
-  protected readonly displayNameField = field<string>('', (v) => requiredTextError(v, DISPLAY_NAME_MAX_LENGTH));
+  protected readonly displayNameField = field<string>(
+    '',
+    (v) => requiredTextError(v, DISPLAY_NAME_MAX_LENGTH) ?? undecidedTitleError(v),
+  );
   protected readonly emailField = field<string>('', emailFieldError);
   protected readonly specialtyField = field<string>('', (v) => optionalTextError(v, SPECIALTY_MAX_LENGTH));
   protected readonly bioField = field<string>('', (v) => optionalTextError(v, BIO_MAX_LENGTH));
@@ -143,9 +191,7 @@ export class AdminDoctorsComponent implements OnInit {
   protected readonly reactivating = signal(false);
 
   // CLI-64: vista de detalle de solo lectura — agenda y pacientes de un
-  // doctor elegido, reusando el mismo picker que alimenta /reservar.
-  protected readonly pickerDoctors = signal<Doctor[]>([]);
-  protected readonly pickerLoading = signal(false);
+  // doctor elegido (con su propio selector, que incluye a los pendientes).
   protected readonly selectedDoctorId = signal<string | null>(null);
   protected readonly detailTab = signal<DetailTab>('agenda');
   protected readonly detailView = signal<DetailView>('doctor');
@@ -170,9 +216,85 @@ export class AdminDoctorsComponent implements OnInit {
       !this.contactMissing(),
   );
 
+  constructor() {
+    effect(() => {
+      const view = viewFromParam(this.vista());
+      const id = this.doctor() ?? null;
+      untracked(() => this.applyView(view, id));
+    });
+  }
+
   ngOnInit(): void {
     void this.loadDoctors();
-    void this.loadPickerDoctors();
+  }
+
+  hasUnsavedChanges(): boolean {
+    return (this.mode() === 'create' || this.mode() === 'edit') && this.formDirty();
+  }
+
+  /** Lo que pide la URL, aplicado a la pantalla (también con Atrás y al recargar). */
+  private applyView(view: ViewMode, id: string | null): void {
+    switch (view) {
+      case 'create':
+        if (this.mode() !== 'create') {
+          this.showCreate();
+        }
+        return;
+      case 'edit':
+        if (id && this.loadingEditId !== id && (this.mode() !== 'edit' || this.editingId() !== id)) {
+          void this.showEdit(id);
+        }
+        return;
+      case 'detail':
+        if (id && (this.mode() !== 'detail' || this.selectedDoctorId() !== id)) {
+          this.showDetail(id);
+        }
+        return;
+      case 'invite': {
+        // Al recargar en "Enviar invitación" la lista todavía no llegó: se aplica al cargarla.
+        const target = this.doctors().find((d) => d.id === id);
+        if (target && this.invitingDoctor()?.id !== id) {
+          this.showInvite(target);
+        }
+        return;
+      }
+      default:
+        this.showList();
+    }
+  }
+
+  /** Cambia de pantalla al instante y lo deja en la URL (Atrás vuelve, recargar deja ahí). */
+  private navigateTo(view: ViewMode, id: string | null = null): void {
+    const fromList = this.mode() === 'list';
+    this.applyView(view, id);
+    if (view === 'list') {
+      if (this.openedHere) {
+        this.openedHere = false;
+        this.location.back();
+        return;
+      }
+      void this.router.navigate([], { queryParams: { vista: null, doctor: null }, replaceUrl: true });
+      return;
+    }
+    // De la lista a una pantalla se suma una entrada (Atrás vuelve); entre pantallas, se reemplaza.
+    this.openedHere = this.openedHere || fromList;
+    void this.router.navigate([], {
+      queryParams: { vista: VIEW_PARAM[view], doctor: id },
+      replaceUrl: !fromList,
+    });
+  }
+
+  private showList(): void {
+    if (this.mode() === 'create' && this.formDirty()) {
+      // Atrás desde "Nuevo doctor": lo escrito queda para cuando vuelva.
+      this.createDraftKept = true;
+    } else if (this.mode() === 'edit') {
+      this.editingId.set(null);
+      this.resetForm();
+    }
+    this.mode.set('list');
+    this.selectedDoctorId.set(null);
+    this.invitingDoctor.set(null);
   }
 
   private async loadDoctors(): Promise<void> {
@@ -181,6 +303,9 @@ export class AdminDoctorsComponent implements OnInit {
     try {
       const result = await firstValueFrom(this.adminDoctorsService.getAll());
       this.doctors.set(result);
+      if (viewFromParam(this.vista()) === 'invite' && !this.invitingDoctor()) {
+        this.applyView('invite', this.doctor() ?? null);
+      }
     } catch {
       this.loadError.set('No se pudo cargar la lista de doctores.');
     } finally {
@@ -188,19 +313,11 @@ export class AdminDoctorsComponent implements OnInit {
     }
   }
 
-  private async loadPickerDoctors(): Promise<void> {
-    this.pickerLoading.set(true);
-    try {
-      const result = await firstValueFrom(this.bookingService.getDoctors());
-      this.pickerDoctors.set(result);
-    } catch {
-      this.pickerDoctors.set([]);
-    } finally {
-      this.pickerLoading.set(false);
-    }
+  protected openDetail(doctorId: string): void {
+    this.navigateTo('detail', doctorId);
   }
 
-  protected openDetail(doctorId: string): void {
+  private showDetail(doctorId: string): void {
     this.confirmingDeactivateFor.set(null);
     this.selectedDoctorId.set(doctorId);
     this.detailTab.set('agenda');
@@ -209,13 +326,21 @@ export class AdminDoctorsComponent implements OnInit {
   }
 
   protected closeDetail(): void {
-    this.mode.set('list');
-    this.selectedDoctorId.set(null);
+    this.navigateTo('list');
   }
 
-  protected onPickerSelect(doctorId: string): void {
-    this.selectedDoctorId.set(doctorId);
+  /** El selector de doctor del detalle: cambia de doctor sin volver a la lista. */
+  protected onDetailDoctorChange(event: Event): void {
+    const id = (event.target as HTMLSelectElement).value;
+    if (id) {
+      this.navigateTo('detail', id);
+    }
   }
+
+  protected readonly selectedDoctorName = computed(() => {
+    const id = this.selectedDoctorId();
+    return this.doctors().find((d) => d.id === id)?.displayName ?? null;
+  });
 
   protected setDetailTab(tab: DetailTab): void {
     this.detailTab.set(tab);
@@ -230,13 +355,36 @@ export class AdminDoctorsComponent implements OnInit {
   }
 
   protected openCreate(): void {
-    this.resetForm();
-    this.publicNameEdited.set(false);
+    this.navigateTo('create');
+  }
+
+  private showCreate(): void {
+    if (!this.createDraftKept) {
+      this.resetForm();
+      this.publicNameEdited.set(false);
+    }
+    this.createDraftKept = false;
     this.formError.set(null);
     this.mode.set('create');
   }
 
-  protected async openEdit(doctorId: string): Promise<void> {
+  protected openEdit(doctorId: string): void {
+    this.navigateTo('edit', doctorId);
+  }
+
+  /** El doctor que se está trayendo para editar: la URL no lo vuelve a pedir. */
+  private loadingEditId: string | null = null;
+
+  private async showEdit(doctorId: string): Promise<void> {
+    this.loadingEditId = doctorId;
+    try {
+      await this.loadForEdit(doctorId);
+    } finally {
+      this.loadingEditId = null;
+    }
+  }
+
+  private async loadForEdit(doctorId: string): Promise<void> {
     this.confirmingDeactivateFor.set(null);
     this.formError.set(null);
     try {
@@ -244,6 +392,7 @@ export class AdminDoctorsComponent implements OnInit {
       // CLI-198: un doctor dado de baja queda como historial, no se edita (la API también lo rechaza).
       if (!detail.isActive) {
         this.loadError.set(DEACTIVATED_DOCTOR_MESSAGE);
+        this.navigateTo('list');
         return;
       }
       this.resetForm();
@@ -258,6 +407,7 @@ export class AdminDoctorsComponent implements OnInit {
       this.photoUrl.set(detail.photoUrl ?? '');
       this.displayOrder.set(detail.displayOrder);
       this.doctorColor.set(detail.color);
+      this.isBookable.set(detail.isBookable);
       this.scheduleBlocks.set(detail.scheduleBlocks.map((b) => ({ ...b })));
       this.editingId.set(doctorId);
       this.publicNameEdited.set(true);
@@ -267,11 +417,35 @@ export class AdminDoctorsComponent implements OnInit {
     }
   }
 
+  /** "Volver a doctores": si hay algo escrito sin guardar, pregunta antes de perderlo. */
   protected closeForm(): void {
-    this.mode.set('list');
-    this.editingId.set(null);
-    this.resetForm();
+    if (this.formDirty() && !globalThis.confirm(UNSAVED_CHANGES_MESSAGE)) {
+      return;
+    }
+    this.formDirty.set(false);
+    this.createDraftKept = false;
+    this.navigateTo('list');
   }
+
+  /** Cualquier campo que se toca marca el formulario con cambios sin guardar. */
+  protected markFormDirty(): void {
+    this.formDirty.set(true);
+  }
+
+  /** "Dr." o "Dra." de un toque: arma el nombre público con el nombre y el apellido. */
+  protected setTitle(title: 'Dr.' | 'Dra.'): void {
+    this.displayNameField.set(withTitle(title, this.firstNameField.value(), this.lastNamePaternalField.value()));
+    this.publicNameEdited.set(true);
+    this.formDirty.set(true);
+  }
+
+  protected readonly chosenTitle = computed(() => {
+    const value = this.displayNameField.value();
+    if (value.startsWith('Dra.')) {
+      return 'Dra.';
+    }
+    return value.startsWith('Dr.') && !value.startsWith('Dr./') ? 'Dr.' : null;
+  });
 
   private resetForm(): void {
     this.firstNameField.reset('');
@@ -287,8 +461,10 @@ export class AdminDoctorsComponent implements OnInit {
     this.displayOrder.set(null);
     this.doctorColor.set(null);
     this.scheduleBlocks.set([]);
+    this.isBookable.set(true);
     this.formError.set(null);
     this.contactAttempted.set(false);
+    this.formDirty.set(false);
   }
 
   protected onNamePartInput(target: 'first' | 'paternal', event: Event): void {
@@ -373,10 +549,11 @@ export class AdminDoctorsComponent implements OnInit {
       if (this.mode() === 'create') {
         const request: CreateDoctorRequest = { ...shared, firstName, lastNamePaternal, lastNameMaternal };
         const result = await firstValueFrom(this.adminDoctorsService.create(request));
-        this.closeForm();
+        this.formDirty.set(false);
+        this.resetForm();
         await this.loadDoctors();
         // Paso 2: el doctor ya existe como pendiente, ahora se elige cómo mandarle el link.
-        this.openInvite(result.doctor);
+        this.navigateTo('invite', result.doctor.id);
       } else {
         const id = this.editingId();
         if (!id) {
@@ -385,14 +562,16 @@ export class AdminDoctorsComponent implements OnInit {
         // Un doctor cargado antes de CLI-76 puede seguir editándose sin nombre/apellidos: vacío = no tocar.
         const request: UpdateDoctorRequest = {
           ...shared,
+          isBookable: this.isBookable(),
           color: this.doctorColor() ?? undefined,
           firstName: firstName || undefined,
           lastNamePaternal: lastNamePaternal || undefined,
           lastNameMaternal,
         };
         await firstValueFrom(this.adminDoctorsService.update(id, request));
-        this.closeForm();
+        this.formDirty.set(false);
         await this.loadDoctors();
+        this.navigateTo('list');
         this.showSuccess('Doctor actualizado correctamente.');
       }
     } catch (error) {
@@ -404,14 +583,17 @@ export class AdminDoctorsComponent implements OnInit {
 
   /** Abre el paso "Enviar invitación" para un doctor pendiente (recién creado o desde la lista). */
   protected openInvite(doctor: AdminDoctorSummary): void {
+    this.navigateTo('invite', doctor.id);
+  }
+
+  private showInvite(doctor: AdminDoctorSummary): void {
     this.confirmingDeactivateFor.set(null);
     this.invitingDoctor.set(doctor);
     this.mode.set('invite');
   }
 
   protected closeInvite(): void {
-    this.invitingDoctor.set(null);
-    this.mode.set('list');
+    this.navigateTo('list');
   }
 
   protected onInviteSent(channel: InviteChannel): void {
@@ -429,8 +611,7 @@ export class AdminDoctorsComponent implements OnInit {
     if (!doctor) {
       return;
     }
-    this.closeInvite();
-    await this.openEdit(doctor.id);
+    this.navigateTo('edit', doctor.id);
   }
 
   /** Estado que ve el admin en la lista: la baja pesa más que el registro, y el registro más que la reserva. */

@@ -41,16 +41,20 @@
       [attr.title]="slotTitle(appt)"
       (click)="onOpenDetail(appt)"
     >
-      <span class="agenda-slot__time">
-        {{ formatDatetime(appt.appointmentDatetime) }}
+      <!-- Primero quién: el nombre entra entero aun en una cita de 30 minutos. -->
+      <span class="agenda-slot__patient">{{ patientLabel(appt) }}</span>
+      <span class="agenda-slot__meta">
+        <span class="agenda-slot__time">{{ formatDatetime(appt.appointmentDatetime) }}</span>
         @if (appt.source === 'doctor') {
           <span class="material-symbols-outlined agenda-slot__source" aria-hidden="true">event_repeat</span>
         }
         @if (appt.status === 'no_show') {
           <span class="agenda-slot__badge">No asistió</span>
         }
+        @if (appt.treatmentName) {
+          <span class="agenda-slot__treatment">· {{ appt.treatmentName }}</span>
+        }
       </span>
-      <span class="agenda-slot__patient">{{ patientLabel(appt) }}</span>
     </button>
   </ng-template>
 
@@ -61,21 +65,15 @@
         <button
           type="button"
           class="agenda-cell"
-          [class.agenda-cell--off]="cell.offHours"
+          [class.agenda-cell--open]="cell.open"
           [style.top.px]="cell.offset"
           [style.height.px]="ROW_HEIGHT_PX"
           [attr.aria-label]="cell.label"
           [attr.title]="cell.label"
           (click)="onBookSlot(date, cell)"
         >
-          <span class="material-symbols-outlined agenda-cell__plus" aria-hidden="true">add</span>
+          <span class="material-symbols-outlined agenda-cell__plus" aria-hidden="true">{{ cell.walkIn ? 'person_add' : 'add' }}</span>
         </button>
-      } @else if (cell.offHours) {
-        <div
-          class="agenda-cell agenda-cell--off agenda-cell--static"
-          [style.top.px]="cell.offset"
-          [style.height.px]="ROW_HEIGHT_PX"
-        ></div>
       }
     }
     @for (seg of blocksFor(date); track seg.block.id) {
@@ -84,11 +82,10 @@
         class="agenda-block"
         [style.top.px]="blockTopPx(seg.start)"
         [style.height.px]="blockHeightPx(seg.start, seg.end)"
-        [attr.title]="seg.block.reason || 'Horario reservado'"
         (click)="onOpenBlock(seg.block, date)"
       >
         <span class="material-symbols-outlined agenda-block__icon" aria-hidden="true">event_busy</span>
-        <span class="agenda-block__text">{{ seg.block.reason || 'Horario reservado' }}</span>
+        <span class="agenda-block__text">{{ seg.block.reason || 'Horario bloqueado' }}</span>
       </button>
     }
   </ng-template>
@@ -131,7 +128,9 @@
       [busyIntervals]="busyIntervals()"
       [appointment]="rescheduling()"
       [followUpOf]="followUpPick()"
+      [walkIn]="bookingWalkIn()"
       (booked)="onBooked($event)"
+      (newPatient)="onNewPatient($event)"
       (closed)="onBookingClosed()"
     />
   }
@@ -139,7 +138,7 @@
   @if (detailAppointment(); as appt) {
     <app-appointment-detail-dialog
       [appointment]="appt"
-      (openRecord)="onOpenRecord($event)"
+      (registerTreatment)="onRegisterTreatment($event)"
       (reschedule)="onStartReschedule($event)"
       (cancelled)="onCancelled($event)"
       (attendanceChanged)="onAttendanceChanged($event)"
@@ -179,12 +178,21 @@
     </aside>
   }
 
-  @if (historyPatientId(); as patientId) {
+  @if (treatmentPatientId(); as patientId) {
+    <app-register-treatment
+      [patientId]="patientId"
+      backLabel="Volver a la agenda"
+      (done)="onTreatmentDone()"
+      (cancelled)="onTreatmentClosed()"
+    />
+  } @else if (walkInDraft()) {
+    <!-- CLI-264: ficha completa del paciente nuevo; al terminar queda su cita en el horario elegido -->
     <app-patient-wizard
-      [existingPatientId]="patientId"
-      [startStep]="2"
-      (wizardComplete)="onHistoryComplete()"
-      (cancelled)="onHistoryDone()"
+      [startStep]="1"
+      backLabel="Volver a la agenda"
+      finishLabel="Ver su cita en la agenda"
+      (wizardComplete)="onWalkInRegistered($event)"
+      (cancelled)="onWalkInCancelled()"
     />
   } @else {
     <div class="agenda__nav">
@@ -213,7 +221,7 @@
       @if (canBook()) {
         <button type="button" class="agenda__block-btn" (click)="onNewBlock()">
           <span class="material-symbols-outlined" aria-hidden="true">event_busy</span>
-          Reservar horario
+          Bloquear horario
         </button>
       }
     </div>
