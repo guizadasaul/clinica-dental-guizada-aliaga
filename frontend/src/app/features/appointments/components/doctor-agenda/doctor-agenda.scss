@@ -561,7 +561,8 @@
 
 // CLI-150: franjas de 30 min detrás de los turnos; las libres se clickean para
 // agendar. Las libres dentro del horario son un "asiento" en el naranja suave
-// del libre; lo de fuera del horario no se pinta (igual se puede agendar).
+// del libre; lo de fuera del horario queda en blanco, sin rótulo (igual se
+// puede agendar, y el lector de pantalla lo dice en cada franja).
 .agenda-cell {
   position: absolute;
   left: 0;
@@ -612,40 +613,6 @@
   .agenda-cell:hover &,
   .agenda-cell:focus-visible & {
     opacity: 1;
-  }
-}
-
-// Tramo fuera del horario: sin color, con su nombre arriba. El nombre se queda
-// a la vista mientras el tramo se ve (debajo del encabezado fijo de la semana)
-// y no se traga el toque: esas franjas igual se pueden agendar.
-.agenda-closed {
-  position: absolute;
-  left: 0;
-  right: 0;
-  pointer-events: none;
-}
-
-.agenda-closed__label {
-  position: sticky;
-  top: 0;
-  display: block;
-  padding: 0.3125rem 0.5rem;
-  overflow: hidden;
-  font-family: var(--font-body);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  line-height: 0.875rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--color-text-muted);
-
-  .agenda-grid:not(.agenda-grid--day) > .agenda-grid__day-col > .agenda-closed > & {
-    top: var(--agenda-header-h);
-  }
-
-  // En los mini paneles del fin de semana la hora va a la izquierda.
-  .agenda-mini-panel & {
-    text-align: right;
   }
 }
 
