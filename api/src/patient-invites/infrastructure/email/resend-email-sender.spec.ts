@@ -37,19 +37,19 @@ describe('ResendEmailSender', () => {
   }
 
   // CLI-77: el vencimiento depende de a quién va dirigida la invitación.
-  it('tells a patient the link expires in 24 hours, in both the html and the plain-text part (CLI-255)', async () => {
+  it('tells a patient the link expires in 1 hour, in both the html and the plain-text part', async () => {
     const email = await sentEmail('patient');
 
-    expect(email.html).toContain('vence en <strong>24 horas</strong>');
-    expect(email.text).toContain('vence en 24 horas');
+    expect(email.html).toContain('vence en <strong>1 hora</strong>');
+    expect(email.text).toContain('vence en 1 hora');
   });
 
-  it('tells a doctor the link expires in 24 hours and uses the doctor subject', async () => {
+  it('tells a doctor the link expires in 1 hour and uses the doctor subject', async () => {
     const email = await sentEmail('doctor');
 
     expect(email.subject).toContain('unirte al equipo');
-    expect(email.html).toContain('vence en <strong>24 horas</strong>');
-    expect(email.text).toContain('vence en 24 horas');
+    expect(email.html).toContain('vence en <strong>1 hora</strong>');
+    expect(email.text).toContain('vence en 1 hora');
     expect(email.html).not.toContain('48 horas');
   });
 
@@ -149,7 +149,7 @@ describe('ResendEmailSender', () => {
       expect(email.text).toContain(
         'https://app.example.com/auth/confirmar?token_hash=abc&type=signup',
       );
-      expect(email.text).toContain('vence en 24 horas');
+      expect(email.text).toContain('vence en 1 hora');
     });
 
     it('el correo de recuperación (CLI-243) aclara que la contraseña actual sigue funcionando', async () => {
@@ -167,6 +167,8 @@ describe('ResendEmailSender', () => {
       expect(email.html).toContain('Crear nueva contraseña');
       expect(email.text).toContain('tu contraseña actual sigue funcionando');
       expect(email.text).toContain('reset-password?token_hash=r&type=recovery');
+      expect(email.html).toContain('vence en <strong>1 hora</strong>');
+      expect(email.text).toContain('vence en 1 hora');
     });
 
     it('sin nombre saluda solo con "Hola,"', async () => {
