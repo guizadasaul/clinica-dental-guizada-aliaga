@@ -181,7 +181,7 @@ interface AgendaCell {
 interface ClosedRun {
   readonly offset: number;
   readonly height: number;
-  /** "Pausa" entre dos bloques del horario; "Fuera de horario" antes, después o todo el día. */
+  /** "Pausa" entre dos bloques del horario; "Fuera de horario" antes, después o el día entero. */
   readonly label: string;
 }
 
