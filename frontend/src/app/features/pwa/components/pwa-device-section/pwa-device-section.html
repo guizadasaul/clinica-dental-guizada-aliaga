@@ -1,0 +1,40 @@
+<section class="device" aria-labelledby="pwa-device-title">
+  <h2 id="pwa-device-title" class="device__title">La app en este dispositivo</h2>
+  <p class="device__lead">Instala la app y recibe los avisos en este dispositivo.</p>
+
+  <dl class="device__rows">
+    <div class="device__row" data-row="install">
+      <dt class="device__label">Instalar la app</dt>
+      <dd class="device__value">{{ installRow().text }}</dd>
+      @if (installRow().action; as action) {
+        <dd class="device__action">
+          <button type="button" class="device__btn" (click)="onInstall()">
+            {{ action.label }}<span class="visually-hidden">{{ action.about }}</span>
+          </button>
+        </dd>
+      }
+    </div>
+
+    <div class="device__row" data-row="notifications">
+      <dt class="device__label">Notificaciones</dt>
+      <dd class="device__value">
+        @if (pushRow().state; as state) {
+          <span class="device__state" [class.device__state--on]="pushOn()">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ pushRow().icon }}</span>
+            {{ state }}
+          </span>
+          <span class="device__note">{{ pushRow().text }}</span>
+        } @else {
+          {{ pushRow().text }}
+        }
+      </dd>
+      @if (pushRow().action; as action) {
+        <dd class="device__action">
+          <button type="button" class="device__btn" (click)="openNotifications()">
+            {{ action.label }}<span class="visually-hidden">{{ action.about }}</span>
+          </button>
+        </dd>
+      }
+    </div>
+  </dl>
+</section>

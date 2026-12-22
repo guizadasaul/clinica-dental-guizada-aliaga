@@ -1,0 +1,357 @@
+@use 'panel';
+
+// ─── El paciente elegido en la franja ────────────────────────────────────────
+// Una sola superficie blanca: quién es, a qué viene, lo que hay que saber y
+// lo que se puede hacer. El naranja queda para la acción principal.
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.panel {
+  // Las acciones miran el ancho del panel, no el de la pantalla.
+  container: day-panel / inline-size;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6);
+  // Solo declaraciones: va antes del @media para no mezclarlas con reglas anidadas.
+  @include panel.surface;
+
+  @media (max-width: 767px) {
+    padding: var(--space-4);
+  }
+}
+
+.panel__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.panel__hours {
+  font-variant-numeric: tabular-nums;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-dim);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+.tag--now {
+  background: var(--color-text);
+  color: #fff;
+}
+
+.tag--next {
+  background: var(--color-primary-light);
+  color: var(--color-text);
+}
+
+.panel__name {
+  margin: var(--space-2) 0 var(--space-1);
+  font-family: var(--font-headline);
+  font-size: var(--font-size-2xl);
+  font-weight: 400;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+}
+
+.panel__what {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+}
+
+// ─── Datos ───────────────────────────────────────────────────────────────────
+
+.panel__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  font-size: var(--font-size-sm);
+}
+
+.fact {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fact--wide {
+  flex-basis: 100%;
+}
+
+.fact__label {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.fact__value {
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+}
+
+// Debe: en rojo y con la palabra, nunca solo el color.
+.fact__value--owed {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-error);
+}
+
+// Mientras carga, una barra del tamaño del dato.
+.fact__bar {
+  display: inline-block;
+  width: 6rem;
+  height: 0.875rem;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
+  vertical-align: -2px;
+}
+
+.fact__more {
+  margin-left: var(--space-1);
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+}
+
+.panel__note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.panel__retry {
+  margin-left: var(--space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  // En el celular, alto cómodo para el dedo sin mover el renglón.
+  @media (max-width: 767px) {
+    padding: var(--space-3) var(--space-1);
+    margin-block: calc(-1 * var(--space-3));
+  }
+}
+
+// ─── Acciones ────────────────────────────────────────────────────────────────
+
+.panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+
+  // Celular: la principal a lo ancho y las secundarias en una fila.
+  @media (max-width: 767px) {
+    display: grid;
+    grid-template-columns: repeat(var(--per-row, 1), minmax(0, 1fr));
+  }
+}
+
+.act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-text);
+  text-decoration: none;
+  transition: background-color 150ms ease;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  &:active {
+    background: var(--color-surface-dim);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--color-surface-dim);
+    }
+  }
+
+  @media (max-width: 767px) {
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+  }
+}
+
+// La acción principal: el único naranja del panel.
+.act--primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+
+  &:active {
+    background: var(--color-primary-light);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, var(--color-primary) 88%, var(--color-text));
+    }
+  }
+
+  @media (max-width: 767px) {
+    grid-column: 1 / -1;
+    min-height: 48px;
+  }
+}
+
+// Todavía no se sabe cuál es la principal: una barra del tamaño del botón.
+.act--pending {
+  width: 12rem;
+  border-color: transparent;
+  background: var(--color-surface-dim);
+
+  @media (max-width: 767px) {
+    grid-column: 1 / -1;
+    width: auto;
+    min-height: 48px;
+  }
+}
+
+.act__icon {
+  flex-shrink: 0;
+  font-size: 1.125rem;
+
+  // Con el panel muy angosto, tres secundarias con ícono no entran en una fila.
+  @container day-panel (max-width: 309px) {
+    display: none;
+  }
+}
+
+// El verde de WhatsApp que ya usan la agenda y la hoja de la cita.
+.act__icon--whatsapp {
+  color: #128c4a;
+}
+
+.act--primary .act__icon {
+  @container day-panel (max-width: 309px) {
+    display: inline-block;
+  }
+}
+
+// ─── Lo poco frecuente, discreto ─────────────────────────────────────────────
+
+.panel__quiet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin-top: var(--space-3);
+}
+
+.panel__quiet-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--color-text);
+    }
+  }
+}
+
+// ─── Mientras carga: la forma final, en gris ─────────────────────────────────
+
+.panel__skeleton {
+  display: block;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
+}
+
+.panel__skeleton--tag {
+  width: 9rem;
+  height: 22px;
+}
+
+.panel__skeleton--name {
+  width: min(18rem, 80%);
+  height: 1.75rem;
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.panel__skeleton--line {
+  width: min(22rem, 100%);
+  height: 0.875rem;
+  margin-bottom: var(--space-2);
+}
+
+.panel__skeleton-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.panel__skeleton--button {
+  width: 7rem;
+  height: 44px;
+  border-radius: var(--radius-lg);
+}

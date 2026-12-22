@@ -1,0 +1,112 @@
+@if (appointment(); as a) {
+  <section class="panel" aria-labelledby="day-patient-name">
+    <p class="panel__when">
+      <span class="tag tag--{{ a.state }}">{{ a.stateLabel }}</span>
+      @if (a.patientId === null) {
+        <span class="tag">Sin ficha</span>
+      }
+      <span class="panel__hours">{{ a.time }} a {{ a.endTime }}</span>
+    </p>
+    <h2 id="day-patient-name" class="panel__name">{{ a.name }}</h2>
+    <p class="panel__what">{{ treatment() }}</p>
+
+    @if (facts().length > 0) {
+      <dl class="panel__facts">
+        @for (row of facts(); track row.key) {
+          <div class="fact" [class.fact--wide]="row.wide">
+            <dt class="fact__label">{{ row.label }}</dt>
+            <dd class="fact__value" [class.fact__value--owed]="row.tone === 'owed'">
+              @if (row.state === 'loading') {
+                <span class="fact__bar" aria-hidden="true"></span>
+                <span class="visually-hidden">Cargando</span>
+              } @else {
+                {{ row.text }}
+                @if (row.more > 0 && fileLink(); as link) {
+                  <a
+                    class="fact__more"
+                    [routerLink]="link.route"
+                    [attr.aria-label]="'+' + row.more + ' más. Ver los antecedentes en la ficha'"
+                  >
+                    +{{ row.more }} más
+                  </a>
+                }
+                @if (row.retry) {
+                  <button type="button" class="panel__retry" (click)="retryBriefs.emit()">Reintentar</button>
+                }
+              }
+            </dd>
+          </div>
+        }
+      </dl>
+    }
+
+    @if (a.patientId === null) {
+      <p class="panel__note">Todavía no tiene ficha en la clínica.</p>
+    }
+    @if (diagnosisUnknown()) {
+      <p class="panel__note">
+        No pudimos revisar si tiene diagnóstico.
+        @if (retryInNote()) {
+          <button type="button" class="panel__retry" (click)="retryBriefs.emit()">Reintentar</button>
+        }
+      </p>
+    }
+
+    <div class="panel__actions" [style.--per-row]="perRow()">
+      @if (primary(); as main) {
+        @if (main.link; as link) {
+          <a class="act act--primary" [routerLink]="link.route" [queryParams]="link.queryParams">
+            <span class="material-symbols-outlined act__icon" aria-hidden="true">{{ main.icon }}</span>
+            {{ main.label }}
+          </a>
+        }
+      } @else if (primaryPending()) {
+        <span class="act act--pending">
+          <span class="visually-hidden">Cargando la acción principal</span>
+        </span>
+      }
+      @for (action of secondary(); track action.kind) {
+        @if (action.link; as link) {
+          <a class="act" [routerLink]="link.route" [queryParams]="link.queryParams">
+            <span class="material-symbols-outlined act__icon" aria-hidden="true">{{ action.icon }}</span>
+            {{ action.label }}
+          </a>
+        } @else if (action.kind === 'whatsapp') {
+          <a class="act" [href]="action.href" target="_blank" rel="noopener noreferrer">
+            <app-whatsapp-icon class="act__icon act__icon--whatsapp" />
+            {{ action.label }}
+          </a>
+        } @else {
+          <!-- El ícono va por [textContent]: escrito como texto, este enlace repetiría el del primero con otro destino. -->
+          <a class="act" [href]="action.href">
+            <span class="material-symbols-outlined act__icon" aria-hidden="true" [textContent]="action.icon"></span>
+            {{ action.label }}
+          </a>
+        }
+      }
+    </div>
+
+    <div class="panel__quiet">
+      @if (bookAgain(); as link) {
+        <a class="panel__quiet-action" [routerLink]="link.route" [queryParams]="link.queryParams">
+          Agendar otra cita
+        </a>
+      }
+      <button type="button" class="panel__quiet-action" (click)="moreOptions.emit(a.id)">
+        Más opciones de la cita
+      </button>
+    </div>
+  </section>
+} @else {
+  <section class="panel panel--loading" aria-busy="true" aria-label="Cargando al paciente de tu jornada">
+    <span class="panel__skeleton panel__skeleton--tag"></span>
+    <span class="panel__skeleton panel__skeleton--name"></span>
+    <span class="panel__skeleton panel__skeleton--line"></span>
+    <span class="panel__skeleton panel__skeleton--line"></span>
+    <span class="panel__skeleton-actions">
+      <span class="panel__skeleton panel__skeleton--button"></span>
+      <span class="panel__skeleton panel__skeleton--button"></span>
+      <span class="panel__skeleton panel__skeleton--button"></span>
+    </span>
+  </section>
+}

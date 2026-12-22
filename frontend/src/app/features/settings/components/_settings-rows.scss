@@ -1,0 +1,144 @@
+// Filas de ajustes del panel («Mi perfil» del doctor y «La app en este
+// dispositivo»): la etiqueta a la izquierda, el valor al medio y el botón a la
+// derecha. En el celular la etiqueta va sobre el valor y el botón queda a la
+// derecha de los dos. Placeholders y no mixins: Sonar (S8776) pide que un `&`
+// anidado tenga raíz de selector. Se usan con `@use` + `@extend %settings-…;`.
+
+@use 'breakpoints' as bp;
+
+/// Título de una sección de ajustes.
+%settings-title {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-headline);
+  font-size: var(--font-size-xl);
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--color-text);
+}
+
+/// La lista de filas (un <dl>), sin los márgenes del navegador.
+%settings-rows {
+  margin: 0;
+  padding: 0;
+}
+
+/// Una fila: <dt> + <dd> del valor + <dd> del botón (si lo hay).
+%settings-row {
+  display: grid;
+  grid-template-columns: 11.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-height: 52px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-surface-var);
+  font-family: var(--font-body);
+
+  @include bp.down(md) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    padding: var(--space-3) 0;
+  }
+}
+
+%settings-row-label {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+
+  @include bp.down(md) {
+    grid-column: 1;
+  }
+}
+
+%settings-row-value {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-base);
+  line-height: 1.4;
+  color: var(--color-text);
+  // Un correo largo no empuja al botón fuera de la pantalla.
+  overflow-wrap: anywhere;
+
+  @include bp.down(md) {
+    grid-column: 1;
+  }
+}
+
+/// El <dd> del botón: en el celular queda a la derecha, a la altura de la
+/// etiqueta y el valor juntos.
+%settings-row-action {
+  margin: 0;
+
+  @include bp.down(md) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/// Aclaración chica debajo del valor.
+%settings-row-note {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/// Botón de una fila («Cambiar», «Agregar», «Cancelar»): 36 px en escritorio y
+/// 44 px en el celular. El hover va solo con mouse.
+%settings-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      background: var(--color-surface-dim);
+    }
+  }
+
+  @include bp.down(md) {
+    min-height: 44px;
+  }
+}
+
+/// «Guardar»: la acción de la fila abierta, en el naranja de la marca.
+%settings-button-primary {
+  @extend %settings-button;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      border-color: var(--color-primary-dark);
+      background: var(--color-primary-dark);
+    }
+  }
+}

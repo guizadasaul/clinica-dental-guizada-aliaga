@@ -168,13 +168,13 @@ function cases(s: ReturnType<typeof services>): Case[] {
       url: `${API}/patients/p1/dental-exams/e1`,
     },
     {
-      name: 'configuración: mi perfil de doctor',
+      name: 'mi perfil: mi perfil de doctor',
       call: () => s.profile.getMine(),
       method: 'GET',
       url: `${API}/doctors/me`,
     },
     {
-      name: 'configuración: guardar mi perfil de doctor',
+      name: 'mi perfil: guardar un dato de mi perfil de doctor',
       call: () => s.profile.updateMine({ color: '#16a34a' }),
       method: 'PATCH',
       url: `${API}/doctors/me`,

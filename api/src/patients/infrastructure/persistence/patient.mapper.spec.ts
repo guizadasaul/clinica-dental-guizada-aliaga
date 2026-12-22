@@ -278,3 +278,114 @@ describe('PatientMapper.toDomainPatientWithUser', () => {
     });
   });
 });
+
+describe('PatientMapper.toDomainPatientBrief', () => {
+  type BriefRecord = Parameters<typeof PatientMapper.toDomainPatientBrief>[0];
+
+  function briefRow(overrides: Partial<BriefRecord> = {}): BriefRecord {
+    return {
+      id: 'patient-1',
+      _count: { dental_exams: 0 },
+      medical_history: null,
+      patient_medical_conditions: [],
+      appointments: [],
+      ...overrides,
+    };
+  }
+
+  it('ficha sin nada cargado: sin antecedentes, sin diagnóstico y sin visitas', () => {
+    expect(PatientMapper.toDomainPatientBrief(briefRow())).toEqual({
+      patientId: 'patient-1',
+      hasMedicalHistory: false,
+      conditions: [],
+      otherDiseases: null,
+      anesthesiaReactions: null,
+      dentalExamsCount: 0,
+      lastVisit: null,
+    });
+  });
+
+  it('pasa los antecedentes, las condiciones en el orden recibido y el conteo de diagnósticos', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        _count: { dental_exams: 3 },
+        medical_history: {
+          other_diseases: 'Gastritis',
+          anesthesia_reactions: true,
+        },
+        patient_medical_conditions: [
+          { medical_conditions: { name: 'Alergias' } },
+          { medical_conditions: { name: 'Diabetes' } },
+        ],
+      }),
+    );
+
+    expect(result).toMatchObject({
+      hasMedicalHistory: true,
+      conditions: ['Alergias', 'Diabetes'],
+      otherDiseases: 'Gastritis',
+      anesthesiaReactions: true,
+      dentalExamsCount: 3,
+    });
+  });
+
+  it('antecedentes cargados pero vacíos: hasMedicalHistory true con lo demás en null', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        medical_history: { other_diseases: null, anesthesia_reactions: null },
+      }),
+    );
+
+    expect(result).toMatchObject({
+      hasMedicalHistory: true,
+      conditions: [],
+      otherDiseases: null,
+      anesthesiaReactions: null,
+    });
+  });
+
+  it('respeta un "no" en reacciones a la anestesia (no lo confunde con null)', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        medical_history: { other_diseases: null, anesthesia_reactions: false },
+      }),
+    );
+
+    expect(result.anesthesiaReactions).toBe(false);
+  });
+
+  it('sin registro de antecedentes no informa condiciones sueltas, igual que la ficha', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        patient_medical_conditions: [{ medical_conditions: { name: 'Asma' } }],
+      }),
+    );
+
+    expect(result.hasMedicalHistory).toBe(false);
+    expect(result.conditions).toEqual([]);
+  });
+
+  it('la última visita es la primera cita que trae la consulta, con su tratamiento', () => {
+    const date = new Date('2026-12-18T14:30:00Z');
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        appointments: [
+          { appointment_datetime: date, treatments: { name: 'Limpieza' } },
+        ],
+      }),
+    );
+
+    expect(result.lastVisit).toEqual({ date, treatmentName: 'Limpieza' });
+  });
+
+  it('una visita sin tratamiento elegido deja treatmentName en null', () => {
+    const date = new Date('2026-12-18T14:30:00Z');
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        appointments: [{ appointment_datetime: date, treatments: null }],
+      }),
+    );
+
+    expect(result.lastVisit).toEqual({ date, treatmentName: null });
+  });
+});

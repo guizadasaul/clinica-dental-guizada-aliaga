@@ -1,0 +1,348 @@
+@use 'breakpoints' as bp;
+@use 'panel';
+@use '../settings-rows';
+
+// ─── «Mi perfil» del doctor ──────────────────────────────────────────────────
+// Escritorio: la tarjeta de identidad a la izquierda (queda a la vista al
+// bajar) y las secciones a la derecha. Tablet y celular: una sola columna.
+
+:host {
+  display: block;
+}
+
+.profile {
+  display: grid;
+  grid-template-columns: 18.75rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-12);
+  max-width: 70rem;
+  font-family: var(--font-body);
+
+  @include bp.down(lg) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+}
+
+// ─── Tarjeta de identidad ────────────────────────────────────────────────────
+
+.who {
+  position: sticky;
+  top: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  @include panel.surface;
+
+  @include bp.down(lg) {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  @include bp.down(md) {
+    padding: var(--space-4);
+  }
+}
+
+// El anillo es el color con el que el doctor aparece en la agenda.
+.who__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--agenda-color, var(--color-primary));
+  font-family: var(--font-headline);
+  font-size: var(--font-size-2xl);
+  color: var(--color-text);
+
+  @include bp.down(md) {
+    width: 60px;
+    height: 60px;
+    font-size: var(--font-size-xl);
+  }
+}
+
+.who__text {
+  min-width: 0;
+}
+
+.who__name {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-3xl);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+
+  @include bp.down(md) {
+    font-size: var(--font-size-2xl);
+  }
+}
+
+.who__specialty {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+}
+
+// Lleva ícono y frase: el verde solo acompaña.
+.who__state {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+
+  .material-symbols-outlined {
+    flex: none;
+    font-size: 1.125rem;
+  }
+}
+
+.who__state--on {
+  color: #166534;
+}
+
+// ─── Secciones y filas ───────────────────────────────────────────────────────
+
+.profile__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.profile__muted {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.profile__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-error);
+
+  p {
+    margin: 0;
+  }
+}
+
+.group__title {
+  @extend %settings-title;
+}
+
+.rows {
+  @extend %settings-rows;
+}
+
+.row {
+  @extend %settings-row;
+}
+
+// Abierta, la etiqueta queda arriba, a la altura del primer campo.
+.row--open {
+  align-items: start;
+}
+
+.row__label {
+  @extend %settings-row-label;
+
+  .row--open & {
+    padding-top: var(--space-3);
+
+    @include bp.down(md) {
+      padding-top: 0;
+    }
+  }
+}
+
+.row__value {
+  @extend %settings-row-value;
+}
+
+.row__action {
+  @extend %settings-row-action;
+}
+
+.row__note {
+  @extend %settings-row-note;
+}
+
+.row__missing {
+  color: var(--color-text-muted);
+}
+
+.row__line {
+  display: block;
+}
+
+.row__swatch {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  vertical-align: -0.1875rem;
+}
+
+.row__saved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: #166534;
+  vertical-align: middle;
+
+  .material-symbols-outlined {
+    font-size: 1rem;
+  }
+}
+
+// ─── La fila abierta ─────────────────────────────────────────────────────────
+
+.row__editor {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2 / -1;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-2);
+
+  @include bp.down(md) {
+    grid-column: 1 / -1;
+  }
+}
+
+.editor__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+}
+
+.editor__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.editor__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.editor__input {
+  width: 100%;
+  max-width: 28rem;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-gray-500);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  color: var(--color-text);
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 1px;
+  }
+
+  @include bp.down(md) {
+    max-width: none;
+    min-height: 44px;
+  }
+}
+
+.editor__input--area {
+  max-width: 36rem;
+  min-height: 6.5rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.editor__input--invalid {
+  border-color: var(--color-error);
+}
+
+// La pista y el error ocupan el mismo renglón: al salir del campo, los
+// botones de abajo no se mueven justo cuando se los va a tocar.
+.editor__hint {
+  min-height: 1.25rem;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.25rem;
+  color: var(--color-text-muted);
+}
+
+.editor__field-error {
+  min-height: 1.25rem;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.25rem;
+  color: var(--color-error);
+}
+
+.editor__phone {
+  max-width: 28rem;
+}
+
+.editor__error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-error-light);
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+}
+
+.editor__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+
+  @include bp.down(md) {
+    .btn {
+      flex: 1;
+    }
+  }
+}
+
+.btn {
+  @extend %settings-button;
+}
+
+.btn--primary {
+  @extend %settings-button-primary;
+}
+
+// ─── Cerrar sesión ───────────────────────────────────────────────────────────
+// En escritorio ya está en el menú lateral; en el celular va al final del perfil.
+
+.profile__out {
+  display: none;
+
+  @include bp.down(md) {
+    display: block;
+  }
+}
+
+.profile__logout {
+  width: 100%;
+  min-height: 48px;
+}

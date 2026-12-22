@@ -307,6 +307,14 @@ export class AuthService {
     }
   }
 
+  /**
+   * El doctor cambió su nombre público en "Mi perfil": el menú lo muestra al
+   * momento, sin esperar al próximo /auth/sync. Sin sesión no hace nada.
+   */
+  setDisplayName(displayName: string): void {
+    this.currentUser.update((user) => (user ? { ...user, displayName } : null));
+  }
+
   private async syncWithBackend(): Promise<void> {
     // localStorage, no sessionStorage: si el token de invitación se guarda acá
     // y el usuario confirma el registro por correo desde un link que abre una

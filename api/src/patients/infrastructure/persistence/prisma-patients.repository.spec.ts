@@ -1294,3 +1294,117 @@ describe('PrismaPatientsRepository.findRecentlyTreatedIds (CLI-266)', () => {
     );
   });
 });
+
+describe('PrismaPatientsRepository.findBriefs', () => {
+  // Inicio del 21/12/2026 en Bolivia (UTC-4).
+  const VISITS_BEFORE = new Date('2026-12-21T04:00:00.000Z');
+
+  // Solo existe patients.findMany: tocar cualquier otro modelo rompería la prueba.
+  function repoWith(findMany: jest.Mock) {
+    return new PrismaPatientsRepository({ patients: { findMany } } as never);
+  }
+
+  it('trae el lote completo con un solo findMany: fichas no eliminadas, conteo de diagnósticos, antecedentes y condiciones por display_order', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+
+    await repoWith(findMany).findBriefs(['p1', 'p2'], VISITS_BEFORE);
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['p1', 'p2'] }, deleted_at: null },
+      select: expect.objectContaining({
+        id: true,
+        _count: { select: { dental_exams: true } },
+        medical_history: {
+          select: { other_diseases: true, anesthesia_reactions: true },
+        },
+        patient_medical_conditions: {
+          select: { medical_conditions: { select: { name: true } } },
+          orderBy: { medical_conditions: { display_order: 'asc' } },
+        },
+      }) as unknown,
+    });
+  });
+
+  it('de las citas pide solo la última visita: confirmada o atendida, anterior al corte, con el nombre del tratamiento', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+
+    await repoWith(findMany).findBriefs(['p1'], VISITS_BEFORE);
+
+    const [[{ select }]] = findMany.mock.calls as [
+      [{ select: { appointments: unknown } }],
+    ];
+    expect(select.appointments).toEqual({
+      where: {
+        status: { in: ['confirmed', 'attended'] },
+        appointment_datetime: { lt: VISITS_BEFORE },
+      },
+      orderBy: { appointment_datetime: 'desc' },
+      take: 1,
+      select: {
+        appointment_datetime: true,
+        treatments: { select: { name: true } },
+      },
+    });
+  });
+
+  it('mapea cada fila al resumen del paciente', async () => {
+    const visit = new Date('2026-12-18T14:30:00.000Z');
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'p1',
+        _count: { dental_exams: 2 },
+        medical_history: {
+          other_diseases: 'Gastritis',
+          anesthesia_reactions: false,
+        },
+        patient_medical_conditions: [
+          { medical_conditions: { name: 'Alergias' } },
+          { medical_conditions: { name: 'Asma' } },
+        ],
+        appointments: [
+          { appointment_datetime: visit, treatments: { name: 'Limpieza' } },
+        ],
+      },
+      {
+        id: 'p2',
+        _count: { dental_exams: 0 },
+        medical_history: null,
+        patient_medical_conditions: [],
+        appointments: [],
+      },
+    ]);
+
+    await expect(
+      repoWith(findMany).findBriefs(['p1', 'p2'], VISITS_BEFORE),
+    ).resolves.toEqual([
+      {
+        patientId: 'p1',
+        hasMedicalHistory: true,
+        conditions: ['Alergias', 'Asma'],
+        otherDiseases: 'Gastritis',
+        anesthesiaReactions: false,
+        dentalExamsCount: 2,
+        lastVisit: { date: visit, treatmentName: 'Limpieza' },
+      },
+      {
+        patientId: 'p2',
+        hasMedicalHistory: false,
+        conditions: [],
+        otherDiseases: null,
+        anesthesiaReactions: null,
+        dentalExamsCount: 0,
+        lastVisit: null,
+      },
+    ]);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin fichas encontradas devuelve una lista vacía', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+
+    await expect(
+      repoWith(findMany).findBriefs(['p-desconocido'], VISITS_BEFORE),
+    ).resolves.toEqual([]);
+  });
+});

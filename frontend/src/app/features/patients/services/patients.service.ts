@@ -14,6 +14,7 @@ import type {
 } from '../models/patient.request';
 import type { CreateDentalExamRequest } from '../models/dental-exam.request';
 import type { PatientClinicalRecord } from '../models/clinical-record.model';
+import type { PatientBrief } from '../models/patient-brief.model';
 
 @Injectable({ providedIn: 'root' })
 export class PatientsService {
@@ -40,6 +41,17 @@ export class PatientsService {
 
   getRecentlyTreatedIds(): Observable<string[]> {
     return this.http.get<string[]>(`${this.base}/recently-treated`);
+  }
+
+  /**
+   * Antecedentes, diagnóstico y última visita de varias fichas en una sola
+   * llamada (de 1 a 50 ids): lo que el Inicio del doctor muestra de los
+   * pacientes del día. Las fichas que no existen no vienen en la respuesta.
+   */
+  getBriefs(ids: string[]): Observable<PatientBrief[]> {
+    return this.http.get<PatientBrief[]>(`${this.base}/briefs`, {
+      params: { ids: ids.join(',') },
+    });
   }
 
   getMyPatient(): Observable<Patient> {

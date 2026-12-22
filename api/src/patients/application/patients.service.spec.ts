@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { PatientsService } from './patients.service';
 import { PatientRepository } from '../domain/PatientRepository';
 import { Patient } from '../domain/Patient';
+import type { PatientBrief } from '../domain/PatientBrief';
 import { UserRepository } from '../../auth/domain/UserRepository';
 import { User } from '../../auth/domain/User';
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
@@ -118,6 +119,7 @@ const mockPatientRepo = {
   findAllWithUsers: jest.fn(),
   findWithUserByPatientId: jest.fn(),
   findRecentlyTreatedIds: jest.fn(),
+  findBriefs: jest.fn(),
   findPatientById: jest.fn(),
   findByUserId: jest.fn(),
   findDeletionBlockers: jest.fn(),
@@ -713,6 +715,97 @@ describe('PatientsService', () => {
       'doctor-a',
       8,
     );
+  });
+
+  describe('findBriefs', () => {
+    const ID_A = '11111111-1111-4111-8111-111111111111';
+    const ID_B = '22222222-2222-4222-8222-222222222222';
+    const ID_C = '33333333-3333-4333-8333-333333333333';
+
+    function brief(patientId: string): PatientBrief {
+      return {
+        patientId,
+        hasMedicalHistory: false,
+        conditions: [],
+        otherDiseases: null,
+        anesthesiaReactions: null,
+        dentalExamsCount: 0,
+        lastVisit: null,
+      };
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('pide las visitas anteriores al inicio de hoy en la hora de Bolivia (UTC-4)', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      // Las 23:30 del 21/12 en Bolivia ya son el 22/12 en UTC.
+      await service.findBriefs([ID_A], new Date('2026-12-22T03:30:00.000Z'));
+
+      expect(mockPatientRepo.findBriefs).toHaveBeenCalledWith(
+        [ID_A],
+        new Date('2026-12-21T04:00:00.000Z'),
+      );
+    });
+
+    it('el corte cambia justo a la medianoche de Bolivia', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      await service.findBriefs([ID_A], new Date('2026-12-22T03:59:59.999Z'));
+      await service.findBriefs([ID_A], new Date('2026-12-22T04:00:00.000Z'));
+
+      expect(mockPatientRepo.findBriefs.mock.calls).toEqual([
+        [[ID_A], new Date('2026-12-21T04:00:00.000Z')],
+        [[ID_A], new Date('2026-12-22T04:00:00.000Z')],
+      ]);
+    });
+
+    it('sin fecha usa la hora actual', async () => {
+      jest.useFakeTimers({ now: new Date('2026-07-01T15:00:00.000Z') });
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      await service.findBriefs([ID_A]);
+
+      expect(mockPatientRepo.findBriefs).toHaveBeenCalledWith(
+        [ID_A],
+        new Date('2026-07-01T04:00:00.000Z'),
+      );
+    });
+
+    it('devuelve los resúmenes en el orden pedido y omite las fichas que no vinieron', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([brief(ID_C), brief(ID_A)]);
+
+      await expect(service.findBriefs([ID_A, ID_B, ID_C])).resolves.toEqual([
+        brief(ID_A),
+        brief(ID_C),
+      ]);
+    });
+
+    it('un id repetido o en mayúsculas se pide una sola vez, en minúsculas, y encuentra su ficha', async () => {
+      const lower = 'abcdef12-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      mockPatientRepo.findBriefs.mockResolvedValue([brief(lower), brief(ID_A)]);
+
+      const result = await service.findBriefs([
+        lower.toUpperCase(),
+        ID_A,
+        lower,
+        ID_A,
+      ]);
+
+      expect(mockPatientRepo.findBriefs).toHaveBeenCalledWith(
+        [lower, ID_A],
+        expect.any(Date),
+      );
+      expect(result).toEqual([brief(lower), brief(ID_A)]);
+    });
+
+    it('si ninguna ficha existe devuelve una lista vacía', async () => {
+      mockPatientRepo.findBriefs.mockResolvedValue([]);
+
+      await expect(service.findBriefs([ID_A, ID_B])).resolves.toEqual([]);
+    });
   });
 
   describe('lugar de nacimiento, zona y ciudad unificados (CLI-178)', () => {

@@ -77,16 +77,25 @@ describe('PwaSetupCardComponent', () => {
     );
   });
 
-  it('si la persona bloquea el permiso, dice dónde volver a activarlos', async () => {
-    const { fixture, root, push, button } = setup('off');
-    push.enable.mockResolvedValue('blocked');
+  it.each([
+    ['odontologist', 'Puedes activarlos en Mi perfil, en Notificaciones.'],
+    ['patient', 'Puedes activarlos en Mis datos, en Notificaciones.'],
+    ['admin', 'Puedes activarlos en el menú de tu cuenta, en Notificaciones.'],
+  ] as const)(
+    'si la persona bloquea el permiso, a %s le dice dónde volver a activarlos',
+    async (role, place) => {
+      const { fixture, root, push, button } = setup('off', { role });
+      push.enable.mockResolvedValue('blocked');
 
-    button('Activar avisos')!.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
+      button('Activar avisos')!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-    expect(root.textContent).toContain('Los avisos quedaron bloqueados');
-  });
+      const text = root.querySelector('output')?.textContent?.replace(/\s+/g, ' ').trim();
+      expect(text).toContain('Los avisos quedaron bloqueados');
+      expect(text).toContain(place);
+    },
+  );
 
   it('si el permiso queda sin respuesta, la tarjeta sigue ofreciéndolo', async () => {
     const { fixture, root, push, button } = setup('off');
