@@ -14,6 +14,7 @@ import {
   clinicTime,
   dayAppointments,
   durationText,
+  firstBookableSlot,
   openRangesOf,
   panelMoney,
   patientFacts,
@@ -25,6 +26,7 @@ import {
 import type {
   DayBand,
   DayBandAppointment,
+  DayBandFreeCell,
   DayBandInput,
   DayBandOffRow,
   DayBandScheduleRow,
@@ -557,7 +559,8 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
     expect(result.ariaLabel).toBe('Tu jornada de hoy, de 08:30 a 12:30: 5 citas');
     expect(result.appointmentIds).toEqual(['a1', 'a2', 'a3', 'a4', 'a5']);
     expect(result.agendaLink).toEqual({ route: '/dashboard/agenda', queryParams: { dia: DATE } });
-    expect(result.bookable).toBe(false);
+    // El libre de las 11:30 todavía se puede agendar.
+    expect(result.bookable).toBe(true);
     expect(result.compact).toBe(false);
   });
 
@@ -594,7 +597,42 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
       from: '11:30',
       to: '12:30',
       ariaLabel: 'Libre, de 11:30 a 12:30',
+      book: { route: '/dashboard/agenda', queryParams: { dia: DATE, hora: '11:30' } },
+      bookLabel: 'Agendar una cita a las 11:30',
     });
+  });
+
+  it('el libre que ya pasó no ofrece agendar', () => {
+    const [row] = scheduleRows(band());
+    const first = row.cells[0];
+    expect(first.kind === 'free' && first.book).toBeNull();
+    expect(first.kind === 'free' && first.bookLabel).toBeNull();
+  });
+
+  it('con la hora actual dentro del libre, ofrece la próxima media hora entera', () => {
+    const [row] = scheduleRows(band({ now: at('11:40') }));
+    const last = row.cells.at(-1);
+    expect(last?.kind === 'free' && last.book?.queryParams).toEqual({ dia: DATE, hora: '12:00' });
+    const [later] = scheduleRows(band({ now: at('12:00') }));
+    const end = later.cells.at(-1);
+    expect(end?.kind === 'free' && end.book).toBeNull();
+  });
+
+  it('un libre que empieza a y cuarto ofrece la media hora siguiente', () => {
+    const result = band({ appointments: [appt('x', '10:00', { minutes: 15 })], now: at('08:00') });
+    const free = scheduleRows(result)[0].cells.filter((cell) => cell.kind === 'free');
+    expect(free.map((cell) => cell.kind === 'free' && cell.book?.queryParams?.['hora'])).toEqual([
+      '08:30',
+      '10:30',
+    ]);
+  });
+
+  it('un libre sin una media hora entera de la agenda no ofrece agendar', () => {
+    const [row] = scheduleRows(band());
+    const last = row.cells.at(-1) as DayBandFreeCell;
+    // De 11:30 a 12:30 entra la de las 11:30; de 11:30 a 11:45, ninguna.
+    expect(firstBookableSlot(row, last, 0)).toBe(690);
+    expect(firstBookableSlot(row, { ...last, endMin: 705, minutes: 15 }, 0)).toBeNull();
   });
 
   it('una cita de 60 ocupa dos columnas y una de 90, tres', () => {
@@ -790,11 +828,12 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
     expect(result.bookable).toBe(false);
   });
 
-  it('ofrece agendar solo si queda un libre que termina después de ahora', () => {
+  it('ofrece agendar solo si al libre le queda una media hora entera que no empezó', () => {
     const timeBlocks = [timeBlock('b1', iso('10:00'), iso('12:30'))];
     const free = (now: string): boolean =>
       band({ appointments: [], timeBlocks, now: at(now) }).bookable;
-    expect(free('09:30')).toBe(true);
+    expect(free('09:29')).toBe(true);
+    expect(free('09:30')).toBe(false);
     expect(free('10:00')).toBe(false);
     expect(free('11:00')).toBe(false);
   });

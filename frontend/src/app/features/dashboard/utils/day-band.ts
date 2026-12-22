@@ -124,6 +124,11 @@ export function agendaDayLink(date: string): DayLink {
   return { route: AGENDA_ROUTE, queryParams: { dia: date } };
 }
 
+/** La agenda con el formulario de agendar abierto en una hora: ?dia=AAAA-MM-DD&hora=HH:MM. */
+export function agendaBookLink(date: string, time: string): DayLink {
+  return { route: AGENDA_ROUTE, queryParams: { dia: date, hora: time } };
+}
+
 function joinList(parts: readonly string[]): string {
   if (parts.length <= 1) {
     return parts.join('');
@@ -535,6 +540,13 @@ export interface DayBandFreeCell extends CellBase {
   readonly to: string;
   /** "Libre, de 11:30 a 12:30". */
   readonly ariaLabel: string;
+  /**
+   * Abre la agenda para agendar en la primera media hora de este libre que
+   * todavía no empezó; null si no queda ninguna entera (ya pasó o es corto).
+   */
+  readonly book: DayLink | null;
+  /** "Agendar una cita a las 11:00"; null sin `book`. */
+  readonly bookLabel: string | null;
 }
 
 export interface DayBandBlockedCell extends CellBase {
@@ -612,11 +624,11 @@ export interface DayBand {
   readonly ariaLabel: string;
   /** Los bloques que se dibujan, en orden de tabulación. */
   readonly appointmentIds: readonly string[];
-  /** La agenda de este día: destino de "+N más" y de "Agendar una cita". */
+  /** La agenda de este día: destino de "+N más". */
   readonly agendaLink: DayLink;
   /**
-   * Día sin citas con al menos un libre que termina después de ahora: el libre
-   * lleva "Agendar una cita". Con el horario de hoy bloqueado o ya pasado, no.
+   * Algún libre lleva "Agendar una cita": le queda al menos una media hora
+   * entera que no empezó. Con el horario de hoy bloqueado o ya pasado, no.
    */
   readonly bookable: boolean;
   /** Tres filas a escala o más: en escritorio cada una baja de 148 a 112 px. */
@@ -960,6 +972,8 @@ function freeCells(row: DayRange, taken: boolean[], gaps: readonly DayRange[]): 
         from,
         to,
         ariaLabel: `Libre, de ${from} a ${to}`,
+        book: null,
+        bookLabel: null,
       });
     }
   }
@@ -1110,12 +1124,48 @@ function rowAppointmentIds(row: DayBandRow): string[] {
   );
 }
 
-/** Hay al menos una celda libre que termina después de `nowMin`. */
-function hasFreeAfter(rows: readonly DayBandRow[], nowMin: number): boolean {
+/**
+ * La primera media hora de la agenda (en punto o y media) que entra entera en
+ * la parte del libre que dibuja la celda y que todavía no empezó: la agenda
+ * solo deja agendar en franjas futuras. null si no queda ninguna.
+ */
+export function firstBookableSlot(
+  row: DayBandScheduleRow,
+  cell: DayBandFreeCell,
+  nowMin: number,
+): number | null {
+  const colFrom = row.startMin + (cell.colStart - 1) * SLOT_MINUTES;
+  const from = Math.max(cell.endMin - cell.minutes, colFrom);
+  const to = Math.min(cell.endMin, colFrom + cell.colSpan * SLOT_MINUTES);
+  const earliest = Math.max(from, nowMin + 1);
+  const slot = Math.ceil(earliest / SLOT_MINUTES) * SLOT_MINUTES;
+  return slot + SLOT_MINUTES <= to ? slot : null;
+}
+
+/** Cada libre con su acceso para agendar, según la hora actual. */
+function withBooking(rows: readonly DayBandRow[], date: string, nowMin: number): DayBandRow[] {
+  return rows.map((row) => {
+    if (row.kind !== 'schedule') {
+      return row;
+    }
+    const cells = row.cells.map((cell): DayBandCell => {
+      if (cell.kind !== 'free') {
+        return cell;
+      }
+      const slot = nowMin < 0 ? null : firstBookableSlot(row, cell, nowMin);
+      if (slot === null) {
+        return cell;
+      }
+      const time = clinicTime(slot);
+      return { ...cell, book: agendaBookLink(date, time), bookLabel: `Agendar una cita a las ${time}` };
+    });
+    return { ...row, cells };
+  });
+}
+
+function hasBookableFree(rows: readonly DayBandRow[]): boolean {
   return rows.some(
-    (row) =>
-      row.kind === 'schedule' &&
-      row.cells.some((cell) => cell.kind === 'free' && cell.endMin > nowMin),
+    (row) => row.kind === 'schedule' && row.cells.some((cell) => cell.kind === 'free' && cell.book),
   );
 }
 
@@ -1140,14 +1190,18 @@ export function buildDayBand(input: DayBandInput): DayBand {
   const blocked = blockedRanges(input.timeBlocks ?? [], input.date);
   const busy: DayRange[] = [...day.map((a) => ({ start: a.startMin, end: a.endMin })), ...blocked];
   busy.sort((a, b) => a.start - b.start);
-  const rows = layoutRows(segments, day, {
-    facts: patientFacts(input),
-    maxPerRow: maxPerRowOf(input.maxPerRow),
-    selectedId: input.selectedId ?? null,
-    busy,
-    blocked,
-  });
   const nowMin = clinicMinuteOf(input.now, input.date);
+  const rows = withBooking(
+    layoutRows(segments, day, {
+      facts: patientFacts(input),
+      maxPerRow: maxPerRowOf(input.maxPerRow),
+      selectedId: input.selectedId ?? null,
+      busy,
+      blocked,
+    }),
+    input.date,
+    nowMin,
+  );
   return {
     date: input.date,
     rows,
@@ -1156,8 +1210,7 @@ export function buildDayBand(input: DayBandInput): DayBand {
     ariaLabel: bandAriaLabel(ranges, day.length),
     appointmentIds: rows.flatMap((row) => rowAppointmentIds(row)),
     agendaLink: agendaDayLink(input.date),
-    // Las celdas libres solo existen dentro del horario: ya cubren "aún no cierra".
-    bookable: day.length === 0 && nowMin >= 0 && hasFreeAfter(rows, nowMin),
+    bookable: hasBookableFree(rows),
     compact: rows.filter((row) => row.kind === 'schedule').length >= COMPACT_FROM_ROWS,
   };
 }
