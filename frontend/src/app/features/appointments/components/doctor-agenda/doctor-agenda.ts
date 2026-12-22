@@ -177,14 +177,6 @@ interface AgendaCell {
   readonly label: string;
 }
 
-/** Tramo seguido fuera del horario de un día, con su nombre fijo arriba mientras se ve. */
-interface ClosedRun {
-  readonly offset: number;
-  readonly height: number;
-  /** "Pausa" entre dos bloques del horario; "Fuera de horario" antes, después o el día entero. */
-  readonly label: string;
-}
-
 /** ?hora=: el formulario de agendar se abre en esa franja apenas carga la agenda. */
 interface PendingBooking {
   readonly date: string;
@@ -608,18 +600,6 @@ export class DoctorAgendaComponent implements OnInit {
   });
 
   /**
-   * Lo que queda fuera del horario de cada día, en tramos seguidos. No se
-   * pinta: lleva su nombre arriba, fijo mientras el tramo se ve.
-   */
-  protected readonly closedRunsByDate = computed(() => {
-    const runs = new Map<string, ClosedRun[]>();
-    for (const [date, cells] of this.cellsByDate()) {
-      runs.set(date, this.closedRunsOf(cells));
-    }
-    return runs;
-  });
-
-  /**
    * Las demás citas del día del horario elegido, como intervalos en minutos
    * (CLI-194): el modal deja elegir la hora de inicio y la duración, y avisa si
    * pisan alguna. La que se está reprogramando no cuenta.
@@ -654,31 +634,6 @@ export class DoctorAgendaComponent implements OnInit {
     }
     const label = `Agendar el ${this.dayLabel(date)} a las ${time}`;
     return offHours ? `${label}, fuera de tu horario` : label;
-  }
-
-  private closedRunsOf(cells: readonly AgendaCell[]): ClosedRun[] {
-    const open = cells.filter((cell) => !cell.offHours).map((cell) => cell.minutes);
-    const first = open.length > 0 ? Math.min(...open) : null;
-    const last = open.length > 0 ? Math.max(...open) : null;
-    const runs: ClosedRun[] = [];
-    let start: AgendaCell | null = null;
-    cells.forEach((cell, i) => {
-      if (cell.offHours) {
-        start ??= cell;
-      }
-      const next = cells[i + 1];
-      if (start && !next?.offHours) {
-        const between =
-          first !== null && last !== null && start.minutes > first && cell.minutes < last;
-        runs.push({
-          offset: start.offset,
-          height: cell.offset + this.ROW_HEIGHT_PX - start.offset,
-          label: between ? 'Pausa' : 'Fuera de horario',
-        });
-        start = null;
-      }
-    });
-    return runs;
   }
 
   constructor() {
@@ -869,10 +824,6 @@ export class DoctorAgendaComponent implements OnInit {
 
   protected cellsFor(date: string): AgendaCell[] {
     return this.cellsByDate().get(date) ?? [];
-  }
-
-  protected closedRunsFor(date: string): ClosedRun[] {
-    return this.closedRunsByDate().get(date) ?? [];
   }
 
   protected onBookSlot(date: string, cell: AgendaCell): void {

@@ -685,39 +685,14 @@ describe('DoctorAgendaComponent', () => {
         { weekday: 1, start: '09:00', end: '12:00' },
         { weekday: 1, start: '15:00', end: '18:00' },
       ];
-      type Runs = { closedRunsFor: (date: string) => { offset: number; height: number; label: string }[] };
-      const runsOf = (fixture: ComponentFixture<DoctorAgendaComponent>, date: string) =>
-        (fixture.componentInstance as unknown as Runs).closedRunsFor(date);
-
-      it('nombra lo de fuera del horario: pausa entre bloques y fuera de horario antes y después', async () => {
+      it('lo de fuera del horario queda en blanco, sin rótulos a la vista', async () => {
         const { fixture } = setup([], SPLIT_MONDAY);
         await settle(fixture);
         await nextWeek(fixture);
-        const [monday, tuesday] = internals(fixture).visibleDates();
+        const grid = (fixture.nativeElement as HTMLElement).querySelector('.agenda-grid')!;
 
-        expect(runsOf(fixture, monday)).toEqual([
-          { offset: 0, height: 18 * 40, label: 'Fuera de horario' },
-          { offset: 24 * 40, height: 6 * 40, label: 'Pausa' },
-          { offset: 36 * 40, height: 12 * 40, label: 'Fuera de horario' },
-        ]);
-        // El martes no atiende: un solo tramo, el día entero.
-        expect(runsOf(fixture, tuesday)).toEqual([
-          { offset: 0, height: 48 * 40, label: 'Fuera de horario' },
-        ]);
-        const labels = [
-          ...(fixture.nativeElement as HTMLElement).querySelectorAll('.agenda-closed__label'),
-        ].map((label) => label.textContent?.trim());
-        expect(labels).toContain('Pausa');
-        expect(labels).toContain('Fuera de horario');
-      });
-
-      it('sin horario cargado no nombra ningún tramo', async () => {
-        const { fixture } = setup([]);
-        await settle(fixture);
-        await nextWeek(fixture);
-
-        expect(runsOf(fixture, internals(fixture).visibleDates()[0])).toEqual([]);
-        expect(fixture.nativeElement.querySelector('.agenda-closed')).toBeNull();
+        expect(grid.textContent).not.toContain('Pausa');
+        expect(grid.textContent).not.toContain('Fuera de horario');
       });
 
       it('las franjas libres del horario van pintadas; las de fuera no, y lo dicen al lector de pantalla', async () => {
