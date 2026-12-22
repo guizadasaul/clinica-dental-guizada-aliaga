@@ -8,15 +8,19 @@ import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whats
 import { panelMoney } from '../../utils/day-band';
 import type { DayBandAppointment, DayClockState, DayLink } from '../../utils/day-band';
 
-/** Cómo viene un dato que carga aparte de la agenda (antecedentes, saldos). */
-export type PanelLoadState = 'loading' | 'ready' | 'error';
+/**
+ * Cómo viene un dato que carga aparte de la agenda (antecedentes, saldos).
+ * 'missing': la respuesta cargó bien pero no trae a este paciente (su ficha ya
+ * no está, por ejemplo porque la dieron de baja).
+ */
+export type PanelLoadState = 'loading' | 'ready' | 'error' | 'missing';
 
 const PATIENTS_ROUTE = '/dashboard/pacientes';
 const FINANCES_ROUTE = '/dashboard/finanzas';
 const AGENDA_ROUTE = '/dashboard/agenda';
 const DEFAULT_TREATMENT = 'Consulta odontológica';
-/** Antecedentes que se listan; el resto se cuenta ("+2 más") y se ve en la ficha. */
-const MAX_CONDITIONS = 3;
+/** Antecedentes o medicamentos que se listan por fila; el resto se cuenta ("+2 más") y se ve en la ficha. */
+const MAX_LISTED = 3;
 /** Con cuatro acciones secundarias, en el celular van dos filas de dos. */
 const PAIRED_ACTIONS = 4;
 
@@ -29,8 +33,8 @@ const SOURCE_LABELS: Readonly<Record<string, string>> = {
 type ActionKind =
   'treatment' | 'diagnosis' | 'charge' | 'file' | 'book' | 'record' | 'call' | 'whatsapp';
 
-/** La acción principal todavía no se sabe (falta un dato que está cargando). */
-type PrimaryKind = ActionKind | 'pending';
+/** 'pending': todavía no se sabe (falta un dato que está cargando); 'none': no hay ninguna. */
+type PrimaryKind = ActionKind | 'pending' | 'none';
 
 interface ActionText {
   readonly label: string;
@@ -89,8 +93,10 @@ interface Fact {
   readonly tone: FactTone;
   /** Ocupa el renglón entero (las notas). */
   readonly wide: boolean;
-  /** Antecedentes que no entraron en la lista: enlace "+N más" a la ficha. */
+  /** Antecedentes o medicamentos que no entraron en la lista: enlace "+N más" a la ficha. */
   readonly more: number;
+  /** Lo que lee el lector de pantalla en ese enlace. */
+  readonly moreLabel: string;
   /** Lleva "Reintentar" al lado. */
   readonly retry: boolean;
 }
@@ -104,6 +110,7 @@ function fact(key: string, label: string, text: string, extra: Partial<Fact> = {
     tone: 'plain',
     wide: false,
     more: 0,
+    moreLabel: '',
     retry: false,
     ...extra,
   };
@@ -186,6 +193,10 @@ function primaryKind(ctx: PanelContext): PrimaryKind {
   if (ctx.patientId === null) {
     return 'record';
   }
+  if (ctx.briefState === 'missing') {
+    // Sin ficha no hay a dónde ir: quedan llamar y WhatsApp.
+    return 'none';
+  }
   if (ctx.state === 'no_show') {
     return 'book';
   }
@@ -205,7 +216,7 @@ function primaryKind(ctx: PanelContext): PrimaryKind {
 }
 
 function secondaryKinds(ctx: PanelContext): ActionKind[] {
-  if (ctx.patientId === null) {
+  if (ctx.patientId === null || ctx.briefState === 'missing') {
     return ['call', 'whatsapp'];
   }
   switch (ctx.state) {
@@ -220,33 +231,50 @@ function secondaryKinds(ctx: PanelContext): ActionKind[] {
   }
 }
 
-interface HistoryText {
-  readonly text: string;
-  readonly more: number;
+/** Una fila con hasta tres nombres; el resto se cuenta ("+2 más") y lleva a la ficha. */
+function listFact(key: string, label: string, items: readonly string[], topic: string): Fact {
+  const more = Math.max(items.length - MAX_LISTED, 0);
+  return fact(key, label, items.slice(0, MAX_LISTED).join(', '), {
+    more,
+    moreLabel: `+${more} más. Ver ${topic} en la ficha`,
+  });
 }
 
-/**
- * Antecedentes: hasta tres, con la reacción a la anestesia primero. Con
- * registro y sin condiciones, "Ninguno registrado"; sin registro, "Todavía no
- * registrados" (no es lo mismo: es un dato de seguridad).
- */
-function historyText(brief: PatientBrief): HistoryText {
-  if (!brief.hasMedicalHistory) {
-    return { text: 'Todavía no registrados', more: 0 };
-  }
+/** Los antecedentes en el orden en que importan: la reacción a la anestesia y el embarazo primero. */
+function historyItems(brief: PatientBrief): string[] {
   const other = brief.otherDiseases?.trim() ?? '';
-  const items = [
+  return [
     ...(brief.anesthesiaReactions === true ? ['Reacción a la anestesia'] : []),
+    ...(brief.pregnant ? ['Embarazo'] : []),
     ...brief.conditions,
     ...(other === '' ? [] : [other]),
   ];
-  if (items.length === 0) {
-    return { text: 'Ninguno registrado', more: 0 };
+}
+
+function medicationsOf(brief: PatientBrief): string[] {
+  return brief.medications.map((name) => name.trim()).filter((name) => name !== '');
+}
+
+/**
+ * Antecedentes y medicamentos, cada uno en su fila. Sin registro, "Todavía no
+ * registrados"; con registro y nada cargado (ni medicamentos), "Ninguno
+ * registrado". No es lo mismo: es un dato de seguridad. Con solo
+ * medicamentos va solo su fila, que "Ninguno registrado" contradiría.
+ */
+function medicalFacts(brief: PatientBrief): Fact[] {
+  if (!brief.hasMedicalHistory) {
+    return [fact('history', 'Antecedentes', 'Todavía no registrados')];
   }
-  return {
-    text: items.slice(0, MAX_CONDITIONS).join(', '),
-    more: Math.max(items.length - MAX_CONDITIONS, 0),
-  };
+  const items = historyItems(brief);
+  const medications = medicationsOf(brief);
+  const facts: Fact[] = [];
+  if (items.length > 0) {
+    facts.push(listFact('history', 'Antecedentes', items, 'los antecedentes'));
+  }
+  if (medications.length > 0) {
+    facts.push(listFact('medications', 'Medicamentos', medications, 'los medicamentos'));
+  }
+  return facts.length > 0 ? facts : [fact('history', 'Antecedentes', 'Ninguno registrado')];
 }
 
 /** Fecha de la última visita como "06/10/2026", en el día de Bolivia. */
@@ -266,12 +294,13 @@ function historyFacts(state: PanelLoadState, brief: PatientBrief | null): Fact[]
       fact('visit', 'Última visita', 'No se pudo cargar.', { state: 'error' }),
     ];
   }
-  const history = historyText(brief);
   const visit = brief.lastVisit ? visitDate(brief.lastVisit.date) : 'Primera visita';
-  return [
-    fact('history', 'Antecedentes', history.text, { more: history.more }),
-    fact('visit', 'Última visita', visit),
-  ];
+  return [...medicalFacts(brief), fact('visit', 'Última visita', visit)];
+}
+
+/** En una cita ya atendida de un paciente con ficha importa lo de hoy, no el contacto. */
+function showsPhone(ctx: PanelContext): boolean {
+  return ctx.patientId === null || ctx.state !== 'attended' || ctx.briefState === 'missing';
 }
 
 function balanceFact(state: PanelLoadState, owed: number): Fact {
@@ -324,6 +353,8 @@ export class DayPatientPanelComponent {
   /** Antecedentes, diagnóstico y última visita del paciente; null si no hay. */
   readonly brief = input<PatientBrief | null>(null);
   readonly briefState = input<PanelLoadState>('ready');
+  /** Se están pidiendo otra vez: el "Reintentar" dice "Reintentando…" y no vuelve a pedir. */
+  readonly briefsBusy = input(false);
   /** Lo que debe el paciente; null si no se sabe. */
   readonly owed = input<number | null>(null);
   /** Hoy ya se le registró un tratamiento; null si no se sabe. */
@@ -389,7 +420,7 @@ export class DayPatientPanelComponent {
   protected readonly primary = computed<PanelAction | null>(() => {
     const kind = this.primaryKind();
     const ctx = this.context();
-    if (!ctx || kind === null || kind === 'pending') {
+    if (!ctx || kind === null || kind === 'pending' || kind === 'none') {
       return null;
     }
     return toAction(kind, ctx.patientId, this.contact());
@@ -422,8 +453,7 @@ export class DayPatientPanelComponent {
     const facts = ctx.patientId === null ? [] : this.recordFacts(ctx);
     const item = this.item();
     const phone = this.contact().phone;
-    // En una cita ya atendida de un paciente con ficha importa lo de hoy, no el contacto.
-    if (phone && (ctx.patientId === null || ctx.state !== 'attended')) {
+    if (phone && showsPhone(ctx)) {
       facts.push(fact('phone', 'Teléfono', phone));
     }
     if (ctx.patientId === null) {
@@ -438,6 +468,10 @@ export class DayPatientPanelComponent {
 
   /** Los datos que solo tiene un paciente con ficha, según el estado de la cita. */
   private recordFacts(ctx: PanelContext): Fact[] {
+    if (ctx.briefState === 'missing') {
+      // Sin ficha no hay saldo ni registro de hoy que mostrar: solo por qué.
+      return [fact('history', 'Antecedentes', 'La ficha ya no está disponible.')];
+    }
     const balance = balanceFact(ctx.balanceState, this.owed() ?? 0);
     if (ctx.state === 'no_show') {
       return [balance];
@@ -476,9 +510,18 @@ export class DayPatientPanelComponent {
     return patientId === null ? null : patientLink(patientId);
   });
 
-  /** "Agendar otra cita", discreto, cuando la cita ya fue atendida. */
+  /** "Agendar otra cita", discreto, cuando la cita ya fue atendida (y la ficha sigue). */
   protected readonly bookAgain = computed(() => {
     const ctx = this.context();
-    return ctx?.state === 'attended' ? linkOf('book', ctx.patientId) : null;
+    return ctx?.state === 'attended' && ctx.briefState !== 'missing'
+      ? linkOf('book', ctx.patientId)
+      : null;
   });
+
+  /** "Reintentar": mientras ya está pidiendo, otro toque no hace nada. */
+  protected retry(): void {
+    if (!this.briefsBusy()) {
+      this.retryBriefs.emit();
+    }
+  }
 }

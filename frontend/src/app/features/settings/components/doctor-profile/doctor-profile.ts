@@ -11,7 +11,7 @@ import {
   signal,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import parsePhoneNumberFromString from 'libphonenumber-js';
 import { AuthService } from '../../../../auth/application/auth.service';
@@ -85,6 +85,13 @@ const FIRST_FIELD: Record<RowId, readonly string[]> = {
   schedule: ['.schedule__row select', '.schedule__add'],
 };
 
+/**
+ * `?editar=horario`: el horario llega abierto. El Inicio lo usa en «Cargar mi
+ * horario», para no dejar al doctor arriba del perfil buscando la fila.
+ */
+const EDIT_PARAM = 'editar';
+const EDIT_SCHEDULE = 'horario';
+
 const PENDING_ROW_MESSAGE = 'Guarda o cancela este cambio antes de cambiar otro dato.';
 const SAVE_FAILED_MESSAGE =
   'No pudimos guardar el cambio. Lo que escribiste sigue aquí; inténtalo de nuevo.';
@@ -154,6 +161,13 @@ function formatPhone(phone: string | null): string | null {
   return parsePhoneNumberFromString(phone)?.formatInternational() ?? phone;
 }
 
+/** Lleva el elemento arriba de la pantalla, sin animación. */
+function scrollToStart(element: HTMLElement | null): void {
+  if (typeof element?.scrollIntoView === 'function') {
+    element.scrollIntoView({ block: 'start' });
+  }
+}
+
 function plainBlocks(blocks: readonly ScheduleBlock[]): ScheduleBlock[] {
   return blocks.map((b) => ({ weekday: b.weekday, start: b.start, end: b.end }));
 }
@@ -188,6 +202,7 @@ export class DoctorProfileComponent implements OnInit, HasUnsavedChanges {
   private readonly profileService = inject(DoctorProfileService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
@@ -303,6 +318,28 @@ export class DoctorProfileComponent implements OnInit, HasUnsavedChanges {
     } finally {
       this.loading.set(false);
     }
+    this.openRequestedRow();
+  }
+
+  /**
+   * Con `?editar=horario`, cuando el perfil ya cargó: abre esa fila, la trae a
+   * la vista y quita el parámetro (sin dejar otra entrada en el historial),
+   * así recargar no la vuelve a abrir.
+   */
+  private openRequestedRow(): void {
+    if (this.route.snapshot.queryParamMap.get(EDIT_PARAM) !== EDIT_SCHEDULE || !this.profile()) {
+      return;
+    }
+    this.open('schedule');
+    this.afterRender(() =>
+      scrollToStart(this.host.nativeElement.querySelector<HTMLElement>('[data-row="schedule"]')),
+    );
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [EDIT_PARAM]: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   protected retry(): void {

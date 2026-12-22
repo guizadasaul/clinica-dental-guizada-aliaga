@@ -23,7 +23,11 @@ export const SLOT_MINUTES = 30;
 const MIN_FREE_MINUTES = 15;
 /** Citas que caben apiladas en una celda; con más, van dos y el contador del resto. */
 const MAX_STACK = 3;
-/** Una fila más corta conserva el ancho de un sexto por columna y queda a la izquierda. */
+/**
+ * Un bloque del horario de menos de 6 medias horas conserva el ancho de un
+ * sexto por columna y queda a la izquierda. No vale para las filas que salen
+ * de partir un bloque largo: esas usan el ancho de su parte más ancha.
+ */
 const MIN_GRID_COLUMNS = 6;
 /** Largo mínimo del rango de respaldo, cuando el horario no se pudo cargar. */
 const FALLBACK_MINUTES = 240;
@@ -523,6 +527,8 @@ export interface DayBandFreeCell extends CellBase {
   readonly kind: 'free';
   /** Duración real del hueco. */
   readonly minutes: number;
+  /** Minuto del día (desde la medianoche de Bolivia) en que termina el hueco. */
+  readonly endMin: number;
   /** "Libre · 1 h". */
   readonly label: string;
   readonly from: string;
@@ -553,7 +559,12 @@ export interface DayBandScheduleRow {
   readonly rangeLabel: string;
   /** Medias horas de la fila. */
   readonly columns: number;
-  /** Columnas de la grilla: `columns`, o 6 si la fila es más corta. */
+  /**
+   * Columnas de la grilla. En un bloque partido en filas, las de su parte más
+   * ancha, iguales en cada fila del bloque para que las medias horas se
+   * alineen (4 + 4 → 4; 7, 7 y 6 → 7). Un bloque de menos de 6 medias horas
+   * usa 6.
+   */
   readonly gridColumns: number;
   /** La hora en que empieza cada columna. */
   readonly hours: readonly string[];
@@ -603,7 +614,10 @@ export interface DayBand {
   readonly appointmentIds: readonly string[];
   /** La agenda de este día: destino de "+N más" y de "Agendar una cita". */
   readonly agendaLink: DayLink;
-  /** Día sin citas y con horario que aún no termina: el libre lleva "Agendar una cita". */
+  /**
+   * Día sin citas con al menos un libre que termina después de ahora: el libre
+   * lleva "Agendar una cita". Con el horario de hoy bloqueado o ya pasado, no.
+   */
   readonly bookable: boolean;
   /** Tres filas a escala o más: en escritorio cada una baja de 148 a 112 px. */
   readonly compact: boolean;
@@ -766,7 +780,25 @@ function rowBounds(columns: number, maxPerRow: number, groups: readonly ColumnGr
   return bounds;
 }
 
-/** La activa arriba y la "No asistió" abajo; con más de 3, dos y el resto en un contador. */
+/** Qué apilada entra primero entre las visibles cuando no caben (menor = antes). */
+const STACK_RANK: Readonly<Record<DayClockState, number>> = {
+  now: 0,
+  next: 1,
+  later: 2,
+  attended: 3,
+  no_show: 4,
+};
+
+function byStackRank(a: DayAppointment, b: DayAppointment): number {
+  return STACK_RANK[a.state] - STACK_RANK[b.state] || byStart(a, b);
+}
+
+/**
+ * Por hora de inicio, con la "No asistió" abajo. Con más de 3 se ven dos y el
+ * resto va en un contador: entran por prioridad (Ahora, Sigue, Después,
+ * Atendida, No asistió; a igual estado, la que empieza antes) y la elegida
+ * entra siempre, pero se dibujan en el mismo orden de inicio.
+ */
 function stackOf(
   members: readonly DayAppointment[],
   selectedId: string | null,
@@ -778,11 +810,14 @@ function stackOf(
   if (ordered.length <= MAX_STACK) {
     return { shown: ordered, more: 0 };
   }
-  const shown = ordered.slice(0, MAX_STACK - 1);
+  const ranked = [...ordered];
+  ranked.sort(byStackRank);
+  const keep = ranked.slice(0, MAX_STACK - 1);
   const selected = ordered.find((a) => a.id === selectedId);
-  if (selected && !shown.includes(selected)) {
-    shown[shown.length - 1] = selected;
+  if (selected && !keep.includes(selected)) {
+    keep[keep.length - 1] = selected;
   }
+  const shown = ordered.filter((a) => keep.includes(a));
   return { shown, more: ordered.length - shown.length };
 }
 
@@ -824,10 +859,25 @@ function subtractBusy(range: DayRange, busy: readonly DayRange[]): DayRange[] {
   return free;
 }
 
+/**
+ * Lo que queda de los tramos de atención del día `date` al quitarles las
+ * horas bloqueadas de ese día. Vacío si el horario de hoy quedó bloqueado.
+ */
+export function openRangesOf(
+  ranges: readonly DayRange[],
+  timeBlocks: readonly TimeBlock[],
+  date: string,
+): DayRange[] {
+  const blocked = blockedRanges(timeBlocks, date);
+  return ranges.flatMap((range) => subtractBusy(range, blocked));
+}
+
 interface RowSpec {
   readonly segment: Segment;
   readonly fromCol: number;
   readonly toCol: number;
+  /** Las mismas para cada fila del bloque: ver `DayBandScheduleRow.gridColumns`. */
+  readonly gridColumns: number;
   readonly groups: readonly ColumnGroup[];
   readonly key: string;
   readonly pauseBefore: string | null;
@@ -905,6 +955,7 @@ function freeCells(row: DayRange, taken: boolean[], gaps: readonly DayRange[]): 
         colStart: run.col + 1,
         colSpan: run.span,
         minutes: gap.end - gap.start,
+        endMin: gap.end,
         label: `Libre · ${durationText(gap.end - gap.start)}`,
         from,
         to,
@@ -941,13 +992,21 @@ function buildRow(spec: RowSpec, ctx: BandContext): DayBandScheduleRow {
     endMin,
     rangeLabel: `${clinicTime(startMin)} a ${clinicTime(endMin)}`,
     columns,
-    gridColumns: Math.max(columns, MIN_GRID_COLUMNS),
+    gridColumns: spec.gridColumns,
     hours: Array.from({ length: columns }, (_, i) => clinicTime(startMin + i * SLOT_MINUTES)),
     cells,
     pauseBefore: spec.pauseBefore,
     continuation: spec.continuation,
     stack: Math.max(1, ...cells.map((cell) => cellDepth(cell))),
   };
+}
+
+/** La parte más ancha del bloque; 6 si el bloque entero tiene menos de 6 medias horas. */
+function blockGridColumns(columns: number, bounds: readonly number[]): number {
+  if (columns < MIN_GRID_COLUMNS) {
+    return MIN_GRID_COLUMNS;
+  }
+  return Math.max(...bounds.slice(1).map((end, part) => end - bounds[part]));
 }
 
 function scheduleRows(
@@ -960,12 +1019,14 @@ function scheduleRows(
   const groups = groupByColumn(inside, segment);
   const columns = (segment.end - segment.start) / SLOT_MINUTES;
   const bounds = rowBounds(columns, ctx.maxPerRow, groups);
+  const gridColumns = blockGridColumns(columns, bounds);
   return bounds.slice(0, -1).map((fromCol, part) =>
     buildRow(
       {
         segment,
         fromCol,
         toCol: bounds[part + 1],
+        gridColumns,
         groups,
         key: `s${index}-${part}`,
         pauseBefore: part === 0 ? pauseBefore : null,
@@ -1049,6 +1110,15 @@ function rowAppointmentIds(row: DayBandRow): string[] {
   );
 }
 
+/** Hay al menos una celda libre que termina después de `nowMin`. */
+function hasFreeAfter(rows: readonly DayBandRow[], nowMin: number): boolean {
+  return rows.some(
+    (row) =>
+      row.kind === 'schedule' &&
+      row.cells.some((cell) => cell.kind === 'free' && cell.endMin > nowMin),
+  );
+}
+
 function bandAriaLabel(ranges: readonly DayRange[], count: number): string {
   const hours = ranges.length > 0 ? `, ${scheduleRangesText(ranges)}` : '';
   return `Tu jornada de hoy${hours}: ${appointmentCountText(count)}`;
@@ -1078,7 +1148,6 @@ export function buildDayBand(input: DayBandInput): DayBand {
     blocked,
   });
   const nowMin = clinicMinuteOf(input.now, input.date);
-  const closesAt = ranges.at(-1)?.end ?? 0;
   return {
     date: input.date,
     rows,
@@ -1087,7 +1156,8 @@ export function buildDayBand(input: DayBandInput): DayBand {
     ariaLabel: bandAriaLabel(ranges, day.length),
     appointmentIds: rows.flatMap((row) => rowAppointmentIds(row)),
     agendaLink: agendaDayLink(input.date),
-    bookable: day.length === 0 && nowMin >= 0 && nowMin < closesAt,
+    // Las celdas libres solo existen dentro del horario: ya cubren "aún no cierra".
+    bookable: day.length === 0 && nowMin >= 0 && hasFreeAfter(rows, nowMin),
     compact: rows.filter((row) => row.kind === 'schedule').length >= COMPACT_FROM_ROWS,
   };
 }

@@ -1304,7 +1304,7 @@ describe('PrismaPatientsRepository.findBriefs', () => {
     return new PrismaPatientsRepository({ patients: { findMany } } as never);
   }
 
-  it('trae el lote completo con un solo findMany: fichas no eliminadas, conteo de diagnósticos, antecedentes y condiciones por display_order', async () => {
+  it('trae el lote completo con un solo findMany: fichas no eliminadas, conteo de diagnósticos, antecedentes con la FUM, condiciones por display_order y medicamentos en el orden en que se cargaron', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
 
     await repoWith(findMany).findBriefs(['p1', 'p2'], VISITS_BEFORE);
@@ -1316,11 +1316,19 @@ describe('PrismaPatientsRepository.findBriefs', () => {
         id: true,
         _count: { select: { dental_exams: true } },
         medical_history: {
-          select: { other_diseases: true, anesthesia_reactions: true },
+          select: {
+            other_diseases: true,
+            anesthesia_reactions: true,
+            gestation_lmp_date: true,
+          },
         },
         patient_medical_conditions: {
           select: { medical_conditions: { select: { name: true } } },
           orderBy: { medical_conditions: { display_order: 'asc' } },
+        },
+        patient_medications: {
+          select: { drug_name: true },
+          orderBy: { created_at: 'asc' },
         },
       }) as unknown,
     });
@@ -1350,6 +1358,8 @@ describe('PrismaPatientsRepository.findBriefs', () => {
 
   it('mapea cada fila al resumen del paciente', async () => {
     const visit = new Date('2026-12-18T14:30:00.000Z');
+    // FUM de hace 10 semanas a la fecha real: el embarazo se calcula a hoy.
+    const lmp = new Date(Date.now() - 70 * 86_400_000);
     const findMany = jest.fn().mockResolvedValue([
       {
         id: 'p1',
@@ -1357,10 +1367,15 @@ describe('PrismaPatientsRepository.findBriefs', () => {
         medical_history: {
           other_diseases: 'Gastritis',
           anesthesia_reactions: false,
+          gestation_lmp_date: lmp,
         },
         patient_medical_conditions: [
           { medical_conditions: { name: 'Alergias' } },
           { medical_conditions: { name: 'Asma' } },
+        ],
+        patient_medications: [
+          { drug_name: 'Warfarina 5 mg' },
+          { drug_name: 'Ácido fólico' },
         ],
         appointments: [
           { appointment_datetime: visit, treatments: { name: 'Limpieza' } },
@@ -1371,6 +1386,7 @@ describe('PrismaPatientsRepository.findBriefs', () => {
         _count: { dental_exams: 0 },
         medical_history: null,
         patient_medical_conditions: [],
+        patient_medications: [],
         appointments: [],
       },
     ]);
@@ -1384,6 +1400,8 @@ describe('PrismaPatientsRepository.findBriefs', () => {
         conditions: ['Alergias', 'Asma'],
         otherDiseases: 'Gastritis',
         anesthesiaReactions: false,
+        medications: ['Warfarina 5 mg', 'Ácido fólico'],
+        pregnant: true,
         dentalExamsCount: 2,
         lastVisit: { date: visit, treatmentName: 'Limpieza' },
       },
@@ -1393,6 +1411,8 @@ describe('PrismaPatientsRepository.findBriefs', () => {
         conditions: [],
         otherDiseases: null,
         anesthesiaReactions: null,
+        medications: [],
+        pregnant: false,
         dentalExamsCount: 0,
         lastVisit: null,
       },

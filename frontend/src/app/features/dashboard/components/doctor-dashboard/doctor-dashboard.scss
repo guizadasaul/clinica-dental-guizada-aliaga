@@ -215,6 +215,13 @@
   }
 }
 
+// La alerta envuelve solo los dos textos, con el mismo espacio entre ellos.
+.failure__message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .failure__title {
   margin: 0;
   font-weight: 700;

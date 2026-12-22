@@ -281,6 +281,17 @@ describe('PatientMapper.toDomainPatientWithUser', () => {
 
 describe('PatientMapper.toDomainPatientBrief', () => {
   type BriefRecord = Parameters<typeof PatientMapper.toDomainPatientBrief>[0];
+  type BriefHistory = NonNullable<BriefRecord['medical_history']>;
+
+  const HISTORY_EMPTY: BriefHistory = {
+    other_diseases: null,
+    anesthesia_reactions: null,
+    gestation_lmp_date: null,
+  };
+  const AS_OF = new Date('2026-12-22T15:00:00.000Z');
+  const DAY_MS = 86_400_000;
+  const daysBefore = (days: number) =>
+    new Date(AS_OF.getTime() - days * DAY_MS);
 
   function briefRow(overrides: Partial<BriefRecord> = {}): BriefRecord {
     return {
@@ -288,6 +299,7 @@ describe('PatientMapper.toDomainPatientBrief', () => {
       _count: { dental_exams: 0 },
       medical_history: null,
       patient_medical_conditions: [],
+      patient_medications: [],
       appointments: [],
       ...overrides,
     };
@@ -300,6 +312,8 @@ describe('PatientMapper.toDomainPatientBrief', () => {
       conditions: [],
       otherDiseases: null,
       anesthesiaReactions: null,
+      medications: [],
+      pregnant: false,
       dentalExamsCount: 0,
       lastVisit: null,
     });
@@ -312,6 +326,7 @@ describe('PatientMapper.toDomainPatientBrief', () => {
         medical_history: {
           other_diseases: 'Gastritis',
           anesthesia_reactions: true,
+          gestation_lmp_date: null,
         },
         patient_medical_conditions: [
           { medical_conditions: { name: 'Alergias' } },
@@ -331,9 +346,7 @@ describe('PatientMapper.toDomainPatientBrief', () => {
 
   it('antecedentes cargados pero vacíos: hasMedicalHistory true con lo demás en null', () => {
     const result = PatientMapper.toDomainPatientBrief(
-      briefRow({
-        medical_history: { other_diseases: null, anesthesia_reactions: null },
-      }),
+      briefRow({ medical_history: HISTORY_EMPTY }),
     );
 
     expect(result).toMatchObject({
@@ -341,13 +354,15 @@ describe('PatientMapper.toDomainPatientBrief', () => {
       conditions: [],
       otherDiseases: null,
       anesthesiaReactions: null,
+      medications: [],
+      pregnant: false,
     });
   });
 
   it('respeta un "no" en reacciones a la anestesia (no lo confunde con null)', () => {
     const result = PatientMapper.toDomainPatientBrief(
       briefRow({
-        medical_history: { other_diseases: null, anesthesia_reactions: false },
+        medical_history: { ...HISTORY_EMPTY, anesthesia_reactions: false },
       }),
     );
 
@@ -363,6 +378,72 @@ describe('PatientMapper.toDomainPatientBrief', () => {
 
     expect(result.hasMedicalHistory).toBe(false);
     expect(result.conditions).toEqual([]);
+  });
+
+  it('pasa los medicamentos en el orden recibido', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        medical_history: HISTORY_EMPTY,
+        patient_medications: [
+          { drug_name: 'Warfarina 5 mg' },
+          { drug_name: 'Amoxicilina' },
+        ],
+      }),
+    );
+
+    expect(result.medications).toEqual(['Warfarina 5 mg', 'Amoxicilina']);
+  });
+
+  it('sin registro de antecedentes no informa medicamentos sueltos ni embarazo', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({ patient_medications: [{ drug_name: 'Warfarina 5 mg' }] }),
+      AS_OF,
+    );
+
+    expect(result.medications).toEqual([]);
+    expect(result.pregnant).toBe(false);
+  });
+
+  it('antecedentes sin FUM: no está embarazada', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({ medical_history: HISTORY_EMPTY }),
+      AS_OF,
+    );
+
+    expect(result.pregnant).toBe(false);
+  });
+
+  it.each([
+    ['de hace 10 semanas (primer trimestre): embarazada', 70, true],
+    ['de hace 20 semanas (segundo trimestre): embarazada', 140, true],
+    ['de hace justo 42 semanas (tercer trimestre): embarazada', 294, true],
+    ['de hace más de 42 semanas: ya no cuenta', 295, false],
+    ['en el futuro: no cuenta', -7, false],
+  ])('una FUM %s', (_, days, pregnant) => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        medical_history: {
+          ...HISTORY_EMPTY,
+          gestation_lmp_date: daysBefore(days),
+        },
+      }),
+      AS_OF,
+    );
+
+    expect(result.pregnant).toBe(pregnant);
+  });
+
+  it('sin fecha de referencia calcula el embarazo a hoy', () => {
+    const result = PatientMapper.toDomainPatientBrief(
+      briefRow({
+        medical_history: {
+          ...HISTORY_EMPTY,
+          gestation_lmp_date: new Date(Date.now() - 70 * DAY_MS),
+        },
+      }),
+    );
+
+    expect(result.pregnant).toBe(true);
   });
 
   it('la última visita es la primera cita que trae la consulta, con su tratamiento', () => {

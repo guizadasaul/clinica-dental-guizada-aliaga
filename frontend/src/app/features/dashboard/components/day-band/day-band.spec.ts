@@ -307,6 +307,17 @@ describe('DayBandComponent', () => {
       expect(book?.getAttribute('href')).toBe('/dashboard/agenda?dia=2026-12-23');
     });
 
+    it('el acceso para agendar se ve desde un libre de 112 px, como en un celular de 320 px', () => {
+      // jsdom no evalúa container queries: se revisa la regla compilada del componente.
+      const def = (DayBandComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
+      const css = def.styles.join('\n').replaceAll(/\s+/g, ' ');
+
+      expect(css).toMatch(
+        /@container \(min-width: ?112px\) ?\{ ?\.free__book[^{]*\{ ?display: ?inline-flex/,
+      );
+      expect(css).not.toContain('min-width: 200px');
+    });
+
     it('pasado el horario ya no ofrece agendar', () => {
       const { root } = setup(band({ appointments: [], now: at('13:00') }));
 

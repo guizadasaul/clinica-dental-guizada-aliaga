@@ -26,9 +26,12 @@
   </header>
 
   @if (agendaError()) {
-    <div class="failure" role="alert">
-      <p class="failure__title">No pudimos cargar tu agenda de hoy.</p>
-      <p class="failure__text">Revisa tu conexión y vuelve a intentarlo.</p>
+    <div class="failure">
+      <!-- Solo los textos son la alerta: el "Reintentando…" del botón no la vuelve a leer. -->
+      <div class="failure__message" role="alert">
+        <p class="failure__title">No pudimos cargar tu agenda de hoy.</p>
+        <p class="failure__text">Revisa tu conexión y vuelve a intentarlo.</p>
+      </div>
       <div class="failure__actions">
         <button
           type="button"
@@ -52,7 +55,7 @@
   }
 
   <!-- Solo cambia cuando el doctor elige un bloque; el panel no es una región viva. -->
-  <output class="visually-hidden">{{ announcement() }}</output>
+  <output class="visually-hidden" aria-live="polite" aria-atomic="true">{{ announcement() }}</output>
 
   @if (staleNotice(); as notice) {
     <p class="home__notice">
@@ -88,6 +91,7 @@
           [item]="selected()?.item ?? null"
           [brief]="selectedBrief()"
           [briefState]="briefState()"
+          [briefsBusy]="briefsBusy()"
           [owed]="owed()"
           [treatedToday]="treatedToday()"
           [balanceState]="balanceState()"

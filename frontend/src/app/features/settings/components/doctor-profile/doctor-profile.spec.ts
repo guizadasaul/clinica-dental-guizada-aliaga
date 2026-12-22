@@ -129,6 +129,12 @@ function setup(options: SetupOptions = {}) {
   };
 }
 
+/** Las reglas compiladas del componente, con los espacios normalizados. */
+function compiledCss(): string {
+  const def = (DoctorProfileComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
+  return def.styles.join('\n').replaceAll(/\s+/g, ' ');
+}
+
 describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
   describe('carga', () => {
     it('muestra la tarjeta de identidad y cada dato en su fila, sin ningún campo abierto', async () => {
@@ -304,6 +310,76 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
         'Guarda o cancela este cambio antes de cambiar otro dato.',
       );
       expect(document.activeElement).toBe(el('#displayName'));
+    });
+  });
+
+  describe('llegar con ?editar=horario («Cargar mi horario» del Inicio)', () => {
+    // jsdom no implementa scrollIntoView.
+    const original = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    beforeEach(() => {
+      scrollIntoView.mockClear();
+      Element.prototype.scrollIntoView = scrollIntoView;
+    });
+    afterEach(() => {
+      Element.prototype.scrollIntoView = original;
+    });
+
+    it('abre el horario cuando el perfil termina de cargar, lo trae a la vista y limpia la URL', async () => {
+      const loaded = new Subject<DoctorProfile>();
+      const { el, editor, settle } = setup({ getMine: loaded });
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/?editar=horario');
+      const navigate = vi.spyOn(router, 'navigate');
+
+      await settle();
+      expect(el('.profile__muted').textContent).toContain('Cargando tu perfil');
+      expect(editor('schedule')).toBeNull();
+
+      loaded.next(PROFILE);
+      loaded.complete();
+      await settle();
+
+      expect(editor('schedule')).not.toBeNull();
+      expect(document.activeElement).toBe(el('.schedule__row select'));
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+      expect(scrollIntoView.mock.contexts).toEqual([el('[data-row="schedule"]')]);
+      expect(navigate).toHaveBeenCalledWith(
+        [],
+        expect.objectContaining({
+          queryParams: { editar: null },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        }),
+      );
+      expect(router.url).toBe('/');
+    });
+
+    it('si la carga falla, lo abre después de «Reintentar»', async () => {
+      const { profile, el, editor, settle } = setup({ getMine: throwError(() => new Error('500')) });
+      await TestBed.inject(Router).navigateByUrl('/?editar=horario');
+      await settle();
+      expect(editor('schedule')).toBeNull();
+
+      profile.getMine.mockReturnValue(of(PROFILE));
+      el<HTMLButtonElement>('[data-action="retry"]').click();
+      await settle();
+
+      expect(editor('schedule')).not.toBeNull();
+      expect(TestBed.inject(Router).url).toBe('/');
+    });
+
+    it('con otro valor en «editar» no abre nada ni toca la URL', async () => {
+      const { root, settle } = setup();
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/?editar=otra');
+      const navigate = vi.spyOn(router, 'navigate');
+      await settle();
+
+      expect(root.querySelector('[data-editor]')).toBeNull();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(router.url).toBe('/?editar=otra');
     });
   });
 
@@ -487,6 +563,31 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
 
       expect(editor('specialty')).toBeNull();
       expect(document.activeElement).toBe(toggle('specialty'));
+    });
+
+    it('Escape en el buscador de países solo cierra la lista: la fila del teléfono sigue abierta con lo escrito', async () => {
+      const { el, open, type, editor, settle } = setup();
+      await open('phone');
+      type('.phone-input__national', '76543210');
+      el<HTMLButtonElement>('.phone-input__trigger').click();
+      await settle();
+      const search = el<HTMLInputElement>('.phone-input__search');
+      search.focus();
+
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+
+      expect(el('.phone-input__dropdown')).toBeNull();
+      expect(editor('phone')).not.toBeNull();
+      expect(el<HTMLInputElement>('.phone-input__national').value).toBe('76543210');
+      expect(document.activeElement).toBe(el('.phone-input__trigger'));
+
+      // Con la lista cerrada, el siguiente Escape sí cancela la fila.
+      el('.phone-input__trigger').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      await settle();
+      expect(editor('phone')).toBeNull();
     });
 
     it('al volver a abrir la fila, parte otra vez de lo guardado', async () => {
@@ -720,6 +821,31 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       // La fila quedó descartada: el guard de la ruta no vuelve a preguntar.
       expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
       confirm.mockRestore();
+    });
+  });
+
+  // jsdom no evalúa @media ni @container: se revisan las reglas compiladas del componente.
+  describe('según el ancho', () => {
+    it('la tarjeta va al lado de las secciones recién desde 1280 px; más angosto, una columna', () => {
+      const css = compiledCss();
+
+      expect(css).toMatch(
+        /@media ?\(max-width: ?1279px\) ?\{ ?\.profile(?![\w-])[^{]*\{ ?grid-template-columns: ?minmax\(0, ?1fr\)/,
+      );
+      expect(css).toMatch(/@media ?\(max-width: ?1279px\) ?\{ ?\.who(?![\w-])[^{]*\{ ?position: ?static/);
+      expect(css).not.toMatch(/@media ?\(max-width: ?1023px\) ?\{ ?\.(?:profile|who)(?![\w-])/);
+    });
+
+    it('con la lista de filas más angosta que 34rem, las filas y el editor abierto toman la forma del celular', () => {
+      const css = compiledCss();
+
+      expect(css).toMatch(/\.rows(?![\w-])[^{]*\{ ?container: ?settings-rows ?\/ ?inline-size/);
+      expect(css).toMatch(
+        /@container settings-rows \(max-width: ?34rem\) ?\{ ?\.row(?![\w-])[^{]*\{ ?grid-template-columns: ?minmax\(0, ?1fr\) auto/,
+      );
+      expect(css).toMatch(
+        /@container settings-rows \(max-width: ?34rem\) ?\{ ?\.row__editor(?![\w-])[^{]*\{ ?grid-column: ?1 ?\/ ?-1/,
+      );
     });
   });
 });

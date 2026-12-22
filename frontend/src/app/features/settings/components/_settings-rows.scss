@@ -1,10 +1,24 @@
 // Filas de ajustes del panel («Mi perfil» del doctor y «La app en este
 // dispositivo»): la etiqueta a la izquierda, el valor al medio y el botón a la
-// derecha. En el celular la etiqueta va sobre el valor y el botón queda a la
+// derecha. En el celular, o con la lista angosta (una tablet con el menú
+// lateral, una columna), la etiqueta va sobre el valor y el botón queda a la
 // derecha de los dos. Placeholders y no mixins: Sonar (S8776) pide que un `&`
 // anidado tenga raíz de selector. Se usan con `@use` + `@extend %settings-…;`.
 
 @use 'breakpoints' as bp;
+
+/// Las reglas de la forma del celular: con la ventana del celular o con la
+/// lista de filas más angosta que 34rem (544 px). Lleva solo declaraciones,
+/// sin `&` (S8776): `@include settings-rows.narrow { … }`.
+@mixin narrow {
+  @include bp.down(md) {
+    @content;
+  }
+
+  @container settings-rows (max-width: 34rem) {
+    @content;
+  }
+}
 
 /// Título de una sección de ajustes.
 %settings-title {
@@ -16,8 +30,10 @@
   color: var(--color-text);
 }
 
-/// La lista de filas (un <dl>), sin los márgenes del navegador.
+/// La lista de filas (un <dl>), sin los márgenes del navegador. Es el
+/// contenedor que mide `narrow`.
 %settings-rows {
+  container: settings-rows / inline-size;
   margin: 0;
   padding: 0;
 }
@@ -33,7 +49,7 @@
   border-bottom: 1px solid var(--color-surface-var);
   font-family: var(--font-body);
 
-  @include bp.down(md) {
+  @include narrow {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--space-3);
     padding: var(--space-3) 0;
@@ -45,7 +61,7 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 
-  @include bp.down(md) {
+  @include narrow {
     grid-column: 1;
   }
 }
@@ -59,17 +75,17 @@
   // Un correo largo no empuja al botón fuera de la pantalla.
   overflow-wrap: anywhere;
 
-  @include bp.down(md) {
+  @include narrow {
     grid-column: 1;
   }
 }
 
-/// El <dd> del botón: en el celular queda a la derecha, a la altura de la
-/// etiqueta y el valor juntos.
+/// El <dd> del botón: en la forma del celular queda a la derecha, a la altura
+/// de la etiqueta y el valor juntos.
 %settings-row-action {
   margin: 0;
 
-  @include bp.down(md) {
+  @include narrow {
     grid-column: 2;
     grid-row: 1 / span 2;
   }

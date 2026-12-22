@@ -38,6 +38,7 @@ class PanelStub {
   readonly item = input<AppointmentAgendaItem | null>(null);
   readonly brief = input<PatientBrief | null>(null);
   readonly briefState = input<PanelLoadState>('ready');
+  readonly briefsBusy = input(false);
   readonly owed = input<number | null>(null);
   readonly treatedToday = input<boolean | null>(null);
   readonly balanceState = input<PanelLoadState>('ready');
@@ -145,6 +146,8 @@ function brief(patientId: string, dentalExamsCount = 1): PatientBrief {
     conditions: [],
     otherDiseases: null,
     anesthesiaReactions: false,
+    medications: [],
+    pregnant: false,
     dentalExamsCount,
     lastVisit: null,
   };
@@ -313,14 +316,33 @@ describe('DoctorDashboardComponent', () => {
       expect(root.querySelector('.resolve__skeleton')).toBeNull();
     });
 
-    it('no pide más de 50 fichas a la vez', async () => {
+    it('con más de 50 pacientes pide las fichas en lotes de 50, y el 51 también tiene la suya', async () => {
       const many = Array.from({ length: 60 }, (_, i) =>
         appt(`x${i}`, '09:00', [`px${i}`, 'Ana', 'Pérez']),
       );
-      const { patients } = await open({ agenda: of(many) });
+      const screen = setup({ agenda: of(many), ver: 'x55' });
+      screen.patients.getBriefs.mockImplementation((ids: string[]) => of(ids.map((id) => brief(id))));
+      await render(screen);
 
-      const [ids] = patients.getBriefs.mock.calls[0] as [string[]];
-      expect(ids).toHaveLength(50);
+      const calls = screen.patients.getBriefs.mock.calls as [string[]][];
+      expect(calls.map(([ids]) => ids.length)).toEqual([50, 10]);
+      // Entre los dos lotes van los 60, cada uno una vez.
+      expect(new Set(calls.flatMap(([ids]) => ids)).size).toBe(60);
+      expect(screen.panel()!.brief()?.patientId).toBe('px55');
+      expect(screen.panel()!.briefState()).toBe('ready');
+    });
+
+    it('si falla un lote, las fichas cuentan como no cargadas, aunque otro lote haya llegado', async () => {
+      const many = Array.from({ length: 60 }, (_, i) =>
+        appt(`x${i}`, '09:00', [`px${i}`, 'Ana', 'Pérez']),
+      );
+      const screen = setup({ agenda: of(many) });
+      screen.patients.getBriefs
+        .mockReturnValueOnce(of([brief('px0')]))
+        .mockReturnValueOnce(fails());
+      await render(screen);
+
+      expect(screen.panel()!.briefState()).toBe('error');
     });
   });
 
@@ -381,7 +403,45 @@ describe('DoctorDashboardComponent', () => {
         'Todavía no cargaste tu horario de atención.',
       );
       expect(clean(link.textContent)).toBe('Cargar mi horario');
-      expect(link.getAttribute('href')).toBe('/dashboard/perfil');
+      // Mi perfil abre la fila del horario.
+      expect(link.getAttribute('href')).toBe('/dashboard/perfil?editar=horario');
+    });
+
+    it('con el horario de hoy bloqueado entero no dice "Atiendes de…"', async () => {
+      const blocked: TimeBlock[] = [
+        {
+          id: 'tb',
+          doctorId: 'doc-1',
+          startsAt: at('00:00').toISOString(),
+          endsAt: at('23:59').toISOString(),
+          reason: 'Curso',
+        },
+      ];
+      const tomorrowOnly = WEEK.filter((a) => a.id.startsWith('m'));
+      const screen = await open({ agenda: of(tomorrowOnly), timeBlocks: of(blocked) });
+
+      expect(clean(screen.root.querySelector('h1')?.textContent)).toBe(
+        'Hoy no tienes citas. Tu horario de hoy está bloqueado.',
+      );
+      expect(screen.band()!.band()!.bookable).toBe(false);
+    });
+
+    it('con parte del horario bloqueado dice solo lo que queda', async () => {
+      const blocked: TimeBlock[] = [
+        {
+          id: 'tb',
+          doctorId: 'doc-1',
+          startsAt: at('08:30').toISOString(),
+          endsAt: at('10:30').toISOString(),
+          reason: 'Curso',
+        },
+      ];
+      const tomorrowOnly = WEEK.filter((a) => a.id.startsWith('m'));
+      const screen = await open({ agenda: of(tomorrowOnly), timeBlocks: of(blocked) });
+
+      expect(clean(screen.root.querySelector('h1')?.textContent)).toBe(
+        'Hoy no tienes citas. Atiendes de 10:30 a 12:30.',
+      );
     });
   });
 
@@ -548,6 +608,9 @@ describe('DoctorDashboardComponent', () => {
       const output = screen.root.querySelector('output')!;
 
       expect(output.classList.contains('visually-hidden')).toBe(true);
+      // Región viva declarada, no solo por el rol implícito de <output>.
+      expect(output.getAttribute('aria-live')).toBe('polite');
+      expect(output.getAttribute('aria-atomic')).toBe('true');
       expect(clean(output.textContent)).toBe('');
 
       vi.setSystemTime(at('10:31'));
@@ -706,11 +769,60 @@ describe('DoctorDashboardComponent', () => {
       expect(screen.panel()!.brief()?.patientId).toBe('p3');
     });
 
-    it('una respuesta sin la ficha del paciente elegido cuenta como no cargada', async () => {
-      const screen = await open({ briefs: of([brief('p1')]) });
+    it('mientras reintenta las fichas sigue en error, con el panel sabiendo que ya pide', async () => {
+      const screen = await open({ briefs: fails() });
+      const pending = new Subject<PatientBrief[]>();
+      screen.patients.getBriefs.mockReturnValue(pending);
+      expect(screen.panel()!.briefsBusy()).toBe(false);
 
-      expect(screen.panel()!.brief()).toBeNull();
+      screen.panel()!.retryBriefs.emit();
+      await render(screen);
+
+      // No pasa a "cargando": el "Reintentar" que se tocó no sale de la pantalla.
       expect(screen.panel()!.briefState()).toBe('error');
+      expect(screen.panel()!.briefsBusy()).toBe(true);
+
+      screen.panel()!.retryBriefs.emit();
+      expect(screen.patients.getBriefs).toHaveBeenCalledTimes(2);
+
+      pending.next(BRIEFS);
+      pending.complete();
+      await render(screen);
+
+      expect(screen.panel()!.briefState()).toBe('ready');
+      expect(screen.panel()!.briefsBusy()).toBe(false);
+    });
+
+    it('una respuesta buena sin la ficha del paciente elegido dice que ya no está, no que falló', async () => {
+      const screen = await open({ briefs: of([]) });
+
+      expect(screen.panel()!.appointment()?.patientId).toBe('p3');
+      expect(screen.panel()!.brief()).toBeNull();
+      expect(screen.panel()!.briefState()).toBe('missing');
+    });
+
+    it('si después falla una recarga de las fichas, vuelve a "no se pudieron cargar"', async () => {
+      const screen = await open({ briefs: of([brief('p1')]) });
+      expect(screen.panel()!.briefState()).toBe('missing');
+      screen.patients.getBriefs.mockReturnValue(fails());
+
+      vi.setSystemTime(at('10:15'));
+      setVisibility('visible');
+      await render(screen);
+
+      expect(screen.patients.getBriefs).toHaveBeenCalledTimes(2);
+      expect(screen.panel()!.briefState()).toBe('error');
+    });
+
+    it('mientras recarga las fichas sin haber fallado, la que falta se ve cargando', async () => {
+      const screen = await open({ briefs: of([brief('p1')]) });
+      screen.patients.getBriefs.mockReturnValue(NEVER);
+
+      vi.setSystemTime(at('10:15'));
+      setVisibility('visible');
+      await render(screen);
+
+      expect(screen.panel()!.briefState()).toBe('loading');
     });
 
     it('un invitado sin ficha no tiene antecedentes ni saldo que buscar', async () => {
@@ -928,6 +1040,21 @@ describe('DoctorDashboardComponent', () => {
       expect(screen.panel()).toBeNull();
       expect(screen.root.querySelector('.home__next')).toBeNull();
       expect(screen.root.textContent).not.toContain('no tienes citas');
+    });
+
+    it('la alerta son solo los dos textos: "Reintentar" y "Abrir la agenda" quedan fuera', async () => {
+      const screen = await open({ agenda: fails() });
+      const failure = screen.root.querySelector('.failure')!;
+      const alerts = screen.root.querySelectorAll('[role="alert"]');
+
+      expect(failure.hasAttribute('role')).toBe(false);
+      expect(alerts).toHaveLength(1);
+      expect(texts(alerts[0] as HTMLElement, 'p')).toEqual([
+        'No pudimos cargar tu agenda de hoy.',
+        'Revisa tu conexión y vuelve a intentarlo.',
+      ]);
+      expect(alerts[0].querySelector('button, a')).toBeNull();
+      expect(failure.querySelector('.failure__actions button')).not.toBeNull();
     });
 
     it('la semana lo dice dentro de su bloque y la lista sigue con lo que cargó', async () => {
@@ -1350,6 +1477,57 @@ describe('DoctorDashboardComponent', () => {
       expect(screen.panel()!.appointment()?.stateLabel).toBe('No asistió');
       expect(screen.dialog()!.appointment()?.status).toBe('no_show');
       expect(screen.appointments.getAgenda).toHaveBeenCalledTimes(1);
+    });
+
+    it('una recarga que salió antes de marcar "No asistió" no lo pisa: se descarta y se pide otra', async () => {
+      const screen = await open({ cita: 'a1' });
+      const stale = new Subject<AppointmentAgendaItem[]>();
+      const fresh = new Subject<AppointmentAgendaItem[]>();
+      screen.appointments.getAgenda.mockReturnValueOnce(stale).mockReturnValueOnce(fresh);
+      // Vuelve a la pestaña: la recarga queda en curso.
+      vi.setSystemTime(at('10:15'));
+      setVisibility('visible');
+      await render(screen);
+      expect(screen.appointments.getAgenda).toHaveBeenCalledTimes(2);
+
+      const noShow: AppointmentAgendaItem = { ...DAY[0], status: 'no_show' };
+      screen.dialog()!.attendanceChanged.emit(noShow);
+      await render(screen);
+      expect(screen.appointments.getAgenda).toHaveBeenCalledTimes(3);
+
+      // Llega la respuesta de antes del cambio, con la cita todavía confirmada.
+      stale.next(WEEK);
+      await render(screen);
+
+      expect(screen.panel()!.appointment()?.stateLabel).toBe('No asistió');
+      expect(screen.dialog()!.appointment()?.status).toBe('no_show');
+
+      fresh.next(WEEK.map((a) => (a.id === 'a1' ? noShow : a)));
+      await render(screen);
+
+      expect(screen.panel()!.appointment()?.stateLabel).toBe('No asistió');
+    });
+
+    it('al cancelar la última cita del día, el foco pasa al titular y no se pierde', async () => {
+      const screen = await open({ agenda: of([DAY[2]]) });
+      vi.spyOn(TestBed.inject(Location), 'back').mockImplementation(() => undefined);
+      // El panel es un doble: su elemento hace de "Más opciones de la cita".
+      const opener = screen.root.querySelector<HTMLElement>('app-day-patient-panel')!;
+      opener.tabIndex = -1;
+      opener.focus();
+      screen.panel()!.moreOptions.emit('a3');
+      screen.fixture.componentRef.setInput('cita', 'a3');
+      await render(screen);
+      screen.appointments.getAgenda.mockReturnValue(NEVER);
+
+      screen.dialog()!.cancelled.emit();
+      await render(screen);
+
+      const title = screen.root.querySelector('h1')!;
+      expect(screen.panel()).toBeNull();
+      expect(opener.isConnected).toBe(false);
+      expect(clean(title.textContent)).toBe('Hoy no tienes citas. Atiendes de 08:30 a 12:30.');
+      expect(document.activeElement).toBe(title);
     });
   });
 });

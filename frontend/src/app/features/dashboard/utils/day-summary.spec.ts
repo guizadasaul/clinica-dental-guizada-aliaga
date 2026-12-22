@@ -1,6 +1,7 @@
 import type {
   AppointmentAgendaItem,
   DoctorScheduleBlock,
+  TimeBlock,
 } from '../../appointments/models/appointment.model';
 import { buildDayBand } from './day-band';
 import {
@@ -96,6 +97,11 @@ const BRIEFS = [
 
 function onDays(days: number[], start: string, end: string): DoctorScheduleBlock[] {
   return days.map((weekday) => ({ weekday, start, end }));
+}
+
+/** Horas apartadas con inicio y fin ISO (pueden ser de otros días). */
+function timeBlock(id: string, startsAt: string, endsAt: string): TimeBlock {
+  return { id, doctorId: 'doc-1', startsAt, endsAt, reason: null };
 }
 
 const MORNING = onDays([1, 2, 3, 4, 5], '08:30', '12:30');
@@ -367,7 +373,60 @@ describe('buildDayHeadline: día sin citas', () => {
     expect(headline.text).toBe('Todavía no cargaste tu horario de atención.');
     expect(headline.action).toEqual({
       label: 'Cargar mi horario',
-      link: { route: '/dashboard/perfil', queryParams: null },
+      link: { route: '/dashboard/perfil', queryParams: { editar: 'horario' } },
+    });
+  });
+
+  describe('con horas bloqueadas hoy', () => {
+    const vacation = [timeBlock('v1', iso('08:00', '2026-12-20'), iso('18:00', '2027-01-05'))];
+
+    it('con el horario de hoy bloqueado no dice que atiende', () => {
+      const headline = buildDayHeadline(
+        summary({ schedule: SPLIT, appointments: [], timeBlocks: vacation, now: at('08:00') }),
+      );
+      expect(headline.kind).toBe('blocked');
+      expect(headline.lead).toBe('Hoy no tienes citas.');
+      expect(headline.rest).toBe('Tu horario de hoy está bloqueado.');
+      expect(headline.action).toBeNull();
+    });
+
+    it('con una parte bloqueada dice solo lo que queda', () => {
+      const timeBlocks = [
+        timeBlock('b1', iso('10:00'), iso('11:00')),
+        timeBlock('b2', iso('15:00'), iso('18:00')),
+        timeBlock('otro', iso('08:00', THURSDAY), iso('12:00', THURSDAY)),
+      ];
+      const headline = buildDayHeadline(
+        summary({ schedule: SPLIT, appointments: [], timeBlocks, now: at('08:00') }),
+      );
+      expect(headline.kind).toBe('free');
+      expect(headline.text).toBe(
+        'Hoy no tienes citas. Atiendes de 08:30 a 10:00 y de 11:00 a 12:30.',
+      );
+    });
+
+    it('si lo que queda ya pasó, el día terminó', () => {
+      const timeBlocks = [timeBlock('b1', iso('10:00'), iso('12:30'))];
+      const headline = buildDayHeadline(
+        summary({ appointments: [], timeBlocks, now: at('11:00') }),
+      );
+      expect(headline.kind).toBe('free_over');
+      expect(headline.text).toBe('Hoy no tuviste citas.');
+      expect(headlineText({ appointments: [], timeBlocks: vacation, now: at('12:30') })).toBe(
+        'Hoy no tuviste citas.',
+      );
+    });
+
+    it('si no cargaron (null) o no hay, dice el horario entero', () => {
+      const whole = 'Hoy no tienes citas. Atiendes de 08:30 a 12:30.';
+      expect(headlineText({ appointments: [], timeBlocks: null })).toBe(whole);
+      expect(headlineText({ appointments: [], timeBlocks: [] })).toBe(whole);
+    });
+
+    it('con citas hoy el titular sale de las citas', () => {
+      expect(headlineText({ timeBlocks: vacation })).toBe(
+        'Vas en la tercera de cinco. Terminas a las 11:30.',
+      );
     });
   });
 

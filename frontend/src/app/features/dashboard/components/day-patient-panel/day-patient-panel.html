@@ -22,16 +22,14 @@
               } @else {
                 {{ row.text }}
                 @if (row.more > 0 && fileLink(); as link) {
-                  <a
-                    class="fact__more"
-                    [routerLink]="link.route"
-                    [attr.aria-label]="'+' + row.more + ' más. Ver los antecedentes en la ficha'"
-                  >
+                  <a class="fact__more" [routerLink]="link.route" [attr.aria-label]="row.moreLabel">
                     +{{ row.more }} más
                   </a>
                 }
                 @if (row.retry) {
-                  <button type="button" class="panel__retry" (click)="retryBriefs.emit()">Reintentar</button>
+                  <button type="button" class="panel__retry" [attr.aria-disabled]="briefsBusy()" (click)="retry()">
+                    {{ briefsBusy() ? 'Reintentando…' : 'Reintentar' }}
+                  </button>
                 }
               }
             </dd>
@@ -47,7 +45,9 @@
       <p class="panel__note">
         No pudimos revisar si tiene diagnóstico.
         @if (retryInNote()) {
-          <button type="button" class="panel__retry" (click)="retryBriefs.emit()">Reintentar</button>
+          <button type="button" class="panel__retry" [attr.aria-disabled]="briefsBusy()" (click)="retry()">
+            {{ briefsBusy() ? 'Reintentando…' : 'Reintentar' }}
+          </button>
         }
       </p>
     }

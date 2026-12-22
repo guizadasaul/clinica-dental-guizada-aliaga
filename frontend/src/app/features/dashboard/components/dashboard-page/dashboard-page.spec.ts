@@ -41,6 +41,8 @@ interface SetupOptions {
   /** El /auth/sync no termina nunca (sigue cargando). */
   syncPending?: boolean;
   url?: string;
+  /** El guard de salida de «Mi perfil» (cambios sin guardar): false = la persona se queda. */
+  canLeaveProfile?: () => boolean;
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -70,7 +72,12 @@ async function setup(options: SetupOptions = {}) {
             { path: '', component: HomeStub },
             { path: 'agenda', component: SectionStub, data: { page: true } },
             { path: 'citas', component: SectionStub, data: { page: true } },
-            { path: 'perfil', component: SectionStub, data: { page: true } },
+            {
+              path: 'perfil',
+              component: SectionStub,
+              data: { page: true },
+              canDeactivate: [() => options.canLeaveProfile?.() ?? true],
+            },
           ],
         },
         { path: 'auth/login', component: SectionStub },
@@ -400,13 +407,57 @@ describe('DashboardPageComponent', () => {
     expect(root.querySelector('app-chat-widget')?.textContent).toContain('asistente');
   });
 
-  it('cerrar sesión desloguea y lleva al ingreso', async () => {
-    const { root, auth, harness } = await setup();
+  describe('cerrar sesión', () => {
+    it('primero sale del panel al ingreso y después cierra la sesión', async () => {
+      const { root, auth, harness } = await setup();
+      const router = TestBed.inject(Router);
+      let urlAtLogout = '';
+      auth.logout.mockImplementation(async () => {
+        urlAtLogout = router.url;
+      });
 
-    root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
-    await harness.fixture.whenStable();
+      root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+      await harness.fixture.whenStable();
 
-    expect(auth.logout).toHaveBeenCalled();
-    expect(TestBed.inject(Router).url).toBe('/auth/login');
+      expect(auth.logout).toHaveBeenCalledTimes(1);
+      expect(urlAtLogout).toBe('/auth/login');
+      expect(router.url).toBe('/auth/login');
+    });
+
+    it('si la pantalla tiene cambios sin guardar y la persona se queda, la sesión sigue abierta', async () => {
+      const canLeaveProfile = vi.fn(() => false);
+      const { root, auth, harness, openAccount } = await setup({
+        url: '/dashboard/perfil',
+        canLeaveProfile,
+      });
+
+      root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+      await harness.fixture.whenStable();
+
+      expect(canLeaveProfile).toHaveBeenCalledTimes(1);
+      expect(auth.logout).not.toHaveBeenCalled();
+      expect(TestBed.inject(Router).url).toBe('/dashboard/perfil');
+
+      // Lo mismo desde el menú de la cuenta del celular.
+      openAccount();
+      root.querySelector<HTMLButtonElement>('.account__item--logout')!.click();
+      await harness.fixture.whenStable();
+
+      expect(canLeaveProfile).toHaveBeenCalledTimes(2);
+      expect(auth.logout).not.toHaveBeenCalled();
+      expect(TestBed.inject(Router).url).toBe('/dashboard/perfil');
+    });
+
+    it('si la persona acepta salir, se va al ingreso y la sesión se cierra', async () => {
+      const canLeaveProfile = vi.fn(() => true);
+      const { root, auth, harness } = await setup({ url: '/dashboard/perfil', canLeaveProfile });
+
+      root.querySelector<HTMLButtonElement>('.sidebar__logout')!.click();
+      await harness.fixture.whenStable();
+
+      expect(canLeaveProfile).toHaveBeenCalledTimes(1);
+      expect(auth.logout).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(Router).url).toBe('/auth/login');
+    });
   });
 });

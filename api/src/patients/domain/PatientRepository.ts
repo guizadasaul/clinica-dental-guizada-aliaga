@@ -196,8 +196,9 @@ export interface IPatientRepository {
    */
   findRecentlyTreatedIds(doctorId: string, limit: number): Promise<string[]>;
   /**
-   * El resumen de varias fichas en una sola consulta: antecedentes, cantidad
-   * de diagnósticos y la última visita (cita confirmada o atendida) anterior
+   * El resumen de varias fichas en una sola consulta: antecedentes (con
+   * medicamentos y embarazo), cantidad de diagnósticos y la última visita
+   * (cita confirmada o atendida) anterior
    * a `visitsBefore`. Las fichas que no existen o están dadas de baja no
    * vienen, y el orden no está garantizado.
    */

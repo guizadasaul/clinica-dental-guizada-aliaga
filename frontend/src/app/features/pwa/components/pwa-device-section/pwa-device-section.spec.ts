@@ -185,4 +185,15 @@ describe('PwaDeviceSectionComponent', () => {
       expect(button('notifications')?.textContent).toContain('Cambiar');
     });
   });
+
+  it('con la sección más angosta que 34rem (una tablet con el menú lateral), las filas toman la forma del celular', () => {
+    // jsdom no evalúa @container: se revisan las reglas compiladas del componente.
+    const def = (PwaDeviceSectionComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
+    const css = def.styles.join('\n').replaceAll(/\s+/g, ' ');
+
+    expect(css).toMatch(/\.device__rows(?![\w-])[^{]*\{ ?container: ?settings-rows ?\/ ?inline-size/);
+    expect(css).toMatch(
+      /@container settings-rows \(max-width: ?34rem\) ?\{ ?\.device__row(?![\w-])[^{]*\{ ?grid-template-columns: ?minmax\(0, ?1fr\) auto/,
+    );
+  });
 });

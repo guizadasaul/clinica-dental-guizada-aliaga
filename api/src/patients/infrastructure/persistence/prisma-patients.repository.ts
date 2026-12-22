@@ -67,11 +67,20 @@ function patientBriefSelect(visitsBefore: Date) {
     id: true,
     _count: { select: { dental_exams: true } },
     medical_history: {
-      select: { other_diseases: true, anesthesia_reactions: true },
+      select: {
+        other_diseases: true,
+        anesthesia_reactions: true,
+        gestation_lmp_date: true,
+      },
     },
     patient_medical_conditions: {
       select: { medical_conditions: { select: { name: true } } },
       orderBy: { medical_conditions: { display_order: 'asc' } },
+    },
+    // En el orden en que se cargaron, igual que en la ficha (findMedicalHistory).
+    patient_medications: {
+      select: { drug_name: true },
+      orderBy: { created_at: 'asc' },
     },
     appointments: {
       where: {
@@ -325,8 +334,8 @@ export class PrismaPatientsRepository implements IPatientRepository {
   }
 
   // Una sola consulta para el lote completo: antecedentes, condiciones,
-  // conteo de diagnósticos y última visita salen del mismo findMany, sin una
-  // consulta por paciente.
+  // medicamentos, conteo de diagnósticos y última visita salen del mismo
+  // findMany, sin una consulta por paciente.
   async findBriefs(
     patientIds: string[],
     visitsBefore: Date,

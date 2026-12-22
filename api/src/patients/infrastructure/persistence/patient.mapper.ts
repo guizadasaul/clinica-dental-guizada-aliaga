@@ -29,11 +29,13 @@ type PatientBriefRecord = Pick<patients, 'id'> & {
   _count: { dental_exams: number };
   medical_history: Pick<
     medical_history,
-    'other_diseases' | 'anesthesia_reactions'
+    'other_diseases' | 'anesthesia_reactions' | 'gestation_lmp_date'
   > | null;
   patient_medical_conditions: {
     medical_conditions: Pick<medical_conditions, 'name'>;
   }[];
+  /** Ya ordenados por la consulta, en el orden en que se cargaron. */
+  patient_medications: Pick<patient_medications, 'drug_name'>[];
   /** Ya filtradas y ordenadas por la consulta: la primera es la última visita. */
   appointments: {
     appointment_datetime: Date;
@@ -112,13 +114,18 @@ export class PatientMapper {
   }
 
   /**
-   * Sin registro de antecedentes no se informan condiciones, igual que
-   * findMedicalHistory devuelve null aunque queden filas sueltas en
-   * patient_medical_conditions.
+   * Sin registro de antecedentes no se informan condiciones ni medicamentos,
+   * igual que findMedicalHistory devuelve null aunque queden filas sueltas en
+   * patient_medical_conditions o patient_medications. El embarazo se calcula
+   * a la fecha `asOf`, como el trimestre de la ficha.
    */
-  static toDomainPatientBrief(r: PatientBriefRecord): PatientBrief {
+  static toDomainPatientBrief(
+    r: PatientBriefRecord,
+    asOf: Date = new Date(),
+  ): PatientBrief {
     const history = r.medical_history;
     const lastVisit = r.appointments.at(0);
+    const lmp = history?.gestation_lmp_date ?? null;
     return {
       patientId: r.id,
       hasMedicalHistory: history !== null,
@@ -127,6 +134,8 @@ export class PatientMapper {
         : [],
       otherDiseases: history?.other_diseases ?? null,
       anesthesiaReactions: history?.anesthesia_reactions ?? null,
+      medications: history ? r.patient_medications.map((m) => m.drug_name) : [],
+      pregnant: lmp !== null && gestationTrimesterFor(lmp, asOf) !== null,
       dentalExamsCount: r._count.dental_exams,
       lastVisit: lastVisit
         ? {

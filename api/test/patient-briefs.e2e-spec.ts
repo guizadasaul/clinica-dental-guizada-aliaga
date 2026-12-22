@@ -10,8 +10,9 @@ import { FakeAccessTokenVerifier } from './support/fake-access-token-verifier';
 
 /**
  * GET /patients/briefs?ids=: lo que el Inicio del doctor muestra de cada
- * paciente del día (antecedentes, si tiene diagnóstico y su última visita),
- * pedido de una vez por varias fichas y solo para odontólogos.
+ * paciente del día (antecedentes con medicamentos y embarazo, si tiene
+ * diagnóstico y su última visita), pedido de una vez por varias fichas y solo
+ * para odontólogos.
  */
 
 // Datos propios: jest corre los e2e en paralelo sobre la misma base.
@@ -21,6 +22,8 @@ const TREATMENT_CODE = 'e2e_briefs_treatment';
 const TREATMENT_NAME = 'Tratamiento E2E briefs';
 // Insertadas al revés que su display_order, para ver que la respuesta ordena.
 const CONDITION_CODES = ['asma', 'diabetes', 'alergias'];
+// Cargados en este orden, que no es el alfabético: la respuesta lo respeta.
+const MEDICATIONS = ['Warfarina 5 mg', 'Ácido fólico'];
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -39,6 +42,8 @@ interface BriefBody {
   conditions: string[];
   otherDiseases: string | null;
   anesthesiaReactions: boolean | null;
+  medications: string[];
+  pregnant: boolean;
   dentalExamsCount: number;
   lastVisit: { date: string; treatmentName: string | null } | null;
 }
@@ -58,6 +63,7 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
   let complete: FixturePatient;
   let empty: FixturePatient;
   let onlyVisit: FixturePatient;
+  let pregnant: FixturePatient;
   let deleted: FixturePatient;
   let conditionNames: string[];
   const verifier = new FakeAccessTokenVerifier();
@@ -77,6 +83,7 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
     await prisma.patient_medical_conditions.deleteMany({
       where: fixturePatients,
     });
+    await prisma.patient_medications.deleteMany({ where: fixturePatients });
     await prisma.medical_history.deleteMany({ where: fixturePatients });
     await prisma.patients.deleteMany({ where: { users: fixtureUsers } });
     await prisma.treatments.deleteMany({ where: { code: TREATMENT_CODE } });
@@ -149,6 +156,7 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
     complete = await createPatient('completo');
     empty = await createPatient('sin-nada');
     onlyVisit = await createPatient('solo-visita');
+    pregnant = await createPatient('embarazada');
     deleted = await createPatient('eliminado');
     await prisma.patients.update({
       where: { id: deleted.patientId },
@@ -192,6 +200,22 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
         medical_condition_id: idByCode.get(code)!,
       })),
     });
+    // Antecedentes con FUM de hace 10 semanas (primer trimestre) y medicamentos.
+    await prisma.medical_history.create({
+      data: {
+        patient_id: pregnant.patientId,
+        anesthesia_reactions: false,
+        gestation_lmp_date: new Date(todayStart.getTime() - 70 * DAY_MS),
+      },
+    });
+    await prisma.patient_medications.createMany({
+      data: MEDICATIONS.map((drugName, i) => ({
+        patient_id: pregnant.patientId,
+        drug_name: drugName,
+        created_at: new Date(todayStart.getTime() - (10 - i) * DAY_MS),
+      })),
+    });
+
     await prisma.dental_exams.createMany({
       data: [
         {
@@ -250,7 +274,7 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
 
   it('devuelve el resumen de cada ficha pedida, en el orden pedido', async () => {
     const res = await getBriefs(
-      `?ids=${complete.patientId},${empty.patientId},${onlyVisit.patientId}`,
+      `?ids=${complete.patientId},${empty.patientId},${onlyVisit.patientId},${pregnant.patientId}`,
     ).expect(200);
 
     expect(conditionNames).toHaveLength(CONDITION_CODES.length);
@@ -261,6 +285,8 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
         conditions: conditionNames,
         otherDiseases: 'Gastritis',
         anesthesiaReactions: true,
+        medications: [],
+        pregnant: false,
         dentalExamsCount: 2,
         lastVisit: {
           date: lastVisitAt.toISOString(),
@@ -273,6 +299,8 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
         conditions: [],
         otherDiseases: null,
         anesthesiaReactions: null,
+        medications: [],
+        pregnant: false,
         dentalExamsCount: 0,
         lastVisit: null,
       },
@@ -282,8 +310,21 @@ describe('Resumen de pacientes para el Inicio del doctor (e2e)', () => {
         conditions: [],
         otherDiseases: null,
         anesthesiaReactions: null,
+        medications: [],
+        pregnant: false,
         dentalExamsCount: 0,
         lastVisit: { date: onlyVisitAt.toISOString(), treatmentName: null },
+      },
+      {
+        patientId: pregnant.patientId,
+        hasMedicalHistory: true,
+        conditions: [],
+        otherDiseases: null,
+        anesthesiaReactions: false,
+        medications: MEDICATIONS,
+        pregnant: true,
+        dentalExamsCount: 0,
+        lastVisit: null,
       },
     ]);
   });

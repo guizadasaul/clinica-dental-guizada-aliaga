@@ -245,9 +245,18 @@ export class DashboardPageComponent {
     globalThis.location.reload();
   }
 
+  /**
+   * Primero sale del panel y después cierra la sesión: si la pantalla tiene
+   * cambios sin guardar, su guard pregunta con la sesión viva, y si la persona
+   * decide quedarse, la sesión sigue abierta. El ingreso no redirige a quien
+   * tiene sesión, así que la navegación no rebota.
+   */
   protected async logout(): Promise<void> {
     this.accountOpen.set(false);
+    const left = await this.router.navigate(['/auth/login']);
+    if (!left) {
+      return;
+    }
     await this.authService.logout();
-    await this.router.navigate(['/auth/login']);
   }
 }

@@ -52,10 +52,18 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /** Lo que se muestra cuando el doctor aún no tiene ningún bloque cargado. */
 export const EMPTY_SCHEDULE_TEXT = 'Todavía no cargaste tu horario de atención.';
 
-/** Días seguidos que atienden en las mismas horas. */
-interface DayRun {
+/** Un rango horario ("08:30 a 12:30") y los días que lo tienen, en el orden de la semana. */
+interface RangeDays {
+  start: string;
+  end: string;
+  /** Posiciones en WEEK_ORDER (0 = lunes … 6 = domingo), sin repetir y en orden. */
   days: number[];
-  hours: string;
+}
+
+/** Una línea del resumen: los mismos días con uno o más rangos. */
+interface ScheduleLine {
+  days: number[];
+  ranges: RangeDays[];
 }
 
 /** "a", "a y b", "a, b y c". */
@@ -66,47 +74,105 @@ function joinWithAnd(parts: readonly string[]): string {
   return `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}`;
 }
 
-/** Los tramos de un día en texto y en orden ("08:30 a 12:30 y 15:00 a 18:00"), o "" si no atiende. */
-function hoursOfDay(blocks: readonly ScheduleBlock[], weekday: number): string {
-  const ranges = blocks.filter((b) => b.weekday === weekday && b.start && b.end);
-  const ordered = [...ranges];
-  ordered.sort((a, b) => minutesOf(a.start) - minutesOf(b.start));
-  return joinWithAnd(ordered.map((b) => `${b.start} a ${b.end}`));
+/** Cada rango con los días que lo tienen; un bloque sin hora cargada no cuenta. */
+function rangesWithDays(blocks: readonly ScheduleBlock[]): RangeDays[] {
+  const byRange = new Map<string, RangeDays>();
+  for (const block of blocks) {
+    const position = WEEK_ORDER.indexOf(block.weekday);
+    if (!block.start || !block.end || position < 0) {
+      continue;
+    }
+    const key = `${block.start}-${block.end}`;
+    const range = byRange.get(key) ?? { start: block.start, end: block.end, days: [] };
+    if (!range.days.includes(position)) {
+      range.days.push(position);
+    }
+    byRange.set(key, range);
+  }
+  const ranges = [...byRange.values()];
+  for (const range of ranges) {
+    range.days.sort((a, b) => a - b);
+  }
+  return ranges;
 }
 
-function dayRuns(blocks: readonly ScheduleBlock[]): DayRun[] {
-  const runs: DayRun[] = [];
-  // Las horas del día anterior; "" si no atendía: un día sin atención corta el tramo.
-  let previous = '';
-  for (const weekday of WEEK_ORDER) {
-    const hours = hoursOfDay(blocks, weekday);
-    const open = runs.at(-1);
-    if (open && hours !== '' && hours === previous) {
-      open.days.push(weekday);
-    } else if (hours !== '') {
-      runs.push({ days: [weekday], hours });
+/** Junta en una línea los rangos que tienen exactamente los mismos días. */
+function linesOf(ranges: readonly RangeDays[]): ScheduleLine[] {
+  const byDays = new Map<string, ScheduleLine>();
+  for (const range of ranges) {
+    const key = range.days.join(',');
+    const line = byDays.get(key) ?? { days: range.days, ranges: [] };
+    line.ranges.push(range);
+    byDays.set(key, line);
+  }
+  const lines = [...byDays.values()];
+  for (const line of lines) {
+    line.ranges.sort((a, b) => minutesOf(a.start) - minutesOf(b.start));
+  }
+  return lines;
+}
+
+/** Primero la que arranca más temprano en la semana; con el mismo día, la de más temprano. */
+function compareLines(a: ScheduleLine, b: ScheduleLine): number {
+  const byDay = a.days[0] - b.days[0];
+  return byDay === 0 ? minutesOf(a.ranges[0].start) - minutesOf(b.ranges[0].start) : byDay;
+}
+
+/** Días seguidos de la semana en tramos: [0, 1, 2, 4] → [[0, 1, 2], [4]]. */
+function consecutiveRuns(days: readonly number[]): number[][] {
+  const runs: number[][] = [];
+  for (const day of days) {
+    const run = runs.at(-1);
+    if (run?.at(-1) === day - 1) {
+      run.push(day);
+    } else {
+      runs.push([day]);
     }
-    previous = hours;
   }
   return runs;
 }
 
-/** "Martes", "Lunes y martes" o "Lunes a miércoles". */
-function daysLabel(days: readonly number[]): string {
-  const first = WEEKDAY_LABELS[days[0]];
-  if (days.length === 1) {
-    return first;
-  }
-  const last = WEEKDAY_LABELS[days.at(-1) ?? days[0]].toLowerCase();
-  return days.length === 2 ? `${first} y ${last}` : `${first} a ${last}`;
+function dayName(position: number): string {
+  return WEEKDAY_LABELS[WEEK_ORDER[position]].toLowerCase();
 }
 
 /**
- * El horario semanal en texto, para leerlo sin abrir el editor: una línea por
- * tramo de días seguidos con las mismas horas ("Lunes a miércoles · 08:30 a
- * 12:30"; un día solo: "Martes · 08:30 a 12:30 y 15:00 a 18:00"). Sin bloques
- * devuelve una lista vacía: quien lo muestra pone EMPTY_SCHEDULE_TEXT.
+ * "Martes", "Lunes y martes", "Lunes a miércoles", "Martes y jueves" o "Lunes
+ * a miércoles y viernes": un tramo de tres días o más se nombra de punta a
+ * punta; uno de dos, con sus dos días.
+ */
+function daysLabel(days: readonly number[]): string {
+  const parts = consecutiveRuns(days).flatMap((run) =>
+    run.length >= 3
+      ? [`${dayName(run[0])} a ${dayName(run.at(-1) ?? run[0])}`]
+      : run.map((day) => dayName(day)),
+  );
+  const text = joinWithAnd(parts);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * El horario semanal en texto, para leerlo sin abrir el editor. Agrupa por
+ * rango horario: cada rango con los días que lo tienen, y los rangos con los
+ * mismos días van en una línea ("Martes · 08:30 a 12:30 y 15:00 a 18:00").
+ * Si cada día de la línea ya salió en una línea anterior, las horas llevan
+ * «también de» ("Martes y jueves · también de 15:00 a 18:00"). Las líneas van
+ * por el primer día de la semana (el lunes primero, el domingo al final) y
+ * después por hora. Sin bloques devuelve una lista vacía: quien lo muestra
+ * pone EMPTY_SCHEDULE_TEXT.
  */
 export function summarizeSchedule(blocks: readonly ScheduleBlock[]): string[] {
-  return dayRuns(blocks).map((run) => `${daysLabel(run.days)} · ${run.hours}`);
+  const lines = linesOf(rangesWithDays(blocks));
+  lines.sort(compareLines);
+  const shown = new Set<number>();
+  const text: string[] = [];
+  for (const line of lines) {
+    const again = line.days.every((day) => shown.has(day));
+    for (const day of line.days) {
+      shown.add(day);
+    }
+    const hours = joinWithAnd(line.ranges.map((range) => `${range.start} a ${range.end}`));
+    text.push(`${daysLabel(line.days)} · ${again ? 'también de ' : ''}${hours}`);
+  }
+  return text;
 }

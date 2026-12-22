@@ -500,7 +500,8 @@
     border-radius: var(--radius-md);
   }
 
-  @container (min-width: 200px) {
+  // Desde 112 px de libre ya entra junto al rótulo, que se recorta: así se ve en un celular de 320 px.
+  @container (min-width: 112px) {
     display: inline-flex;
   }
 }

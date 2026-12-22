@@ -14,6 +14,7 @@ import {
   clinicTime,
   dayAppointments,
   durationText,
+  openRangesOf,
   panelMoney,
   patientFacts,
   scheduleRangesOf,
@@ -133,6 +134,16 @@ function band(over: Partial<DayBandInput> = {}): DayBand {
     briefs: BRIEFS,
     ...over,
   });
+}
+
+/** Horas apartadas con inicio y fin ISO (pueden ser de otros días). */
+function timeBlock(
+  id: string,
+  startsAt: string,
+  endsAt: string,
+  reason: string | null = null,
+): TimeBlock {
+  return { id, doctorId: 'doc-1', startsAt, endsAt, reason };
 }
 
 function scheduleRows(result: DayBand): DayBandScheduleRow[] {
@@ -263,6 +274,27 @@ describe('scheduleRangesOf', () => {
       { weekday: 3, start: '20:00', end: '19:00' },
     ];
     expect(scheduleRangesOf(schedule, DATE)).toEqual([{ start: 480, end: 1080 }]);
+  });
+});
+
+describe('openRangesOf', () => {
+  const ranges = scheduleRangesOf(SPLIT, DATE);
+
+  it('quita a los tramos del día las horas bloqueadas de ese día', () => {
+    const timeBlocks = [
+      timeBlock('b2', iso('15:00'), iso('18:00'), 'Curso'),
+      timeBlock('b1', iso('10:00'), iso('11:00')),
+      timeBlock('otro', iso('09:00', '2026-12-24'), iso('12:00', '2026-12-24')),
+    ];
+    expect(scheduleRangesText(openRangesOf(ranges, timeBlocks, DATE))).toBe(
+      'de 08:30 a 10:00 y de 11:00 a 12:30',
+    );
+  });
+
+  it('sin bloqueos quedan los tramos tal cual; con el día bloqueado, nada', () => {
+    expect(openRangesOf(ranges, [], DATE)).toEqual(ranges);
+    const vacation = [timeBlock('v1', iso('00:00'), iso('23:59'))];
+    expect(openRangesOf(ranges, vacation, DATE)).toEqual([]);
   });
 });
 
@@ -557,6 +589,7 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
       colStart: 7,
       colSpan: 2,
       minutes: 60,
+      endMin: 750,
       label: 'Libre · 1 h',
       from: '11:30',
       to: '12:30',
@@ -659,6 +692,38 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
     expect(band({ appointments: stacked, selectedId: 's1' }).appointmentIds).toEqual(['s1', 's2']);
   });
 
+  describe('con más de 3 apiladas, las que se ven salen por prioridad', () => {
+    // A las 09:17: c1 y c2 ya terminaron, c3 está en el sillón, c4 sigue y c5 es más tarde.
+    const stacked = [
+      appt('c1', '09:00', { minutes: 5 }),
+      appt('c2', '09:05', { minutes: 5 }),
+      appt('c3', '09:15', { minutes: 10 }),
+      appt('c4', '09:25', { minutes: 5 }),
+      appt('c5', '11:00'),
+    ];
+
+    function stackedBand(selectedId: string | null): DayBand {
+      return band({ appointments: stacked, now: at('09:17'), selectedId });
+    }
+
+    it('"Ahora" y "Sigue" no quedan escondidas detrás del contador', () => {
+      const result = stackedBand('c5');
+      const [row] = scheduleRows(result);
+      const cell = row.cells.find((c) => c.kind === 'appointments');
+      expect(draw(row)).toContain('2+1:c3/c4');
+      expect(cell?.kind === 'appointments' && cell.moreLabel).toBe('+2 más');
+      expect(blocks(result).map((a) => a.state)).toEqual(['now', 'next', 'later']);
+      expect(result.appointmentIds).toEqual(['c3', 'c4', 'c5']);
+      expect(stackedBand(null).appointmentIds).toEqual(['c3', 'c4', 'c5']);
+    });
+
+    it('la elegida entra igual, y se dibujan por hora de inicio', () => {
+      const result = stackedBand('c1');
+      expect(draw(scheduleRows(result)[0])).toContain('2+1:c1/c3');
+      expect(result.appointmentIds).toEqual(['c1', 'c3', 'c5']);
+    });
+  });
+
   it('una hora bloqueada es una celda gris con su motivo, no un libre', () => {
     const timeBlocks: TimeBlock[] = [
       {
@@ -716,6 +781,24 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
     ]);
   });
 
+  it('con el horario de hoy bloqueado no ofrece agendar', () => {
+    const timeBlocks = [
+      timeBlock('v1', iso('08:00', '2026-12-20'), iso('18:00', '2027-01-05'), 'Vacaciones'),
+    ];
+    const result = band({ appointments: [], timeBlocks, now: at('08:00') });
+    expect(draw(scheduleRows(result)[0])).toEqual(['1+8:Vacaciones']);
+    expect(result.bookable).toBe(false);
+  });
+
+  it('ofrece agendar solo si queda un libre que termina después de ahora', () => {
+    const timeBlocks = [timeBlock('b1', iso('10:00'), iso('12:30'))];
+    const free = (now: string): boolean =>
+      band({ appointments: [], timeBlocks, now: at(now) }).bookable;
+    expect(free('09:30')).toBe(true);
+    expect(free('10:00')).toBe(false);
+    expect(free('11:00')).toBe(false);
+  });
+
   it('si los horarios bloqueados no cargaron, dibuja el día sin ellos', () => {
     expect(draw(scheduleRows(band({ timeBlocks: null }))[0])).toHaveLength(7);
   });
@@ -734,7 +817,7 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
     expect(band({ appointments: [], now: at('09:00', '2026-12-22') }).bookable).toBe(false);
   });
 
-  it('una fila de menos de 6 medias horas conserva el ancho de un sexto', () => {
+  it('un bloque de menos de 6 medias horas conserva el ancho de un sexto', () => {
     const result = band({
       schedule: [{ weekday: 3, start: '09:00', end: '11:00' }],
       appointments: [],
@@ -745,6 +828,15 @@ describe('buildDayBand: horario de 08:30 a 12:30', () => {
     expect(row.gridColumns).toBe(6);
     expect(result.marker?.fraction).toBeCloseTo(0.5);
     expect(result.marker?.gridFraction).toBeCloseTo(1 / 3);
+  });
+
+  it('las filas de un bloque partido no se estiran a 6: 4 + 4 usan 4 columnas', () => {
+    const result = band({ appointments: [], maxPerRow: 7, now: at('09:30') });
+    const rows = scheduleRows(result);
+    expect(rows.map((row) => row.rangeLabel)).toEqual(['08:30 a 10:30', '10:30 a 12:30']);
+    expect(rows.map((row) => row.columns)).toEqual([4, 4]);
+    expect(rows.map((row) => row.gridColumns)).toEqual([4, 4]);
+    expect(result.marker?.gridFraction).toBeCloseTo(0.5);
   });
 
   it('lleva el inicio a la media hora anterior y el fin a la siguiente', () => {
@@ -897,6 +989,7 @@ describe('buildDayBand: 14:00 a 20:00 (12 medias horas)', () => {
     });
     const rows = scheduleRows(result);
     expect(rows.map((row) => row.rangeLabel)).toEqual(['14:00 a 17:30', '17:30 a 20:00']);
+    expect(rows.map((row) => row.gridColumns)).toEqual([7, 7]);
     expect(draw(rows[0]).at(-1)).toBe('6+2:cruza');
   });
 
@@ -927,6 +1020,8 @@ describe('buildDayBand: 14:00 a 20:00 (12 medias horas)', () => {
     const schedule = [{ weekday: 3, start: '08:00', end: '18:00' }];
     const rows = scheduleRows(band({ schedule, appointments: [], maxPerRow: 8 }));
     expect(rows.map((row) => row.columns)).toEqual([7, 7, 6]);
+    // La grilla es la misma en las tres filas, para que las medias horas se alineen.
+    expect(rows.map((row) => row.gridColumns)).toEqual([7, 7, 7]);
     expect(band({ schedule, appointments: [], maxPerRow: 8 }).compact).toBe(true);
     expect(band({ schedule, appointments: [], maxPerRow: 10 }).compact).toBe(false);
   });
@@ -983,6 +1078,7 @@ describe('buildDayBand: el horario no se pudo cargar', () => {
     const rows = scheduleRows(result);
     expect(offRows(result)).toHaveLength(0);
     expect(rows.map((row) => row.columns)).toEqual([7, 7, 6]);
+    expect(rows.map((row) => row.gridColumns)).toEqual([7, 7, 7]);
     expect(rows[0].rangeLabel).toBe('08:00 a 11:30');
     expect(rows.at(-1)?.rangeLabel).toBe('15:00 a 18:00');
     expect(rows.every((row) => row.pauseBefore === null)).toBe(true);

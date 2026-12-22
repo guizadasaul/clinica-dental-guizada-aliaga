@@ -50,6 +50,8 @@ function brief(overrides: Partial<PatientBrief> = {}): PatientBrief {
     conditions: ['Asma'],
     otherDiseases: null,
     anesthesiaReactions: false,
+    medications: [],
+    pregnant: false,
     dentalExamsCount: 1,
     lastVisit: { date: '2026-10-06T14:00:00.000Z', treatmentName: 'Limpieza' },
     ...overrides,
@@ -61,6 +63,7 @@ interface SetupOptions {
   item?: Partial<AppointmentAgendaItem>;
   brief?: PatientBrief | null;
   briefState?: PanelLoadState;
+  briefsBusy?: boolean;
   owed?: number | null;
   treatedToday?: boolean | null;
   balanceState?: PanelLoadState;
@@ -84,6 +87,7 @@ function setup(options: SetupOptions = {}) {
   fixture.componentRef.setInput('item', item);
   fixture.componentRef.setInput('brief', options.brief === undefined ? brief() : options.brief);
   fixture.componentRef.setInput('briefState', options.briefState ?? 'ready');
+  fixture.componentRef.setInput('briefsBusy', options.briefsBusy ?? false);
   fixture.componentRef.setInput('owed', options.owed === undefined ? 0 : options.owed);
   fixture.componentRef.setInput(
     'treatedToday',
@@ -255,7 +259,51 @@ describe('DayPatientPanelComponent', () => {
       const { root } = setup({ brief: brief({ conditions: [] }) });
 
       expect(facts(root)['Antecedentes']).toBe('Ninguno registrado');
+      expect(facts(root)).not.toHaveProperty('Medicamentos');
       expect(root.querySelector('.fact__more')).toBeNull();
+    });
+
+    it('el embarazo va después de la reacción a la anestesia', () => {
+      const { root } = setup({
+        brief: brief({ anesthesiaReactions: true, pregnant: true, conditions: ['Asma', 'Diabetes'] }),
+      });
+
+      expect(facts(root)['Antecedentes']).toBe('Reacción a la anestesia, Embarazo, Asma +1 más');
+    });
+
+    it('con solo el embarazo no dice "Ninguno registrado"', () => {
+      const { root } = setup({ brief: brief({ conditions: [], pregnant: true }) });
+
+      expect(facts(root)['Antecedentes']).toBe('Embarazo');
+    });
+
+    it('los medicamentos van en su fila, después de los antecedentes', () => {
+      const { root } = setup({ brief: brief({ medications: ['Warfarina 5 mg', 'Losartán'] }) });
+      const labelsInOrder = [...root.querySelectorAll('.fact dt')].map((dt) => clean(dt.textContent));
+
+      expect(facts(root)['Medicamentos']).toBe('Warfarina 5 mg, Losartán');
+      expect(labelsInOrder.slice(0, 3)).toEqual(['Antecedentes', 'Medicamentos', 'Última visita']);
+    });
+
+    it('lista hasta tres medicamentos y el resto lleva a la ficha', () => {
+      const { root } = setup({
+        brief: brief({ medications: ['Warfarina', ' ', 'Losartán', 'Metformina', 'Aspirina', 'Omeprazol'] }),
+      });
+      const more = root.querySelectorAll<HTMLAnchorElement>('.fact__more');
+
+      // Un nombre en blanco no cuenta.
+      expect(facts(root)['Medicamentos']).toBe('Warfarina, Losartán, Metformina +2 más');
+      expect(more).toHaveLength(1);
+      expect(more[0].getAttribute('href')).toBe('/dashboard/pacientes/p1');
+      expect(more[0].getAttribute('aria-label')).toBe('+2 más. Ver los medicamentos en la ficha');
+    });
+
+    it('con solo medicamentos no dice "Ninguno registrado": va solo su fila', () => {
+      const { root } = setup({ brief: brief({ conditions: [], medications: ['Warfarina 5 mg'] }) });
+
+      expect(facts(root)).not.toHaveProperty('Antecedentes');
+      expect(facts(root)['Medicamentos']).toBe('Warfarina 5 mg');
+      expect(root.textContent).not.toContain('Ninguno registrado');
     });
 
     it('sin registro dice "Todavía no registrados", que no es lo mismo', () => {
@@ -314,6 +362,23 @@ describe('DayPatientPanelComponent', () => {
       expect(retried).toHaveLength(1);
     });
 
+    it('mientras reintenta, el mismo botón dice "Reintentando…" y otro toque no vuelve a pedir', () => {
+      const { fixture, root, retried } = setup({ brief: null, briefState: 'error' });
+      const retry = root.querySelector<HTMLButtonElement>('.fact .panel__retry')!;
+      expect(retry.getAttribute('aria-disabled')).toBe('false');
+
+      fixture.componentRef.setInput('briefsBusy', true);
+      fixture.detectChanges();
+
+      expect(root.querySelector('.fact .panel__retry')).toBe(retry);
+      expect(clean(retry.textContent)).toBe('Reintentando…');
+      expect(retry.getAttribute('aria-disabled')).toBe('true');
+      expect(facts(root)['Antecedentes']).toBe('No se pudieron cargar. Reintentando…');
+
+      retry.click();
+      expect(retried).toHaveLength(0);
+    });
+
     it('si no se pudo revisar el diagnóstico lo avisa y la principal pasa a "Ver ficha"', () => {
       const { root } = setup({ brief: null, briefState: 'error' });
 
@@ -331,6 +396,63 @@ describe('DayPatientPanelComponent', () => {
 
       expect(facts(root)['Antecedentes']).toBe('No se pudieron cargar. Reintentar');
       expect(clean(primary(root)?.textContent)).toContain('Ver ficha');
+    });
+  });
+
+  describe('ficha que ya no está', () => {
+    const missing = { brief: null, briefState: 'missing' as const };
+
+    it('lo dice en Antecedentes, sin "Reintentar" y sin las acciones de la ficha', () => {
+      const { root } = setup(missing);
+      const text = root.textContent ?? '';
+
+      expect(facts(root)).toEqual({
+        Antecedentes: 'La ficha ya no está disponible.',
+        Teléfono: '+59170000000',
+      });
+      expect(root.querySelector('.panel__retry')).toBeNull();
+      expect(root.querySelector('.panel__note')).toBeNull();
+      expect(primary(root)).toBeNull();
+      expect(root.querySelector('.act--pending')).toBeNull();
+      expect(labels(secondary(root))).toEqual(['Llamar', 'WhatsApp']);
+      for (const absent of ['Ver ficha', 'Registrar tratamiento', 'Registrar diagnóstico']) {
+        expect(text).not.toContain(absent);
+      }
+      // La cita sigue existiendo: sus opciones también.
+      expect(clean(root.querySelector('button.panel__quiet-action')?.textContent)).toBe(
+        'Más opciones de la cita',
+      );
+    });
+
+    it.each<[string, string, AppointmentAgendaItem['status']]>([
+      ['atendida', ATTENDED, 'confirmed'],
+      ['después', LATER, 'confirmed'],
+      ['no asistió', ATTENDED, 'no_show'],
+    ])('en una cita %s tampoco ofrece la ficha, cobrar ni agendar otra', (_, time, status) => {
+      const { root } = setup({ ...missing, time, item: { status }, owed: 500 });
+      const text = root.textContent ?? '';
+
+      expect(facts(root)).toEqual({
+        Antecedentes: 'La ficha ya no está disponible.',
+        Teléfono: '+59170000000',
+      });
+      expect(primary(root)).toBeNull();
+      expect(labels(secondary(root))).toEqual(['Llamar', 'WhatsApp']);
+      expect(root.querySelector('a.panel__quiet-action')).toBeNull();
+      for (const absent of ['Ver ficha', 'Cobrar', 'Agendar otra cita']) {
+        expect(text).not.toContain(absent);
+      }
+    });
+
+    it('un invitado sin ficha sigue igual: lo suyo es registrarla', () => {
+      const { root } = setup({
+        ...missing,
+        time: NEXT,
+        item: { patientId: null, guestFirstName: 'Marta', guestPhone: '70012345' },
+      });
+
+      expect(clean(primary(root)?.textContent)).toContain('Registrar ficha');
+      expect(root.textContent).not.toContain('La ficha ya no está disponible.');
     });
   });
 
@@ -439,6 +561,21 @@ describe('DayPatientPanelComponent', () => {
 
       note.querySelector<HTMLButtonElement>('.panel__retry')!.click();
       expect(retried).toHaveLength(1);
+    });
+
+    it('mientras reintenta, el "Reintentar" del aviso dice "Reintentando…"', () => {
+      const { root, retried } = setup({
+        time: ATTENDED,
+        brief: null,
+        briefState: 'error',
+        briefsBusy: true,
+      });
+      const retry = root.querySelector<HTMLButtonElement>('.panel__note .panel__retry')!;
+
+      expect(clean(retry.textContent)).toBe('Reintentando…');
+      expect(retry.getAttribute('aria-disabled')).toBe('true');
+      retry.click();
+      expect(retried).toHaveLength(0);
     });
 
     it('mientras cargan los saldos no se sabe si registró algo hoy: barras', () => {

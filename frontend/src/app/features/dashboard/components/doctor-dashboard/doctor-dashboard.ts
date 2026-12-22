@@ -18,6 +18,7 @@ import type { Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DOCUMENT, Location, NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
+import { forkJoin, map } from 'rxjs';
 import type { Observable, Subscription } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientsService } from '../../../patients/services/patients.service';
@@ -69,7 +70,7 @@ const WEEK_DAYS = 7;
 const CLOCK_TICK_MS = 60_000;
 /** Al volver a la pestaña con datos más viejos que esto, se piden otra vez. */
 const RELOAD_AFTER_MS = 5 * 60_000;
-/** Tope de fichas por pedido de GET /patients/briefs. */
+/** Tope de fichas por pedido de GET /patients/briefs: con más, se piden en lotes. */
 const MAX_BRIEF_IDS = 50;
 const NOON_MINUTE = 12 * 60;
 const EVENING_MINUTE = 19 * 60;
@@ -151,7 +152,16 @@ function todayPatientIds(
       ids.add(appointment.item.patientId);
     }
   }
-  return [...ids].slice(0, MAX_BRIEF_IDS);
+  return [...ids];
+}
+
+/** Los ids en lotes de MAX_BRIEF_IDS, el tope que acepta la API por pedido. */
+function inBatches(ids: readonly string[]): string[][] {
+  const batches: string[][] = [];
+  for (let start = 0; start < ids.length; start += MAX_BRIEF_IDS) {
+    batches.push(ids.slice(start, start + MAX_BRIEF_IDS));
+  }
+  return batches;
 }
 
 /** La cita tal como la dibuja la franja (con su marca "Fuera de tu horario" si la lleva). */
@@ -289,6 +299,8 @@ export class DoctorDashboardComponent implements OnInit {
       schedule: this.schedule().value,
       appointments,
       now: this.now(),
+      // Con el día bloqueado, el titular no dice "Atiendes de…" (null = no cargaron).
+      timeBlocks: this.timeBlocks().value,
     };
   });
 
@@ -392,14 +404,24 @@ export class DoctorDashboardComponent implements OnInit {
     return this.briefs().value?.find((b) => b.patientId === patientId) ?? null;
   });
 
-  /** Una respuesta que no trae a este paciente cuenta como no cargada. */
+  /**
+   * Tras un fallo sigue en 'error' mientras reintenta: el "Reintentar" que se
+   * tocó no sale de la pantalla. Una respuesta buena que no trae a este
+   * paciente es 'missing': su ficha ya no está (la dieron de baja).
+   */
   protected readonly briefState = computed<PanelLoadState>(() => {
     if (this.selectedBrief() !== null) {
       return 'ready';
     }
     const slot = this.briefs();
-    return slot.busy || !settled(slot) ? 'loading' : 'error';
+    if (slot.failed) {
+      return 'error';
+    }
+    return slot.busy || slot.value === null ? 'loading' : 'missing';
   });
+
+  /** Hay un pedido de fichas en curso: el "Reintentar" del panel dice "Reintentando…". */
+  protected readonly briefsBusy = computed(() => this.briefs().busy);
 
   protected readonly balanceState = computed(() => loadState(this.balances()));
 
@@ -685,7 +707,9 @@ export class DoctorDashboardComponent implements OnInit {
       this.briefs.set({ value: [], failed: false, busy: false });
       return;
     }
-    this.fetch('briefs', this.briefs, this.patientsService.getBriefs(ids));
+    // Con más pacientes que el tope, un pedido por lote; carga o falla como uno solo.
+    const batches = inBatches(ids).map((batch) => this.patientsService.getBriefs(batch));
+    this.fetch('briefs', this.briefs, forkJoin(batches).pipe(map((parts) => parts.flat())));
   }
 
   /** "Reintentar": mientras ya está pidiendo, otro toque no hace nada. */
@@ -749,10 +773,13 @@ export class DoctorDashboardComponent implements OnInit {
     void this.router.navigate([], { queryParams: { cita: id }, queryParamsHandling: 'merge' });
   }
 
+  /** Si lo que abrió la hoja ya no está (se canceló la última cita), el foco va al titular. */
   private restoreFocus(opener: HTMLElement): void {
     if (opener.isConnected) {
       opener.focus();
+      return;
     }
+    this.heading()?.nativeElement.focus({ preventScroll: true });
   }
 
   protected closeDetail(): void {
@@ -798,5 +825,9 @@ export class DoctorDashboardComponent implements OnInit {
       ...slot,
       value: slot.value?.map((a) => (a.id === appointment.id ? appointment : a)) ?? null,
     }));
+    // Una recarga que salió antes del cambio lo pisaría: se descarta y se pide de nuevo.
+    if (this.agenda().busy) {
+      this.loadAgenda();
+    }
   }
 }

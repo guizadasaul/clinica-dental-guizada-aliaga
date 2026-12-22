@@ -3,8 +3,9 @@
 @use '../settings-rows';
 
 // ─── «Mi perfil» del doctor ──────────────────────────────────────────────────
-// Escritorio: la tarjeta de identidad a la izquierda (queda a la vista al
-// bajar) y las secciones a la derecha. Tablet y celular: una sola columna.
+// Desde 1280 px: la tarjeta de identidad a la izquierda (queda a la vista al
+// bajar) y las secciones a la derecha. Más angosto, con el menú lateral de
+// por medio, las filas no entran al lado de la tarjeta: una sola columna.
 
 :host {
   display: block;
@@ -18,7 +19,7 @@
   max-width: 70rem;
   font-family: var(--font-body);
 
-  @include bp.down(lg) {
+  @include bp.down(xl) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);
   }
@@ -36,7 +37,7 @@
   padding: var(--space-6);
   @include panel.surface;
 
-  @include bp.down(lg) {
+  @include bp.down(xl) {
     position: static;
     flex-direction: row;
     align-items: center;
@@ -161,7 +162,7 @@
   .row--open & {
     padding-top: var(--space-3);
 
-    @include bp.down(md) {
+    @include settings-rows.narrow {
       padding-top: 0;
     }
   }
@@ -213,6 +214,8 @@
 
 // ─── La fila abierta ─────────────────────────────────────────────────────────
 
+// En la forma del celular (o con la lista angosta), el editor ocupa la fila
+// completa, debajo de la etiqueta.
 .row__editor {
   display: flex;
   flex-direction: column;
@@ -222,7 +225,7 @@
   margin: 0;
   padding: var(--space-1) 0 var(--space-2);
 
-  @include bp.down(md) {
+  @include settings-rows.narrow {
     grid-column: 1 / -1;
   }
 }

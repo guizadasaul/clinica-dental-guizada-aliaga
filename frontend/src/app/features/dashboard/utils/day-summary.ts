@@ -1,6 +1,7 @@
 import type {
   AppointmentAgendaItem,
   DoctorScheduleBlock,
+  TimeBlock,
 } from '../../appointments/models/appointment.model';
 import { appointmentPatientLabel } from '../../appointments/models/appointment-patient-label';
 import { weekdayOf } from '../../appointments/models/clinic-schedule.util';
@@ -13,6 +14,7 @@ import {
   clinicTime,
   dayAppointments,
   hasPatientName,
+  openRangesOf,
   panelMoney,
   patientFacts,
   scheduleRangesOf,
@@ -86,6 +88,11 @@ export interface DaySummaryInput {
   /** La respuesta de la agenda tal cual (7 días, cualquier estado). */
   readonly appointments: readonly AppointmentAgendaItem[];
   readonly now: Instant;
+  /**
+   * Horas apartadas por el doctor (las de hoy); null o ausente = no cargaron y
+   * el titular no las descuenta.
+   */
+  readonly timeBlocks?: readonly TimeBlock[] | null;
 }
 
 /** `one` es la forma de 1 que pide la frase: "una" cita, "un" paciente, "uno" no asistió. */
@@ -157,6 +164,7 @@ export type DayHeadlineKind =
   | 'done'
   | 'free'
   | 'free_over'
+  | 'blocked'
   | 'day_off'
   | 'no_schedule'
   | 'no_appointments';
@@ -285,18 +293,23 @@ function emptyHeadline(input: DaySummaryInput): DayHeadline {
   if (input.schedule.length === 0) {
     return headline('no_schedule', 'Todavía no cargaste tu horario de atención.', null, {
       label: 'Cargar mi horario',
-      link: { route: PROFILE_ROUTE, queryParams: null },
+      link: { route: PROFILE_ROUTE, queryParams: { editar: 'horario' } },
     });
   }
   const ranges = scheduleRangesOf(input.schedule, input.date);
-  const closesAt = ranges.at(-1)?.end;
-  if (closesAt === undefined) {
+  // Sin las horas bloqueadas (si cargaron), lo que de verdad queda del horario de hoy.
+  const open = input.timeBlocks ? openRangesOf(ranges, input.timeBlocks, input.date) : ranges;
+  const closes = open.at(-1) ?? ranges.at(-1);
+  if (closes === undefined) {
     return dayOffHeadline(input);
   }
-  if (clinicMinuteOf(input.now, input.date) >= closesAt) {
+  if (clinicMinuteOf(input.now, input.date) >= closes.end) {
     return headline('free_over', 'Hoy no tuviste citas.');
   }
-  return headline('free', 'Hoy no tienes citas.', `Atiendes ${scheduleRangesText(ranges)}.`);
+  if (open.length === 0) {
+    return headline('blocked', 'Hoy no tienes citas.', 'Tu horario de hoy está bloqueado.');
+  }
+  return headline('free', 'Hoy no tienes citas.', `Atiendes ${scheduleRangesText(open)}.`);
 }
 
 /** El titular del día según el reloj; con el día vacío, según el horario. */

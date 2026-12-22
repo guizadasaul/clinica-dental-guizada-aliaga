@@ -24,6 +24,8 @@ describe('PatientsService.getBriefs', () => {
       conditions: ['Asma'],
       otherDiseases: null,
       anesthesiaReactions: false,
+      medications: ['Warfarina 5 mg'],
+      pregnant: true,
       dentalExamsCount: 2,
       lastVisit: { date: '2026-10-06T14:00:00.000Z', treatmentName: null },
     };

@@ -729,6 +729,8 @@ describe('PatientsService', () => {
         conditions: [],
         otherDiseases: null,
         anesthesiaReactions: null,
+        medications: [],
+        pregnant: false,
         dentalExamsCount: 0,
         lastVisit: null,
       };
