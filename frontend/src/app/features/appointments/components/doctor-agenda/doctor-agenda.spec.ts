@@ -680,6 +680,106 @@ describe('DoctorAgendaComponent', () => {
       expect(cells.find((c) => c.minutes === 15 * 60)!.offHours).toBe(true);
     });
 
+    describe('libre y fuera del horario', () => {
+      const SPLIT_MONDAY: DoctorScheduleBlock[] = [
+        { weekday: 1, start: '09:00', end: '12:00' },
+        { weekday: 1, start: '15:00', end: '18:00' },
+      ];
+      type Runs = { closedRunsFor: (date: string) => { offset: number; height: number; label: string }[] };
+      const runsOf = (fixture: ComponentFixture<DoctorAgendaComponent>, date: string) =>
+        (fixture.componentInstance as unknown as Runs).closedRunsFor(date);
+
+      it('nombra lo de fuera del horario: pausa entre bloques y fuera de horario antes y después', async () => {
+        const { fixture } = setup([], SPLIT_MONDAY);
+        await settle(fixture);
+        await nextWeek(fixture);
+        const [monday, tuesday] = internals(fixture).visibleDates();
+
+        expect(runsOf(fixture, monday)).toEqual([
+          { offset: 0, height: 18 * 40, label: 'Fuera de horario' },
+          { offset: 24 * 40, height: 6 * 40, label: 'Pausa' },
+          { offset: 36 * 40, height: 12 * 40, label: 'Fuera de horario' },
+        ]);
+        // El martes no atiende: un solo tramo, el día entero.
+        expect(runsOf(fixture, tuesday)).toEqual([
+          { offset: 0, height: 48 * 40, label: 'Fuera de horario' },
+        ]);
+        const labels = [
+          ...(fixture.nativeElement as HTMLElement).querySelectorAll('.agenda-closed__label'),
+        ].map((label) => label.textContent?.trim());
+        expect(labels).toContain('Pausa');
+        expect(labels).toContain('Fuera de horario');
+      });
+
+      it('sin horario cargado no nombra ningún tramo', async () => {
+        const { fixture } = setup([]);
+        await settle(fixture);
+        await nextWeek(fixture);
+
+        expect(runsOf(fixture, internals(fixture).visibleDates()[0])).toEqual([]);
+        expect(fixture.nativeElement.querySelector('.agenda-closed')).toBeNull();
+      });
+
+      it('las franjas libres del horario van pintadas; las de fuera no, y lo dicen al lector de pantalla', async () => {
+        const { fixture } = setup([], SPLIT_MONDAY);
+        await settle(fixture);
+        await nextWeek(fixture);
+        const cells = [
+          ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+            'button.agenda-cell',
+          ),
+        ];
+        const open = cells.filter((cell) => cell.classList.contains('agenda-cell--open'));
+        const off = cells.filter((cell) => !cell.classList.contains('agenda-cell--open'));
+
+        // Lunes de 09:00 a 12:00 y de 15:00 a 18:00: doce medias horas.
+        expect(open).toHaveLength(12);
+        expect(open.every((cell) => !cell.getAttribute('aria-label')!.includes('fuera'))).toBe(true);
+        expect(off.length).toBeGreaterThan(0);
+        expect(
+          off.every((cell) => cell.getAttribute('aria-label')!.endsWith(', fuera de tu horario')),
+        ).toBe(true);
+      });
+    });
+
+    describe('?hora= (desde el Inicio)', () => {
+      // Dentro de ocho días, en La Paz: siempre futuro y siempre en una semana cargable.
+      const futureDay = () =>
+        new Date(Date.now() - 4 * 60 * 60 * 1000 + 8 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+      it('abre el formulario de agendar en esa franja apenas carga la agenda', async () => {
+        const { fixture } = setup([]);
+        const day = futureDay();
+        fixture.componentRef.setInput('dia', day);
+        fixture.componentRef.setInput('hora', '10:00');
+        await settle(fixture);
+
+        expect(internals(fixture).bookingSlot()).toEqual({ date: day, minutes: 600 });
+        expect(internals(fixture).notice()).toBeNull();
+      });
+
+      it('si la franja ya está ocupada, avisa y no abre el formulario', async () => {
+        const day = futureDay();
+        const { fixture } = setup([fakeAppointment({ appointmentDatetime: at(day, '10:00') })]);
+        fixture.componentRef.setInput('dia', day);
+        fixture.componentRef.setInput('hora', '10:00');
+        await settle(fixture);
+
+        expect(internals(fixture).bookingSlot()).toBeNull();
+        expect(internals(fixture).notice()).toBe('Ese horario ya no está libre. Elige otro en la agenda.');
+      });
+
+      it('una hora mal escrita no abre nada', async () => {
+        const { fixture } = setup([]);
+        fixture.componentRef.setInput('dia', futureDay());
+        fixture.componentRef.setInput('hora', '10');
+        await settle(fixture);
+
+        expect(internals(fixture).bookingSlot()).toBeNull();
+        expect(internals(fixture).notice()).toBeNull();
+      });
+    });
+
     it('no se agenda en la agenda común', async () => {
       const { fixture } = setup([]);
       await settle(fixture);

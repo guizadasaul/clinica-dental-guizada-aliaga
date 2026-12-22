@@ -255,7 +255,7 @@ describe('DayBandComponent', () => {
   });
 
   describe('libres y bloqueados', () => {
-    it('son texto sin foco, con su horario para el lector de pantalla', () => {
+    it('lo bloqueado y lo libre que ya pasó son texto sin foco, con su horario para el lector de pantalla', () => {
       const blocked: TimeBlock[] = [
         {
           id: 'tb',
@@ -281,11 +281,15 @@ describe('DayBandComponent', () => {
       expect(busy.querySelector('.visually-hidden')?.textContent).toBe(
         'Horario bloqueado: Curso, de 11:30 a 12:00',
       );
-      for (const element of [...free, busy]) {
+      // A las 10:10 el libre de las 08:30 ya pasó; el de las 12:00 todavía se puede agendar.
+      for (const element of [free[0], busy]) {
         expect(element.tagName).toBe('DIV');
         expect(element.hasAttribute('tabindex')).toBe(false);
         expect(element.querySelector('a, button')).toBeNull();
       }
+      expect(free[0].classList).not.toContain('free--open');
+      expect(free[1].classList).toContain('free--open');
+      expect(free[1].querySelector('a.free__book')).not.toBeNull();
     });
 
     it('cada celda ocupa las columnas de su horario', () => {
@@ -297,25 +301,31 @@ describe('DayBandComponent', () => {
       expect(free.map((f) => f.style.gridColumn)).toEqual(['1 / span 1', '7 / span 2']);
     });
 
-    it('un día sin citas con horario ofrece agendar dentro del libre', () => {
-      const { root, blocks } = setup(band({ appointments: [] }));
+    it('un día sin citas con horario ofrece agendar en la primera media hora que no empezó', () => {
+      const { root, blocks } = setup(band({ appointments: [], now: at('08:00') }));
       const book = root.querySelector<HTMLAnchorElement>('.free__book');
 
       expect(blocks()).toHaveLength(0);
+      expect(root.querySelector('.free')?.classList).toContain('free--open');
       expect(root.querySelector('.free__label')?.textContent).toBe('Libre · 4 h');
-      expect(book?.textContent?.trim()).toBe('Agendar una cita');
-      expect(book?.getAttribute('href')).toBe('/dashboard/agenda?dia=2026-12-23');
+      expect(book?.querySelector('.free__book-text')?.textContent).toBe('Agendar una cita');
+      expect(book?.querySelector('.free__book-short')?.textContent).toBe('Libre · 4 h');
+      expect(book?.getAttribute('aria-label')).toBe('Agendar una cita a las 08:30');
+      expect(book?.getAttribute('href')).toBe('/dashboard/agenda?dia=2026-12-23&hora=08:30');
     });
 
-    it('el acceso para agendar se ve desde un libre de 112 px, como en un celular de 320 px', () => {
+    it('en un libre angosto el acceso queda en el signo, y en el celular dice cuánto dura', () => {
       // jsdom no evalúa container queries: se revisa la regla compilada del componente.
       const def = (DayBandComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
       const css = def.styles.join('\n').replaceAll(/\s+/g, ' ');
 
       expect(css).toMatch(
-        /@container \(min-width: ?112px\) ?\{ ?\.free__book[^{]*\{ ?display: ?inline-flex/,
+        /@container \(max-width: ?140px\) ?\{ ?\.free__book-text[^{]*\{ ?display: ?none/,
       );
-      expect(css).not.toContain('min-width: 200px');
+      expect(css).toMatch(
+        /@media \(max-width: ?767px\) ?\{ ?\.free__book-short[^{]*\{ ?display: ?inline/,
+      );
+      expect(css).not.toContain('repeating-linear-gradient');
     });
 
     it('pasado el horario ya no ofrece agendar', () => {
@@ -324,10 +334,13 @@ describe('DayBandComponent', () => {
       expect(root.querySelector('.free__book')).toBeNull();
     });
 
-    it('con citas, los libres no llevan el acceso para agendar', () => {
+    it('con citas, el libre que todavía no empezó lleva el acceso con su hora', () => {
       const { root } = setup(band());
+      const links = [...root.querySelectorAll<HTMLAnchorElement>('.free__book')];
 
-      expect(root.querySelector('.free__book')).toBeNull();
+      expect(links.map((a) => a.getAttribute('href'))).toEqual([
+        '/dashboard/agenda?dia=2026-12-23&hora=11:30',
+      ]);
     });
   });
 

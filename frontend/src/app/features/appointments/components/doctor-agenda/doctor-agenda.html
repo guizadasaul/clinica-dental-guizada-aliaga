@@ -60,12 +60,18 @@
 
   <!-- CLI-150: franjas de un día — las libres y futuras se clickean para agendar. -->
   <ng-template #cellsTpl let-date>
+    <!-- Lo de fuera del horario no se pinta: lleva su nombre, fijo arriba mientras se ve. -->
+    @for (run of closedRunsFor(date); track run.offset) {
+      <div class="agenda-closed" [style.top.px]="run.offset" [style.height.px]="run.height" aria-hidden="true">
+        <span class="agenda-closed__label">{{ run.label }}</span>
+      </div>
+    }
     @for (cell of cellsFor(date); track cell.minutes) {
       @if (cell.bookable) {
         <button
           type="button"
           class="agenda-cell"
-          [class.agenda-cell--off]="cell.offHours"
+          [class.agenda-cell--open]="cell.open"
           [style.top.px]="cell.offset"
           [style.height.px]="ROW_HEIGHT_PX"
           [attr.aria-label]="cell.label"
@@ -74,12 +80,6 @@
         >
           <span class="material-symbols-outlined agenda-cell__plus" aria-hidden="true">{{ cell.walkIn ? 'person_add' : 'add' }}</span>
         </button>
-      } @else if (cell.offHours) {
-        <div
-          class="agenda-cell agenda-cell--off agenda-cell--static"
-          [style.top.px]="cell.offset"
-          [style.height.px]="ROW_HEIGHT_PX"
-        ></div>
       }
     }
     @for (seg of blocksFor(date); track seg.block.id) {

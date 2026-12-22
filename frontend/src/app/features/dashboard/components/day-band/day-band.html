@@ -120,16 +120,23 @@
                   </div>
                 }
                 @case ('free') {
-                  <div class="free" [style.grid-column]="cell.colStart + ' / span ' + cell.colSpan">
+                  <div
+                    class="free"
+                    [class.free--open]="cell.book"
+                    [style.grid-column]="cell.colStart + ' / span ' + cell.colSpan"
+                  >
                     <span class="free__label" aria-hidden="true">{{ cell.label }}</span>
                     <span class="visually-hidden">{{ cell.ariaLabel }}</span>
-                    @if (current.bookable) {
+                    @if (cell.book; as book) {
                       <a
                         class="free__book"
-                        [routerLink]="current.agendaLink.route"
-                        [queryParams]="current.agendaLink.queryParams"
+                        [routerLink]="book.route"
+                        [queryParams]="book.queryParams"
+                        [attr.aria-label]="cell.bookLabel"
                       >
-                        Agendar una cita
+                        <span class="material-symbols-outlined free__book-icon" aria-hidden="true">add</span>
+                        <span class="free__book-text">Agendar una cita</span>
+                        <span class="free__book-short">{{ cell.label }}</span>
                       </a>
                     }
                   </div>

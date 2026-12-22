@@ -27,7 +27,7 @@ import type {
   DoctorScheduleBlock,
   TimeBlock,
 } from '../../models/appointment.model';
-import { clinicSlotIso, isWithinSchedule, minutesToHhmm } from '../../models/clinic-schedule.util';
+import { clinicSlotIso, isWithinSchedule, minutesToHhmm, toMinutes } from '../../models/clinic-schedule.util';
 import {
   BookAppointmentDialogComponent,
   type AgendaSlot,
@@ -167,12 +167,28 @@ interface SlotLane {
 interface AgendaCell {
   readonly minutes: number;
   readonly offset: number;
-  /** Fuera del horario de atención del doctor — se sombrea. */
+  /** Fuera del horario de atención del doctor: no se pinta, pero igual se puede agendar. */
   readonly offHours: boolean;
   readonly bookable: boolean;
   /** CLI-264: franja de hoy que ya empezó — solo para un paciente que llegó sin cita. */
   readonly walkIn: boolean;
+  /** Libre, futura y dentro del horario: se pinta en el naranja suave del libre. */
+  readonly open: boolean;
   readonly label: string;
+}
+
+/** Tramo seguido fuera del horario de un día, con su nombre fijo arriba mientras se ve. */
+interface ClosedRun {
+  readonly offset: number;
+  readonly height: number;
+  /** "Pausa" entre dos bloques del horario; "Fuera de horario" antes, después o el día entero. */
+  readonly label: string;
+}
+
+/** ?hora=: el formulario de agendar se abre en esa franja apenas carga la agenda. */
+interface PendingBooking {
+  readonly date: string;
+  readonly minutes: number;
 }
 
 /** CLI-264: dónde queda la cita del paciente nuevo cuando termine su ficha. */
@@ -263,6 +279,11 @@ export class DoctorAgendaComponent implements OnInit {
   readonly cita = input<string | undefined>(undefined);
   readonly reprogramar = input<string | undefined>(undefined);
   readonly agendar = input<string | undefined>(undefined);
+  /** ?hora=HH:MM (con ?dia=): desde el Inicio, abre el formulario de agendar en esa franja. */
+  readonly hora = input<string | undefined>(undefined);
+  private readonly pendingBooking = signal<PendingBooking | null>(null);
+  /** La primera carga de citas terminó (bien o mal). */
+  private readonly loadedOnce = signal(false);
   /** La hoja de detalle se abrió desde esta pantalla: cerrarla es volver atrás. */
   private detailOpenedHere = false;
 
@@ -568,21 +589,34 @@ export class DoctorAgendaComponent implements OnInit {
         const past = new Date(`${date}T${minutesToHhmm(minutes)}:00-04:00`).getTime() <= now;
         // Hoy, lo que ya empezó sirve para el que llegó sin cita (no al reprogramar).
         const walkIn = past && date === today && !occupied && !this.picking();
+        const offHours =
+          schedule.length > 0 && !isWithinSchedule(schedule, date, minutes, this.SLOT_MINUTES);
+        const bookable = (!occupied && !past) || walkIn;
         dayCells.push({
           minutes,
           offset: i * this.ROW_HEIGHT_PX,
-          offHours:
-            schedule.length > 0 && !isWithinSchedule(schedule, date, minutes, this.SLOT_MINUTES),
-          bookable: (!occupied && !past) || walkIn,
+          offHours,
+          bookable,
           walkIn,
-          label: walkIn
-            ? `Paciente sin cita a las ${minutesToHhmm(minutes)}`
-            : `Agendar el ${this.dayLabel(date)} a las ${minutesToHhmm(minutes)}`,
+          open: bookable && !walkIn && !offHours,
+          label: this.cellLabel(date, minutes, walkIn, offHours),
         });
       }
       cells.set(date, dayCells);
     }
     return cells;
+  });
+
+  /**
+   * Lo que queda fuera del horario de cada día, en tramos seguidos. No se
+   * pinta: lleva su nombre arriba, fijo mientras el tramo se ve.
+   */
+  protected readonly closedRunsByDate = computed(() => {
+    const runs = new Map<string, ClosedRun[]>();
+    for (const [date, cells] of this.cellsByDate()) {
+      runs.set(date, this.closedRunsOf(cells));
+    }
+    return runs;
   });
 
   /**
@@ -612,6 +646,40 @@ export class DoctorAgendaComponent implements OnInit {
 
   private readonly injector = inject(Injector);
   private readonly gridRef = viewChild<ElementRef<HTMLElement>>('grid');
+
+  private cellLabel(date: string, minutes: number, walkIn: boolean, offHours: boolean): string {
+    const time = minutesToHhmm(minutes);
+    if (walkIn) {
+      return `Paciente sin cita a las ${time}`;
+    }
+    const label = `Agendar el ${this.dayLabel(date)} a las ${time}`;
+    return offHours ? `${label}, fuera de tu horario` : label;
+  }
+
+  private closedRunsOf(cells: readonly AgendaCell[]): ClosedRun[] {
+    const open = cells.filter((cell) => !cell.offHours).map((cell) => cell.minutes);
+    const first = open.length > 0 ? Math.min(...open) : null;
+    const last = open.length > 0 ? Math.max(...open) : null;
+    const runs: ClosedRun[] = [];
+    let start: AgendaCell | null = null;
+    cells.forEach((cell, i) => {
+      if (cell.offHours) {
+        start ??= cell;
+      }
+      const next = cells[i + 1];
+      if (start && !next?.offHours) {
+        const between =
+          first !== null && last !== null && start.minutes > first && cell.minutes < last;
+        runs.push({
+          offset: start.offset,
+          height: cell.offset + this.ROW_HEIGHT_PX - start.offset,
+          label: between ? 'Pausa' : 'Fuera de horario',
+        });
+        start = null;
+      }
+    });
+    return runs;
+  }
 
   constructor() {
     // Al abrir la agenda y al cambiar de semana, la vista queda en las 09:00
@@ -660,6 +728,23 @@ export class DoctorAgendaComponent implements OnInit {
       },
       { allowSignalWrites: true },
     );
+    // ?hora=: cuando la agenda cargó, se abre el formulario en esa franja si sigue libre.
+    effect(() => {
+      const pending = this.pendingBooking();
+      if (!pending || !this.loadedOnce()) {
+        return;
+      }
+      const cell = this.cellsFor(pending.date).find((c) => c.minutes === pending.minutes);
+      untracked(() => {
+        this.pendingBooking.set(null);
+        this.clearQueryParam('hora');
+        if (cell?.bookable && !cell.walkIn) {
+          this.onBookSlot(pending.date, cell);
+        } else if (!this.error()) {
+          this.showNotice('Ese horario ya no está libre. Elige otro en la agenda.');
+        }
+      });
+    });
   }
 
   ngOnInit(): void {
@@ -671,6 +756,14 @@ export class DoctorAgendaComponent implements OnInit {
     const patientId = this.agendar();
     if (patientId && this.canBook()) {
       void this.startBookingFor(patientId);
+    }
+    const time = this.hora();
+    if (time !== undefined) {
+      if (/^\d{2}:\d{2}$/.test(time) && this.canBook()) {
+        this.pendingBooking.set({ date: this.focusDate(), minutes: toMinutes(time) });
+      } else {
+        this.clearQueryParam('hora');
+      }
     }
   }
 
@@ -776,6 +869,10 @@ export class DoctorAgendaComponent implements OnInit {
 
   protected cellsFor(date: string): AgendaCell[] {
     return this.cellsByDate().get(date) ?? [];
+  }
+
+  protected closedRunsFor(date: string): ClosedRun[] {
+    return this.closedRunsByDate().get(date) ?? [];
   }
 
   protected onBookSlot(date: string, cell: AgendaCell): void {
@@ -935,6 +1032,7 @@ export class DoctorAgendaComponent implements OnInit {
       this.error.set('No pudimos cargar la agenda.');
     } finally {
       this.loading.set(false);
+      this.loadedOnce.set(true);
     }
   }
 

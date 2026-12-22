@@ -370,10 +370,6 @@
   position: relative;
   border-left: 1px solid var(--color-border);
 
-  &--today {
-    background: rgb(232 152 88 / 0.04);
-  }
-
   // Sábado y domingo apilados (CLI-192): la columna se queda a la vista, bajo el
   // encabezado fijo, con el alto del área visible de la grilla; cada panel
   // toma la mitad y scrollea por su cuenta.
@@ -488,16 +484,12 @@
     cursor: default;
   }
 
-  // CLI-208: el paciente no vino — atenuada y tachada, pero se puede abrir para deshacerlo.
+  // CLI-208: el paciente no vino — blanca y tachada, con el color del doctor en
+  // la barra punteada; se puede abrir para deshacerlo.
   &--no-show {
     border-left-style: dashed;
-    background: repeating-linear-gradient(
-      -45deg,
-      var(--color-gray-50),
-      var(--color-gray-50) 6px,
-      #fff 6px,
-      #fff 12px
-    );
+    background: #fff;
+    box-shadow: inset 0 0 0 1px var(--color-border);
 
     .agenda-slot__patient {
       color: var(--color-text-muted);
@@ -567,8 +559,9 @@
   white-space: nowrap;
 }
 
-// CLI-150: franjas de 30 min detrás de los turnos. Las libres se clickean
-// para agendar; las que caen fuera del horario de atención se sombrean.
+// CLI-150: franjas de 30 min detrás de los turnos; las libres se clickean para
+// agendar. Las libres dentro del horario son un "asiento" en el naranja suave
+// del libre; lo de fuera del horario no se pinta (igual se puede agendar).
 .agenda-cell {
   position: absolute;
   left: 0;
@@ -581,33 +574,36 @@
   background: transparent;
   cursor: pointer;
 
-  &--off {
-    background: repeating-linear-gradient(
-      -45deg,
-      var(--color-surface-dim),
-      var(--color-surface-dim) 4px,
-      transparent 4px,
-      transparent 8px
-    );
-  }
-
-  &--static {
-    pointer-events: none;
-    cursor: default;
-  }
-
-  &:hover,
-  &:focus-visible {
-    background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  &--open::before {
+    content: '';
+    position: absolute;
+    inset: 2px 3px;
+    border-radius: var(--radius-md);
+    background: var(--color-slot-free);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-text);
     outline-offset: -2px;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+    }
+
+    &--open:hover {
+      background: transparent;
+    }
+
+    &--open:hover::before {
+      background: var(--color-primary-light);
+    }
   }
 }
 
 .agenda-cell__plus {
+  position: relative;
   font-size: 1.125rem;
   color: var(--color-text-muted);
   opacity: 0;
@@ -619,7 +615,41 @@
   }
 }
 
-// CLI-195: horario que el doctor apartó (emergencia, curso…): franja rayada sobre las celdas.
+// Tramo fuera del horario: sin color, con su nombre arriba. El nombre se queda
+// a la vista mientras el tramo se ve (debajo del encabezado fijo de la semana)
+// y no se traga el toque: esas franjas igual se pueden agendar.
+.agenda-closed {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.agenda-closed__label {
+  position: sticky;
+  top: 0;
+  display: block;
+  padding: 0.3125rem 0.5rem;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 0.875rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-text-muted);
+
+  .agenda-grid:not(.agenda-grid--day) > .agenda-grid__day-col > .agenda-closed > & {
+    top: var(--agenda-header-h);
+  }
+
+  // En los mini paneles del fin de semana la hora va a la izquierda.
+  .agenda-mini-panel & {
+    text-align: right;
+  }
+}
+
+// CLI-195: horario que el doctor apartó (emergencia, curso…): bloque gris liso sobre las celdas.
 .agenda-block {
   position: absolute;
   left: 2px;
@@ -630,15 +660,9 @@
   gap: 0.25rem;
   padding: 0.25rem 0.5rem;
   overflow: hidden;
-  border: 1px solid var(--color-gray-300);
+  border: none;
   border-radius: var(--radius-md);
-  background: repeating-linear-gradient(
-    45deg,
-    var(--color-surface-var),
-    var(--color-surface-var) 6px,
-    var(--color-surface) 6px,
-    var(--color-surface) 12px
-  );
+  background: var(--color-surface-var);
   font-family: var(--font-body);
   font-size: var(--font-size-xs);
   font-weight: 600;
