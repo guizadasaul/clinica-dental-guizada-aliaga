@@ -46,6 +46,8 @@ Supabase del frontend es la publicable (anon); la `service_role` vive solo en el
 | `GROQ_*`, `CHATBOT_ENABLED`, `CHAT_*` | privadas | pueden diferir |
 | `WHATSAPP_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | secretas | distintas (un número de WhatsApp apunta a un solo webhook) |
 | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ENABLED`, `WHATSAPP_*` | privadas | distintas / opcionales |
+| `R2_ENDPOINT`, `R2_XRAYS_BUCKET` | privadas | un bucket por ambiente (ver [Radiografías (R2)](#radiografías-r2)) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | secretas | un token por bucket |
 | `FRONTEND_URL`, `CORS_ORIGINS` | públicas | distintas (el origen de su propio frontend, nada más) |
 | `TRUST_PROXY_HOPS` | privada | `1` en los dos |
 | `THROTTLE_*_PER_HOUR` | privadas | defaults |
@@ -309,7 +311,7 @@ Producción usa **Supabase Free, que no tiene backups propios**: esta es la copi
 | Qué | Dónde |
 |---|---|
 | Workflow | `.github/workflows/backup-production.yml`, todas las noches 03:30 (La Paz) y a mano (*Run workflow*) |
-| Qué guarda | `pg_dump` del schema `public` (datos de la app) + `auth.users`/`auth.identities` si el rol lo permite |
+| Qué guarda | `pg_dump` del schema `public` (datos de la app) + `auth.users`/`auth.identities` si el rol lo permite. **No** los archivos de las radiografías, que están en R2 |
 | Cifrado | `age`, con la clave pública de [`deploy/backup/age-recipient.txt`](backup/age-recipient.txt). La privada vive **solo** en el gestor de contraseñas: sin ella no se restaura nada |
 | Destino | Cloudflare R2, bucket `clinica-backups`, `production/AAAA/MM/clinica-<fecha>.tar.age` |
 | Retención | 30 días, con una regla de ciclo de vida del bucket (R2 → bucket → Settings → Object lifecycle rules) |
@@ -350,6 +352,49 @@ datos, conteos idénticos, RLS intacto, dos restauraciones seguidas sin errores)
 **Primer backup real de producción (2026-10-01):** `production/2026/10/clinica-20261001T1400Z.tar.age` (133 KB,
 `public` + `auth`), bajado de R2, descifrado con la clave privada y restaurado en una base local: 47 migraciones,
 36/36 tablas con RLS, catálogos idénticos a producción. `BACKUP_ENABLED=true` desde ese día.
+
+## Radiografías (R2)
+
+Los doctores suben radiografías (JPG, PNG, WebP o PDF, hasta 25 MB) desde la ficha del paciente. El archivo va
+**directo del navegador a R2** con una URL firmada que hace la API: no pasa por Caddy ni por el contenedor.
+La base guarda los datos (fecha, piezas, nota) y R2 los archivos, en
+`patients/<id del paciente>/xrays/<id de la radiografía>/original` y `…/thumbnail`: solo IDs, sin nombres.
+
+| | Staging (y desarrollo local) | Producción |
+|---|---|---|
+| Bucket | `clinica-radiografias-staging` | `clinica-radiografias-production` |
+| Orígenes de CORS | `https://staging.guizadaaliaga.com`, `http://localhost:4200` | `https://guizadaaliaga.com` |
+
+Por cada ambiente, en Cloudflare → R2:
+
+1. Crear el bucket (*Eastern North America*), **privado**: sin dominio público ni `r2.dev`, y sin reglas de ciclo
+   de vida que borren objetos.
+2. Bucket → Settings → CORS policy, con los orígenes de la tabla:
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://staging.guizadaaliaga.com", "http://localhost:4200"],
+       "AllowedMethods": ["GET", "PUT"],
+       "AllowedHeaders": ["Content-Type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+3. Manage API tokens → token *Object Read & Write* limitado a ese bucket. No reusar el de los backups.
+4. Cargar `R2_ENDPOINT` (`https://<id de la cuenta>.r2.cloudflarestorage.com`), `R2_XRAYS_BUCKET`,
+   `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` en el `.env` del servidor y en el gestor de contraseñas, y volver a
+   desplegar para que la API las lea.
+
+- **Orden en producción:** correr *DB migrate* antes del release. La migración `xray_documents_r2` se detiene sin
+  tocar nada si `xray_documents` tiene filas (nunca se usó, tiene que estar vacía).
+- **Sin alguna de las cuatro variables** la sección no aparece en la ficha y el resto sigue igual. Sirve para
+  apagarla.
+- **Eliminar no borra el archivo:** la radiografía deja de verse y se puede deshacer. De R2 solo se borran
+  los archivos que no eran lo que decían ser, al momento, y las subidas que nunca se terminaron, cada noche a las
+  03:45 (La Paz), pasadas 24 horas.
+- **El backup nocturno no incluye los archivos**, solo la base. Perder el bucket es perder las radiografías.
+- **Si una subida falla en el navegador** pero la API responde bien, casi siempre es CORS: el origen tiene que
+  estar escrito exacto, sin barra final.
 
 ## Cloudflare
 

@@ -25,7 +25,8 @@ services:
     # Sin "ports": solo Caddy le habla, por la red clinic-edge.
     networks:
       - clinic-edge
-    # La app no escribe en disco (no hay uploads): filesystem de solo lectura.
+    # La app no escribe en disco (las radiografías van del navegador a R2, sin
+    # pasar por acá): filesystem de solo lectura.
     read_only: true
     tmpfs:
       - /tmp
