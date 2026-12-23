@@ -385,7 +385,8 @@ function partialSummary(saved: number, left: number): string {
     return left === 1 ? 'No se pudo guardar.' : 'No se pudo guardar ninguna.';
   }
   const done = saved === 1 ? 'Se guardó 1.' : `Se guardaron ${saved}.`;
-  return `${done} ${left === 1 ? 'Falta 1.' : `Faltan ${left}.`}`;
+  const missing = left === 1 ? 'Falta 1.' : `Faltan ${left}.`;
+  return `${done} ${missing}`;
 }
 
 /**
