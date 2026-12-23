@@ -4,6 +4,7 @@ import { MyQuotesController } from './my-quotes.controller';
 import { QuotesService } from '../../application/quotes.service';
 import type { PatientsService } from '../../../patients/application/patients.service';
 import type { AuthenticatedUser } from '../../../auth/domain/AuthenticatedUser';
+import type { User } from '../../../auth/domain/User';
 
 describe('controllers de presupuestos', () => {
   const service = {
@@ -63,8 +64,9 @@ describe('controllers de presupuestos', () => {
       expect(service.removeItem).toHaveBeenCalledWith('quote-1', 'item-1');
     });
 
-    it('addPayment pasa tratamientos, medio y notas (CLI-261)', async () => {
-      await controller.addPayment('quote-1', {
+    it('addPayment pasa tratamientos, medio, notas y quién cobró (CLI-261)', async () => {
+      const doctor = { displayName: 'Dra. Ana Ruiz' } as User;
+      await controller.addPayment('quote-1', doctor, {
         lineKeys: ['item-1'],
         paymentMethod: 'cash',
         notes: 'primer pago',
@@ -74,6 +76,7 @@ describe('controllers de presupuestos', () => {
         lineKeys: ['item-1'],
         paymentMethod: 'cash',
         notes: 'primer pago',
+        collectedByName: 'Dra. Ana Ruiz',
       });
     });
   });

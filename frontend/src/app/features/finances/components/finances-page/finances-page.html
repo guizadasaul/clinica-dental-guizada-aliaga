@@ -1,5 +1,10 @@
 <div class="fin" [class.fin--selected]="selectedId()">
-  <app-page-header title="Finanzas" subtitle="Quién debe y cuánto. Primero, quien más debe." />
+  <app-page-header title="Finanzas" subtitle="Quién debe y cuánto. Primero, quien más debe.">
+    <a actions class="fin__receipts" routerLink="/dashboard/finanzas/recibos">
+      <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+      Recibos
+    </a>
+  </app-page-header>
 
   <div class="fin__layout">
     <section class="fin__list" aria-label="Pacientes">

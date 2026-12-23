@@ -489,6 +489,7 @@ describe('QuotesService', () => {
         lineKeys: ['item-1', 'group-1', 'item-1'],
         paymentMethod: 'cash',
         notes: 'primer pago',
+        collectedByName: 'Dra. Ana Ruiz',
       });
 
       expect(mockQuoteRepo.addPayment).toHaveBeenCalledWith('quote-1', {
@@ -499,6 +500,7 @@ describe('QuotesService', () => {
           { quoteItemId: 'item-1', amount: 150 },
           { applicationGroupId: 'group-1', amount: 400 },
         ],
+        collectedByName: 'Dra. Ana Ruiz',
       });
       expect(result).toEqual(updated);
     });
@@ -510,7 +512,11 @@ describe('QuotesService', () => {
 
       expect(mockQuoteRepo.addPayment).toHaveBeenCalledWith(
         'quote-1',
-        expect.objectContaining({ paymentMethod: 'cash', notes: null }),
+        expect.objectContaining({
+          paymentMethod: 'cash',
+          notes: null,
+          collectedByName: null,
+        }),
       );
     });
 

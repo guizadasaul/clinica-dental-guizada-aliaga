@@ -2,7 +2,7 @@ import { Component, input, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { DecimalPipe } from '@angular/common';
-import { provideRouter, Router } from '@angular/router';
+import { provideRouter, Router, RouterLink } from '@angular/router';
 import { NEVER, of, throwError } from 'rxjs';
 import { FinancesPageComponent } from './finances-page';
 import { FinancesService } from '../../services/finances.service';
@@ -39,7 +39,7 @@ function setup(list = of(PATIENTS), inputs: { paciente?: string } = {}) {
     providers: [provideRouter([]), { provide: FinancesService, useValue: finances }],
   });
   TestBed.overrideComponent(FinancesPageComponent, {
-    set: { imports: [PageHeaderComponent, DecimalPipe, FinancePanelStub, PaginationComponent] },
+    set: { imports: [PageHeaderComponent, DecimalPipe, RouterLink, FinancePanelStub, PaginationComponent] },
   });
   const fixture = TestBed.createComponent(FinancesPageComponent);
   if (inputs.paciente) {
@@ -57,6 +57,12 @@ function setup(list = of(PATIENTS), inputs: { paciente?: string } = {}) {
 
 describe('FinancesPageComponent', () => {
   afterEach(() => vi.useRealTimers());
+
+  it('lleva a los recibos guardados', () => {
+    const { root } = setup();
+
+    expect(root.querySelector('.fin__receipts')?.getAttribute('href')).toBe('/dashboard/finanzas/recibos');
+  });
 
   it('lista los pacientes con lo que deben', () => {
     const { root, finances } = setup();

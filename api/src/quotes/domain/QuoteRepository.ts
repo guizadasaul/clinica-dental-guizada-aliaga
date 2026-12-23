@@ -30,6 +30,8 @@ export interface NewPaymentData {
   notes?: string | null;
   /** CLI-261: los tratamientos que cubre el pago (efectivo del doctor). */
   lines?: NewQrChargeLineData[];
+  /** Quién lo cobró, para el recibo. */
+  collectedByName?: string | null;
 }
 
 /**
@@ -76,7 +78,7 @@ export interface IQuoteRepository {
    * recalcula total_amount. null si itemId no existe.
    */
   removeItemGroup(quoteId: string, itemId: string): Promise<Quote | null>;
-  /** Inserta el pago y recalcula total_paid + status en la misma transacción. */
+  /** Inserta el pago, recalcula total_paid + status y emite su recibo, en la misma transacción. */
   addPayment(quoteId: string, data: NewPaymentData): Promise<Quote>;
   createQrCharge(data: NewQrChargeData): Promise<QrCharge>;
   findQrCharge(chargeId: string): Promise<QrCharge | null>;
@@ -88,7 +90,7 @@ export interface IQuoteRepository {
   findPendingQrCharges(): Promise<QrCharge[]>;
   /**
    * pending → paid, crea el pago qr_baneco por el monto del cobro y recalcula
-   * total_paid + status, en una sola transacción. El cambio de estado va
+   * total_paid + status y emite el recibo, en una sola transacción. El cambio de estado va
    * primero con guarda `status = 'pending'`: si ya no estaba pendiente (otra
    * verificación ganó), no hace nada y devuelve null.
    */

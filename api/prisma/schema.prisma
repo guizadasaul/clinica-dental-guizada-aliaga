@@ -392,6 +392,7 @@ model patients {
   tooth_procedures               tooth_procedures[]
   xray_documents                 xray_documents[]
   patient_invites                patient_invites[]
+  receipts                       receipts[]
 
   // Parcial (CLI-184): un documento eliminado se puede volver a registrar.
   @@unique([document_type, dni], map: "patients_document_type_dni_key", where: raw("(deleted_at IS NULL)"))
@@ -470,6 +471,38 @@ model payments {
   quote_item_id  String?           @db.Uuid
   quote_item     quote_items?      @relation("payment_quote_item", fields: [quote_item_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   lines          payment_lines[]
+  receipt        receipts?
+}
+
+/// Copia fija del recibo de cada pago: lo que decía al cobrarse, aunque después
+/// cambien el nombre del paciente o el del tratamiento. La app solo la crea.
+model receipts {
+  payment_id        String   @id @db.Uuid
+  /// El mismo de payments.receipt_number.
+  number            String   @unique @db.VarChar(20)
+  /// Fecha del pago.
+  issued_at         DateTime @db.Timestamptz(6)
+  patient_id        String   @db.Uuid
+  patient_name      String   @db.VarChar(310)
+  /// "CI 1234567-LP"; NULL si la ficha no tenía documento.
+  patient_document  String?  @db.VarChar(40)
+  amount            Decimal  @db.Decimal(10, 2)
+  payment_method    String?  @db.VarChar(50)
+  notes             String?
+  /// [{ treatmentName, toothNumbers, amount }]: suman exactamente `amount`.
+  lines             Json
+  /// Lo que el paciente quedaba debiendo; NULL si no se sabe (pagos anteriores a los recibos).
+  balance_after     Decimal? @db.Decimal(10, 2)
+  /// Quién cobró en efectivo; NULL en los pagos con QR y en los anteriores.
+  collected_by_name String?  @db.VarChar(255)
+  /// Nombre y número en minúsculas y sin tildes, para buscar.
+  search_text       String   @db.VarChar(340)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  payments          payments @relation(fields: [payment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  patients          patients @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([issued_at(sort: Desc)], map: "idx_receipts_issued_at")
+  @@index([patient_id], map: "idx_receipts_patient")
 }
 
 /// CLI-261: qué tratamientos (fila suelta o grupo multi-diente) cubre un pago

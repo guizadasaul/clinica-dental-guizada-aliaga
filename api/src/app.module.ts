@@ -14,6 +14,7 @@ import { PaymentsModule } from './payments/payments.module';
 import { ExchangeRateModule } from './exchange-rate/exchange-rate.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { FinancesModule } from './finances/finances.module';
+import { ReceiptsModule } from './receipts/receipts.module';
 import { TestimonialsModule } from './testimonials/testimonials.module';
 import { DiagnosesModule } from './diagnoses/diagnoses.module';
 import { MedicalConditionsModule } from './medical-conditions/medical-conditions.module';
@@ -47,6 +48,7 @@ import { XraysModule } from './xrays/xrays.module';
     PaymentsModule,
     QuotesModule,
     FinancesModule,
+    ReceiptsModule,
     TestimonialsModule,
     AdminModule,
     ReportsModule,

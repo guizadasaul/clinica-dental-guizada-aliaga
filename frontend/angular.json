@@ -36,6 +36,11 @@
             "polyfills": [
               "@angular/localize/init"
             ],
+            "externalDependencies": [
+              "canvg",
+              "dompurify",
+              "html2canvas"
+            ],
             "styles": [
               "src/styles.scss"
             ]

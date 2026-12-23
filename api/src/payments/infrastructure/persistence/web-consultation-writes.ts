@@ -4,6 +4,7 @@ import {
   recalculateQuote,
 } from '../../../quotes/infrastructure/persistence/quote-writes';
 import { PaymentMethod } from '../../../quotes/domain/PaymentMethod';
+import { issueReceipt } from '../../../receipts/infrastructure/persistence/receipt-writes';
 
 // La consulta reservada y pagada por la web en el presupuesto del paciente
 // (CLI-257). Corre dentro de una transacción ajena: la usan la confirmación
@@ -13,6 +14,9 @@ import { PaymentMethod } from '../../../quotes/domain/PaymentMethod';
 
 export const WEB_CONSULTATION_NOTE = 'Pago de la reserva web';
 export const WEB_CONSULTATION_PROCEDURE_NOTE = 'Consulta reservada por la web';
+
+/** Un pago más viejo que esto lo está sumando el backfill, no la reserva. */
+const RECENT_PAYMENT_MS = 24 * 60 * 60 * 1000;
 
 export interface WebConsultationData {
   appointmentId: string;
@@ -31,7 +35,8 @@ export interface AttachedWebConsultation {
  * Suma la consulta al presupuesto abierto del paciente (el más nuevo pendiente
  * o con pago parcial, la misma regla que registrar un tratamiento fuera del
  * plan, CLI-226) o a uno nuevo; lo deja compartido para que el paciente lo
- * vea, registra el pago aplicado a esa línea y liga la cita con la línea.
+ * vea, registra el pago aplicado a esa línea con su recibo y liga la cita con
+ * la línea.
  */
 export async function attachWebConsultation(
   tx: Prisma.TransactionClient,
@@ -73,7 +78,7 @@ export async function attachWebConsultation(
     },
   ]);
 
-  await tx.payments.create({
+  const payment = await tx.payments.create({
     data: {
       quote_id: quoteId,
       amount: data.amount,
@@ -92,7 +97,10 @@ export async function attachWebConsultation(
     data: { total_paid: Number(paid._sum.amount ?? 0) },
   });
   // Recalcula el total con la línea nueva y, con lo pagado ya al día, el estado.
-  await recalculateQuote(tx, quoteId);
+  const quote = await recalculateQuote(tx, quoteId);
+  await issueReceipt(tx, quote, payment.id, {
+    withBalance: Date.now() - data.paidAt.getTime() < RECENT_PAYMENT_MS,
+  });
 
   await tx.appointments.update({
     where: { id: data.appointmentId },
