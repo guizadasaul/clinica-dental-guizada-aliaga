@@ -115,6 +115,11 @@ export class PatientXraysComponent {
   private closing = false;
   private lastViewed: string | null = null;
   private renewTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Solo vale la respuesta del último pedido: una más vieja que llega tarde
+   * (otro paciente, o la de antes de "Deshacer") mostraría lo que ya no es.
+   */
+  private lastFetch = 0;
 
   constructor() {
     effect(() => {
@@ -165,26 +170,27 @@ export class PatientXraysComponent {
 
   /** Enlaces nuevos: están por vencer, o una imagen no abrió. */
   protected async renew(): Promise<void> {
-    const before = this.state();
     await this.fetch();
-    if (this.state().status === 'error' && before.status === 'ready') {
-      // Sin conexión: sigue lo que ya se veía, y se intenta de nuevo en un rato.
-      this.state.set(before);
-      this.renewIn(RETRY_RENEWAL_MS);
-    }
   }
 
   private async fetch(
     adjust: (data: PatientXrays) => PatientXrays = (data) => data,
   ): Promise<void> {
-    const patientId = this.patientId();
+    this.lastFetch += 1;
+    const id = this.lastFetch;
     try {
-      const data = adjust(await firstValueFrom(this.xraysService.getPatientXrays(patientId)));
-      if (patientId === this.patientId()) {
-        this.show(data);
+      const data = await firstValueFrom(this.xraysService.getPatientXrays(this.patientId()));
+      if (id === this.lastFetch) {
+        this.show(adjust(data));
       }
     } catch {
-      if (patientId === this.patientId()) {
+      if (id !== this.lastFetch) {
+        return;
+      }
+      if (this.data()) {
+        // Sin conexión: sigue lo que ya se veía, y se intenta de nuevo en un rato.
+        this.renewIn(RETRY_RENEWAL_MS);
+      } else {
         this.state.set({ status: 'error' });
       }
     }

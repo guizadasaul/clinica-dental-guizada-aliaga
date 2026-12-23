@@ -3,7 +3,7 @@ import { Component, input, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, Subject, of, throwError } from 'rxjs';
 import { ToastService } from '../../../../shared/services/toast.service';
 import type { PatientXrays, Xray } from '../../models/xray.model';
 import { XraysService } from '../../services/xrays.service';
@@ -343,6 +343,33 @@ describe('PatientXraysComponent', () => {
       expect(service.restore).toHaveBeenCalledWith('p1', 'x1');
       expect(items()).toHaveLength(1);
     });
+  });
+
+  it('deshacer se mantiene aunque la lista de antes llegue tarde', async () => {
+    const { service, settle, viewer, items } = setup(patientXraysFixture(), 'x1');
+    await settle();
+    const late = new Subject<PatientXrays>();
+    service.getPatientXrays.mockReturnValueOnce(late);
+    viewer()!.deleted.emit(xrayFixture());
+    await TestBed.inject(ToastService).undo();
+    await settle();
+    expect(items()).toHaveLength(1);
+
+    late.next(patientXraysFixture({ xrays: [] }));
+    late.complete();
+    await settle();
+    expect(items()).toHaveLength(1);
+  });
+
+  it('si no se puede actualizar después de corregir, el visor y la lista siguen', async () => {
+    const { service, settle, viewer, items, root } = setup(patientXraysFixture(), 'x1');
+    await settle();
+    service.getPatientXrays.mockReturnValue(throwError(() => new Error('sin conexión')));
+    viewer()!.updated.emit(xrayFixture({ toothNumbers: [11] }));
+    await settle();
+    expect(viewer()).toBeDefined();
+    expect(items()[0].textContent).toContain('Pieza 11');
+    expect(root.querySelector('.xrays__error')).toBeNull();
   });
 
   describe('enlaces que vencen', () => {
