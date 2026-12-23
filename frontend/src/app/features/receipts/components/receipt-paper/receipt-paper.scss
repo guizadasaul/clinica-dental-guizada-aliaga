@@ -1,0 +1,93 @@
+// Papel térmico de 80 mm: el cabezal imprime 72 mm. Negro puro y nada por
+// debajo de 9 pt: un gris o un trazo fino salen punteados o no salen.
+:host {
+  display: block;
+  width: 72mm;
+  margin: 0 auto;
+  padding: 4mm 0;
+  background: #fff;
+  color: #000;
+  font-family: var(--font-body);
+  font-size: 10pt;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.paper__logo {
+  display: block;
+  width: 48mm;
+  height: auto;
+  margin: 0 auto 2mm;
+}
+
+.paper__rule {
+  height: 0;
+  margin: 2.5mm 0;
+  border: 0;
+  border-top: 0.35mm solid #000;
+}
+
+.paper__center,
+.paper__text,
+.paper__heading,
+.paper__row {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.paper__center {
+  font-size: 9pt;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.paper__heading {
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+.paper__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3mm;
+  // Una línea nunca queda partida entre dos hojas.
+  break-inside: avoid;
+}
+
+.paper__row + .paper__row,
+.paper__row + .paper__text {
+  margin-top: 1mm;
+}
+
+.paper__label {
+  min-width: 0;
+}
+
+// "Cobrado por" va entero: si algo baja de renglón, que sea el nombre.
+.paper__label--short {
+  flex-shrink: 0;
+}
+
+.paper__detail {
+  display: block;
+  font-size: 9pt;
+}
+
+.paper__value {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+// Un nombre largo baja de renglón; un monto no se parte nunca.
+.paper__value--text {
+  flex-shrink: 1;
+  white-space: normal;
+}
+
+.paper__row--total {
+  font-size: 13pt;
+  font-weight: 700;
+}
