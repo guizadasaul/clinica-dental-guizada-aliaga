@@ -1,7 +1,10 @@
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import { MyQuoteComponent } from './my-quote';
+import { ReceiptDialogComponent } from '../../../receipts/components/receipt-dialog/receipt-dialog';
+import { provideReceiptDialogFakes } from '../../../receipts/testing/receipt-dialog.fakes';
 import { QuotesService } from '../../services/quotes.service';
 import type { Payment, Quote, QuoteLine } from '../../models/quote.model';
 import type { QrCharge } from '../../../finances/models/finance.model';
@@ -72,7 +75,7 @@ function setup(response: Observable<Quote[]>, pending: Observable<QrCharge | nul
   };
   TestBed.configureTestingModule({
     imports: [MyQuoteComponent],
-    providers: [{ provide: QuotesService, useValue: service }],
+    providers: [{ provide: QuotesService, useValue: service }, provideReceiptDialogFakes()],
   });
   const fixture = TestBed.createComponent(MyQuoteComponent);
   fixture.detectChanges();
@@ -166,6 +169,22 @@ describe('MyQuoteComponent', () => {
     const details = root.querySelectorAll('.mq__payment-detail');
     expect(details[0].querySelector('.mq__notes')?.textContent).toContain('Pago con QR');
     expect(details[1].querySelector('.mq__covered')?.textContent).toContain('Tratamiento de conducto (Bs. 300,00)');
+  });
+
+  it('"Ver recibo" abre el suyo de ese pago', () => {
+    const { root, fixture } = setup(of([quote({ payments: [pay('p1', 300, '2026-09-20T15:00:00Z')] })]));
+    const dialog = () =>
+      fixture.debugElement.query(By.directive(ReceiptDialogComponent))?.componentInstance as ReceiptDialogComponent | undefined;
+    expect(dialog()).toBeUndefined();
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Ver recibo REC-p1"]')!.click();
+    fixture.detectChanges();
+    expect(dialog()!.paymentId()).toBe('p1');
+    expect(dialog()!.mine()).toBe(true);
+
+    dialog()!.closed.emit();
+    fixture.detectChanges();
+    expect(dialog()).toBeUndefined();
   });
 
   it('las tarjetas suman todos los presupuestos y cada uno lleva su fecha', () => {
