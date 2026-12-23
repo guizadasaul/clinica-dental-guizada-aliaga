@@ -388,14 +388,28 @@ function partialSummary(saved: number, left: number): string {
   return `${done} ${left === 1 ? 'Falta 1.' : `Faltan ${left}.`}`;
 }
 
-/** Un 422 descarta el archivo en la API: hay que volver a subirlo. */
+/**
+ * 422: la API descartó el archivo. 404: quedó más de un día sin guardar y la
+ * limpieza lo borró. En los dos casos hay que volver a subirlo.
+ */
 function completeFailure(error: unknown): Partial<UploadItem> {
-  const rejected = error instanceof HttpErrorResponse && error.status === 422;
-  return rejected
-    ? {
-        status: 'failed',
-        xrayId: null,
-        error: 'El archivo llegó incompleto o no es una imagen o un PDF válido.',
-      }
-    : { status: 'failed', error: 'No se pudo guardar. Revisa tu conexión y vuelve a intentarlo.' };
+  const status = error instanceof HttpErrorResponse ? error.status : 0;
+  if (status === 422) {
+    return {
+      status: 'failed',
+      xrayId: null,
+      error: 'El archivo llegó incompleto o no es una imagen o un PDF válido.',
+    };
+  }
+  if (status === 404) {
+    return {
+      status: 'failed',
+      xrayId: null,
+      error: 'Pasó mucho tiempo sin guardar. Vuelve a intentarlo.',
+    };
+  }
+  return {
+    status: 'failed',
+    error: 'No se pudo guardar. Revisa tu conexión y vuelve a intentarlo.',
+  };
 }

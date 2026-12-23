@@ -220,6 +220,17 @@ describe('XrayUploadComponent', () => {
     expect(root.querySelector('.upload')).toBeNull();
   });
 
+  it('si la limpieza ya borró la subida, Guardar la sube otra vez', async () => {
+    const { add, service, root, save } = setup();
+    await add(pdf());
+    service.complete.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    await save();
+    expect(root.querySelector('.upload__error')?.textContent).toContain('Pasó mucho tiempo');
+    await save();
+    expect(service.startUploads).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('.upload')).toBeNull();
+  });
+
   it('con una fecha futura, una pieza a medias o HTML en la nota no guarda', async () => {
     const { add, service, root, save, fixture } = setup();
     await add(pdf());
