@@ -60,6 +60,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get payments() {
     return this._client.payments;
   }
+  get receipts() {
+    return this._client.receipts;
+  }
   get quote_qr_charges() {
     return this._client.quote_qr_charges;
   }

@@ -10,6 +10,7 @@ import {
   insertQuoteItems,
   recalculateQuote,
 } from '../src/quotes/infrastructure/persistence/quote-writes';
+import { issueMissingReceipts } from '../src/receipts/infrastructure/persistence/receipt-writes';
 
 /**
  * Datos de muestra para staging y la base local (CLI-202): 3 doctores, 15
@@ -792,6 +793,7 @@ async function createQuote(
     where: { id: quote.id },
     data: { total_amount: total, total_paid: totalPaid, status },
   });
+  await issueMissingReceipts(prisma, quote.id);
 
   // Lo realizado: completo si está pagado, una parte si es pago parcial y, en
   // los pendientes, a veces algo hecho que todavía se debe (CLI-221).

@@ -14,6 +14,8 @@ import { QuotesService } from '../../application/quotes.service.js';
 import { SupabaseAuthGuard } from '../../../auth/infrastructure/SupabaseAuthGuard.js';
 import { RolesGuard } from '../../../auth/infrastructure/RolesGuard.js';
 import { Roles } from '../../../auth/infrastructure/roles.decorator.js';
+import { CurrentAppUser } from '../../../auth/infrastructure/CurrentAppUserDecorator.js';
+import type { User } from '../../../auth/domain/User.js';
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
 import { AddQuoteItemDto } from './dto/add-quote-item.dto.js';
 import { AddPaymentDto } from './dto/add-payment.dto.js';
@@ -60,12 +62,14 @@ export class QuotesController {
   @HttpCode(HttpStatus.CREATED)
   addPayment(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAppUser() appUser: User,
     @Body() dto: AddPaymentDto,
   ) {
     return this.quotesService.addPayment(id, {
       lineKeys: dto.lineKeys,
       paymentMethod: dto.paymentMethod,
       notes: dto.notes,
+      collectedByName: appUser.displayName,
     });
   }
 }

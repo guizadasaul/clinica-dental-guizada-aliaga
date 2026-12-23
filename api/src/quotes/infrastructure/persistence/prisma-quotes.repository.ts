@@ -20,6 +20,7 @@ import {
   insertQuoteItems,
   recalculateQuote,
 } from './quote-writes.js';
+import { issueReceipt } from '../../../receipts/infrastructure/persistence/receipt-writes.js';
 
 @Injectable()
 export class PrismaQuotesRepository implements IQuoteRepository {
@@ -115,7 +116,7 @@ export class PrismaQuotesRepository implements IQuoteRepository {
 
   async addPayment(quoteId: string, data: NewPaymentData): Promise<Quote> {
     return this.prisma.transaction(async (tx) => {
-      await tx.payments.create({
+      const payment = await tx.payments.create({
         data: {
           quote_id: quoteId,
           amount: data.amount,
@@ -132,7 +133,11 @@ export class PrismaQuotesRepository implements IQuoteRepository {
           }),
         },
       });
-      return this.recalculatePaymentsAndReturn(tx, quoteId);
+      const quote = await this.recalculatePaymentsAndReturn(tx, quoteId);
+      await issueReceipt(tx, quote, payment.id, {
+        collectedByName: data.collectedByName,
+      });
+      return quote;
     });
   }
 
@@ -226,7 +231,12 @@ export class PrismaQuotesRepository implements IQuoteRepository {
         where: { id: chargeId },
         data: { payment_id: payment.id },
       });
-      return this.recalculatePaymentsAndReturn(tx, charge.quote_id);
+      const quote = await this.recalculatePaymentsAndReturn(
+        tx,
+        charge.quote_id,
+      );
+      await issueReceipt(tx, quote, payment.id);
+      return quote;
     });
   }
 

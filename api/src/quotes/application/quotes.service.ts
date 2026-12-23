@@ -36,6 +36,8 @@ interface AddPaymentInput {
   lineKeys: string[];
   paymentMethod?: string;
   notes?: string;
+  /** El doctor que lo cobró: su nombre va en el recibo. */
+  collectedByName?: string | null;
 }
 
 @Injectable()
@@ -141,6 +143,7 @@ export class QuotesService {
       paymentMethod: data.paymentMethod ?? PaymentMethod.CASH,
       notes: data.notes ?? null,
       lines,
+      collectedByName: data.collectedByName ?? null,
     });
   }
 
