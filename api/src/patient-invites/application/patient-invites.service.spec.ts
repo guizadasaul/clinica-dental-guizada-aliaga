@@ -368,13 +368,13 @@ describe('PatientInvitesService', () => {
       mockInviteRepo.findTokenStatus.mockResolvedValue({
         valid: true,
         kind: 'patient',
-        phone: '+59177842665',
+        phone: '+59175550198',
       });
 
       expect(await service.checkStatus('tok')).toEqual({
         valid: true,
         kind: 'patient',
-        phoneHint: '665',
+        phoneHint: '198',
       });
     });
 
@@ -382,7 +382,7 @@ describe('PatientInvitesService', () => {
       mockInviteRepo.findTokenStatus.mockResolvedValue({
         valid: false,
         kind: 'patient',
-        phone: '+59177842665',
+        phone: '+59175550198',
       });
 
       expect(await service.checkStatus('tok')).toEqual({
@@ -397,12 +397,12 @@ describe('PatientInvitesService', () => {
       mockInviteRepo.findTokenStatus.mockResolvedValue({
         valid: true,
         kind: 'patient',
-        phone: '+59177842665',
+        phone: '+59175550198',
       });
 
       expect(await service.registrationTarget('tok')).toEqual({
         valid: true,
-        phone: '+59177842665',
+        phone: '+59175550198',
       });
     });
 

@@ -46,7 +46,7 @@ function createFakeSupabaseClient() {
 const BACKEND_USER = {
   id: 'u-1',
   authUserId: 'user-1',
-  email: 'sistemaamigos9@gmail.com',
+  email: 'paciente@example.com',
   role: 'odontologist' as const,
   displayName: 'Sistema Amigos',
   phone: null,
@@ -172,7 +172,7 @@ describe('AuthService', () => {
     expect(service.currentUser()).toMatchObject({
       id: 'u-1',
       role: 'odontologist',
-      email: 'sistemaamigos9@gmail.com',
+      email: 'paciente@example.com',
       displayName: 'Dra. Ana Pérez',
     });
     httpMock.verify();

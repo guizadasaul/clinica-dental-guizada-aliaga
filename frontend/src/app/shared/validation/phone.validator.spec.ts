@@ -33,26 +33,26 @@ describe('DEFAULT_COUNTRY / PRIORITY_COUNTRIES', () => {
 describe('callingCodeFor / toE164', () => {
   it('arma el E.164 a partir del indicativo y el número nacional', () => {
     expect(callingCodeFor('BO')).toBe('591');
-    expect(toE164(callingCodeFor('BO'), '77842665')).toBe('+59177842665');
+    expect(toE164(callingCodeFor('BO'), '75550198')).toBe('+59175550198');
   });
 });
 
 describe('validateNationalPhone', () => {
-  // "77842665" es el único users.phone real cargado en la base (sin el +591) —
+  // "75550198" es el único users.phone real cargado en la base (sin el +591) —
   // verificado contra los datos reales, ver phone.util.spec.ts para el otro lado.
   it('acepta el número boliviano real de 8 dígitos', () => {
-    const result = validateNationalPhone('77842665', 'BO');
+    const result = validateNationalPhone('75550198', 'BO');
     expect(result.valid).toBe(true);
   });
 
   it('rechaza 7 dígitos como TOO_SHORT', () => {
-    const result = validateNationalPhone('7784266', 'BO');
+    const result = validateNationalPhone('7555019', 'BO');
     expect(result.valid).toBe(false);
     expect(result.lengthIssue).toBe('TOO_SHORT');
   });
 
   it('rechaza 9 dígitos', () => {
-    const result = validateNationalPhone('777842665', 'BO');
+    const result = validateNationalPhone('775550198', 'BO');
     expect(result.valid).toBe(false);
   });
 

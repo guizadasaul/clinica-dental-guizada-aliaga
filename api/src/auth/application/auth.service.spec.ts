@@ -400,7 +400,7 @@ describe('AuthService', () => {
     it('rejects a phone different from the ficha phone, saying which one to use, and creates nothing', async () => {
       mockPatientInvitesService.registrationTarget.mockResolvedValue({
         valid: true,
-        phone: '+59177842665',
+        phone: '+59175550198',
       });
 
       const attempt = service.registerWithPhone(
@@ -410,7 +410,7 @@ describe('AuthService', () => {
       );
 
       await expect(attempt).rejects.toThrow(UnprocessableEntityException);
-      await expect(attempt).rejects.toThrow('terminado en 665');
+      await expect(attempt).rejects.toThrow('terminado en 198');
       expect(mockSupabaseAdminService.createPhoneUser).not.toHaveBeenCalled();
     });
 
