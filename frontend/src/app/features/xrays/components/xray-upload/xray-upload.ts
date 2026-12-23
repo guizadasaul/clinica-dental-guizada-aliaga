@@ -358,7 +358,7 @@ export class XrayUploadComponent {
   }
 
   private has(key: number): boolean {
-    return this.find(key) !== undefined;
+    return this.items().some((i) => i.key === key);
   }
 
   private patch(key: number, changes: Partial<UploadItem>): void {
