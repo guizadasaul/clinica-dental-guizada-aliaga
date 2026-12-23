@@ -1,0 +1,441 @@
+@use 'panel';
+@use 'breakpoints' as bp;
+
+// Fondo casi negro: una placa se lee mejor sin luz alrededor. Los datos van
+// aparte, sobre blanco, como el resto del panel.
+$viewer-bg: #141316;
+$viewer-line: rgb(255 255 255 / 0.16);
+
+.viewer {
+  display: none;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 20rem;
+  grid-template-areas:
+    'bar bar'
+    'main panel';
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: $viewer-bg;
+  color: #fff;
+  font-family: var(--font-body);
+  transition:
+    opacity 200ms var(--ease-out-strong),
+    transform 200ms var(--ease-out-strong);
+
+  &[open] {
+    display: grid;
+  }
+
+  @include bp.down(lg) {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    grid-template-areas:
+      'bar'
+      'main'
+      'panel';
+  }
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity 200ms ease;
+
+    @starting-style {
+      transform: none;
+    }
+  }
+}
+
+.viewer__bar {
+  display: flex;
+  grid-area: bar;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-3) var(--space-2)
+    var(--space-5);
+  border-bottom: 1px solid $viewer-line;
+}
+
+.viewer__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-4);
+  min-width: 0;
+}
+
+.viewer__title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.viewer__position {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: rgb(255 255 255 / 0.72);
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: none;
+  color: #fff;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.35;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:enabled {
+      background: rgb(255 255 255 / 0.12);
+    }
+  }
+}
+
+// ─── La imagen ──────────────────────────────────────────────────────────────
+
+.viewer__main {
+  position: relative;
+  grid-area: main;
+  min-height: 0;
+  overflow: hidden;
+}
+
+// Los controles tienen su franja abajo: nada tapa la imagen, ni en los bordes.
+$controls-height: 68px;
+
+.viewer__stage {
+  position: absolute;
+  inset: 0 0 $controls-height;
+  overflow: hidden;
+  // Los dedos acercan y mueven la imagen, no la página.
+  touch-action: none;
+}
+
+.viewer__stage--zoomed {
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.viewer__image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.viewer__image--smooth {
+  transition: transform 160ms var(--ease-out-strong);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+.viewer__image--hidden {
+  visibility: hidden;
+}
+
+.viewer__state {
+  position: absolute;
+  inset: 0 0 $controls-height;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--font-size-base);
+
+  p {
+    margin: 0;
+  }
+}
+
+.viewer__zoom {
+  position: absolute;
+  bottom: 11px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid $viewer-line;
+  border-radius: var(--radius-full);
+  transform: translateX(-50%);
+}
+
+.viewer__fit {
+  min-width: 4rem;
+  height: 44px;
+  border: none;
+  background: none;
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.viewer__nav {
+  position: absolute;
+  bottom: 12px;
+}
+
+.viewer__nav--previous {
+  left: var(--space-3);
+}
+
+.viewer__nav--next {
+  right: var(--space-3);
+}
+
+.viewer__pdf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  height: calc(100% - #{$controls-height});
+  padding: 0 var(--space-5);
+  text-align: center;
+
+  .material-symbols-outlined {
+    font-size: 4rem;
+  }
+}
+
+.viewer__pdf-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.viewer__pdf-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+}
+
+// ─── Sus datos ──────────────────────────────────────────────────────────────
+
+.viewer__panel {
+  display: flex;
+  flex-direction: column;
+  grid-area: panel;
+  gap: var(--space-5);
+  padding: var(--space-5);
+  background: #fff;
+  color: var(--color-text);
+  overflow-y: auto;
+
+  @include bp.down(lg) {
+    gap: var(--space-3);
+    max-height: 55dvh;
+    padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  }
+}
+
+.viewer__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+
+  dt {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  // Pieza y fecha ya están en el título: en el celular el lugar es para la imagen.
+  @include bp.down(lg) {
+    > :not(.viewer__fact--notes) {
+      display: none;
+    }
+
+    &:not(:has(.viewer__fact--notes)) {
+      display: none;
+    }
+  }
+}
+
+.viewer__fact--notes dd {
+  font-weight: 400;
+}
+
+.viewer__actions {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--space-2);
+
+  @include bp.down(lg) {
+    flex-flow: row wrap;
+  }
+}
+
+.viewer__btn {
+  @extend %press;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+}
+
+// En el celular entran los tres en una fila.
+.viewer__actions .viewer__btn {
+  @include bp.down(sm) {
+    flex: 1 1 auto;
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+  }
+}
+
+.viewer__btn--primary {
+  border-color: var(--color-navy);
+  background: var(--color-navy);
+  color: #fff;
+}
+
+// Eliminar, aparte de las demás para no tocarlo sin querer.
+.viewer__btn--danger {
+  margin-top: auto;
+  border-color: transparent;
+  color: var(--color-error);
+
+  @include bp.down(lg) {
+    margin-top: 0;
+    margin-left: auto;
+  }
+}
+
+.viewer__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.viewer__form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.viewer__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.viewer__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.viewer__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-gray-400);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+
+  &:focus {
+    border-color: var(--color-text);
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.viewer__input--error {
+  border-color: var(--color-error);
+}
+
+.viewer__error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+}

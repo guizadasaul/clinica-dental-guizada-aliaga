@@ -18,9 +18,11 @@ import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-head
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
 import { telHref, whatsappHref } from '../../../../shared/utils/contact-links.util';
 import { PanelTitleStrategy } from '../../../../shared/services/panel-title.strategy';
+import type { HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
 import type { PatientAppointment } from '../../../appointments/models/appointment.model';
 import { PatientFinancePanelComponent } from '../../../finances/components/patient-finance-panel/patient-finance-panel';
+import { PatientXraysComponent } from '../../../xrays/components/patient-xrays/patient-xrays';
 import { TreatmentHistoryComponent } from '../../../treatments/components/treatment-history/treatment-history';
 import { ClinicalRecordViewComponent } from '../clinical-record-view/clinical-record-view';
 import type { PatientWithUser } from '../../models/patient.model';
@@ -42,7 +44,8 @@ type NextState = { status: 'loading' } | { status: 'ready'; next: PatientAppoint
  * La ficha de un paciente (/dashboard/pacientes/:id): lo que el doctor hace
  * con él, en un solo lugar. Arriba, llamar o escribirle, su próxima cita y
  * cuánto debe; después, las acciones (registrar tratamiento, agendar, cobrar,
- * presupuesto) y, debajo, sus pagos, sus tratamientos y la historia clínica.
+ * presupuesto) y, debajo, sus radiografías, sus pagos, sus tratamientos y la
+ * historia clínica.
  * Antes cada cosa era una pantalla suelta sin el nombre del paciente.
  */
 @Component({
@@ -54,6 +57,7 @@ type NextState = { status: 'loading' } | { status: 'ready'; next: PatientAppoint
     RouterLink,
     PageHeaderComponent,
     WhatsappIconComponent,
+    PatientXraysComponent,
     PatientFinancePanelComponent,
     TreatmentHistoryComponent,
     ClinicalRecordViewComponent,
@@ -61,14 +65,17 @@ type NextState = { status: 'loading' } | { status: 'ready'; next: PatientAppoint
   templateUrl: './patient-detail.html',
   styleUrl: './patient-detail.scss',
 })
-export class PatientDetailComponent {
+export class PatientDetailComponent implements HasUnsavedChanges {
   private readonly router = inject(Router);
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly titles = inject(PanelTitleStrategy);
 
   /** La ficha con su cuenta, del resolver de la ruta. */
   readonly record = input.required<PatientWithUser>();
+  /** ?radiografia=: la radiografía abierta en el visor. */
+  readonly radiografia = input<string>();
 
+  private readonly xrays = viewChild(PatientXraysComponent);
   private readonly financePanel = viewChild<PatientFinancePanelComponent>('financePanel');
   private readonly paymentsSection = viewChild<ElementRef<HTMLElement>>('payments');
 
@@ -112,11 +119,18 @@ export class PatientDetailComponent {
   });
 
   constructor() {
-    // La pestaña del navegador dice de quién es la ficha.
+    // La pestaña del navegador dice de quién es la ficha. Abrir o cerrar una
+    // radiografía cambia la URL, y el router vuelve a poner el título de la ruta.
     effect(() => {
       const name = this.name();
+      this.radiografia();
       untracked(() => this.titles.setPageTitle(name));
     });
+  }
+
+  /** Radiografías elegidas y sin guardar: salir de la ficha avisa. */
+  hasUnsavedChanges(): boolean {
+    return this.xrays()?.hasUnsavedChanges() ?? false;
   }
 
   protected backToList(): void {

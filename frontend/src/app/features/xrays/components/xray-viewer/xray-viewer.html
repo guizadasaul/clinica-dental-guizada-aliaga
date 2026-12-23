@@ -1,0 +1,233 @@
+<dialog
+  #dialog
+  class="viewer"
+  aria-labelledby="xray-viewer-title"
+  (cancel)="onCancel($event)"
+  (close)="closed.emit()"
+>
+  <header class="viewer__bar">
+    <div class="viewer__heading">
+      <h2 id="xray-viewer-title" class="viewer__title">{{ label() }}</h2>
+      @if (xrays().length > 1) {
+        <p class="viewer__position">{{ position() }}</p>
+      }
+    </div>
+    <button type="button" class="viewer__icon-btn" aria-label="Cerrar" (click)="closed.emit()">
+      <span class="material-symbols-outlined" aria-hidden="true">close</span>
+    </button>
+  </header>
+
+  <div class="viewer__main">
+    @if (isPdf()) {
+      <div class="viewer__pdf">
+        <span class="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span>
+        <p class="viewer__pdf-name">{{ xray().fileName }}</p>
+        <a
+          class="viewer__pdf-open"
+          [href]="xray().fileUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Abrir PDF
+          <span class="visually-hidden">(en otra pestaña)</span>
+        </a>
+      </div>
+    } @else {
+      <div
+        #stage
+        class="viewer__stage"
+        [class.viewer__stage--zoomed]="view().scale > 1"
+        (wheel)="onWheel($event)"
+        (pointerdown)="onPointerDown($event)"
+        (pointermove)="onPointerMove($event)"
+        (pointerup)="onPointerEnd($event)"
+        (pointercancel)="onPointerEnd($event)"
+      >
+        <!-- crossorigin: sin él, la copia que guarda el navegador no sirve para descargarla después. -->
+        @for (url of [fileUrl()]; track url) {
+          <img
+            class="viewer__image"
+            crossorigin="anonymous"
+            draggable="false"
+            [class.viewer__image--smooth]="smooth()"
+            [class.viewer__image--hidden]="imageState() !== 'ready'"
+            [src]="url"
+            [alt]="'Radiografía: ' + label()"
+            [style.transform]="transform()"
+            (load)="imageState.set('ready')"
+            (error)="imageState.set('error')"
+          />
+        }
+      </div>
+      @if (imageState() === 'loading') {
+        <p class="viewer__state" aria-busy="true">Cargando radiografía...</p>
+      }
+      @if (imageState() === 'error') {
+        <div class="viewer__state" role="alert">
+          <p>No se pudo abrir la radiografía.</p>
+          <button type="button" class="viewer__btn" (click)="reloadRequested.emit()">
+            Reintentar
+          </button>
+        </div>
+      }
+      <fieldset class="viewer__zoom" [disabled]="imageState() !== 'ready'">
+        <legend class="visually-hidden">Acercar la imagen</legend>
+        <button
+          type="button"
+          class="viewer__icon-btn"
+          aria-label="Alejar"
+          [disabled]="view().scale <= 1"
+          (click)="zoomOut()"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+        </button>
+        <button
+          type="button"
+          class="viewer__fit"
+          [attr.aria-label]="'Ver entera, ahora al ' + zoomPercent() + ' %'"
+          [disabled]="view().scale <= 1"
+          (click)="fit()"
+        >
+          {{ zoomPercent() }} %
+        </button>
+        <button
+          type="button"
+          class="viewer__icon-btn"
+          aria-label="Acercar"
+          [disabled]="view().scale >= maxScale"
+          (click)="zoomIn()"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">add</span>
+        </button>
+      </fieldset>
+    }
+
+    @if (xrays().length > 1 && !editing()) {
+      <button
+        type="button"
+        class="viewer__icon-btn viewer__nav viewer__nav--previous"
+        aria-label="Anterior"
+        [disabled]="!previous()"
+        (click)="show(previous())"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+      </button>
+      <button
+        type="button"
+        class="viewer__icon-btn viewer__nav viewer__nav--next"
+        aria-label="Siguiente"
+        [disabled]="!next()"
+        (click)="show(next())"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+      </button>
+    }
+  </div>
+
+  <aside class="viewer__panel" aria-label="Datos de la radiografía">
+    @if (editing()) {
+      <form class="viewer__form" novalidate (submit)="save($event)">
+        <div class="viewer__field">
+          <label class="viewer__label" for="xray-edit-date">Fecha en que se tomó</label>
+          <input
+            id="xray-edit-date"
+            type="date"
+            class="viewer__input"
+            [class.viewer__input--error]="takenDate.showError()"
+            [max]="today"
+            [value]="takenDate.value()"
+            [attr.aria-invalid]="takenDate.showError() || null"
+            [attr.aria-describedby]="takenDate.showError() ? 'xray-edit-date-error' : null"
+            (input)="takenDate.set(inputValue($event))"
+            (blur)="takenDate.markTouched()"
+          />
+          @if (takenDate.showError()) {
+            <p id="xray-edit-date-error" class="viewer__error" role="alert">
+              {{ takenDate.error() }}
+            </p>
+          }
+        </div>
+        <app-tooth-numbers-input
+          inputId="xray-edit-teeth"
+          label="Piezas (opcional)"
+          hint="Déjalo vacío si es de toda la boca."
+          [(teeth)]="draftTeeth"
+          [(problem)]="teethProblem"
+        />
+        <div class="viewer__field">
+          <label class="viewer__label" for="xray-edit-notes">Nota (opcional)</label>
+          <input
+            id="xray-edit-notes"
+            type="text"
+            class="viewer__input"
+            [class.viewer__input--error]="notes.showError()"
+            [attr.maxlength]="notesMax"
+            [value]="notes.value()"
+            [attr.aria-invalid]="notes.showError() || null"
+            [attr.aria-describedby]="notes.showError() ? 'xray-edit-notes-error' : null"
+            (input)="notes.set(inputValue($event))"
+            (blur)="notes.markTouched()"
+          />
+          @if (notes.showError()) {
+            <p id="xray-edit-notes-error" class="viewer__error" role="alert">{{ notes.error() }}</p>
+          }
+        </div>
+        @if (error()) {
+          <p class="viewer__error" role="alert">{{ error() }}</p>
+        }
+        <div class="viewer__form-actions">
+          <button type="submit" class="viewer__btn viewer__btn--primary" [disabled]="busy()">
+            {{ busy() === 'save' ? 'Guardando...' : 'Guardar cambios' }}
+          </button>
+          <button
+            type="button"
+            class="viewer__btn"
+            [disabled]="busy()"
+            (click)="editing.set(false)"
+          >
+            Cancelar
+          </button>
+        </div>
+      </form>
+    } @else {
+      <dl class="viewer__facts">
+        <div>
+          <dt>Piezas</dt>
+          <dd>{{ teeth() }}</dd>
+        </div>
+        <div>
+          <dt>Tomada el</dt>
+          <dd>{{ takenOn() }}</dd>
+        </div>
+        @if (xray().notes; as text) {
+          <div class="viewer__fact--notes">
+            <dt>Nota</dt>
+            <dd>{{ text }}</dd>
+          </div>
+        }
+      </dl>
+      @if (error()) {
+        <p class="viewer__error" role="alert">{{ error() }}</p>
+      }
+      <div class="viewer__actions">
+        <button type="button" class="viewer__btn" [disabled]="busy()" (click)="edit()">
+          <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+          Editar datos
+        </button>
+        <button type="button" class="viewer__btn" [disabled]="busy()" (click)="download()">
+          <span class="material-symbols-outlined" aria-hidden="true">download</span>
+          {{ busy() === 'download' ? 'Descargando...' : 'Descargar' }}
+        </button>
+        <button
+          type="button"
+          class="viewer__btn viewer__btn--danger"
+          [disabled]="busy()"
+          (click)="delete()"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+          {{ busy() === 'delete' ? 'Eliminando...' : 'Eliminar' }}
+        </button>
+      </div>
+    }
+  </aside>
+</dialog>

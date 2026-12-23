@@ -38,6 +38,7 @@ export const doctorRoutes: Routes = [
     title: 'Ficha del paciente',
     data: { page: true },
     resolve: { record: patientRecordResolver },
+    canDeactivate: [unsavedChangesGuard],
     loadComponent: () =>
       import('../../patients/components/patient-detail/patient-detail').then((c) => c.PatientDetailComponent),
   },

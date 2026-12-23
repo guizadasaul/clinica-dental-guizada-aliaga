@@ -1,0 +1,160 @@
+<input
+  #picker
+  type="file"
+  class="upload__picker"
+  multiple
+  tabindex="-1"
+  aria-label="Elegir radiografías"
+  [accept]="accept"
+  (change)="onPicked($event)"
+/>
+
+@if (items().length > 0) {
+  <section class="upload" aria-labelledby="xray-upload-title">
+    <h3 id="xray-upload-title" class="upload__title">Subir radiografías</h3>
+
+    @if (pending().length > 0) {
+      <div class="upload__field upload__field--date">
+        <label class="upload__label" for="xray-upload-date">
+          Fecha en que se {{ pending().length === 1 ? 'tomó' : 'tomaron' }}
+        </label>
+        <input
+          id="xray-upload-date"
+          type="date"
+          class="upload__input"
+          [class.upload__input--error]="takenDate.showError()"
+          [max]="today"
+          [value]="takenDate.value()"
+          [disabled]="saving()"
+          [attr.aria-invalid]="takenDate.showError() || null"
+          [attr.aria-describedby]="takenDate.showError() ? 'xray-upload-date-error' : null"
+          (input)="onDate($event)"
+          (blur)="takenDate.markTouched()"
+        />
+        @if (takenDate.showError()) {
+          <p id="xray-upload-date-error" class="upload__error" role="alert">
+            {{ takenDate.error() }}
+          </p>
+        }
+      </div>
+    }
+
+    <ul class="upload__items">
+      @for (item of items(); track item.key) {
+        <li class="upload__item">
+          <div class="upload__preview">
+            @if (item.previewUrl; as url) {
+              <img [src]="url" alt="" />
+            } @else {
+              <span class="material-symbols-outlined" aria-hidden="true">
+                {{ item.file.type === 'application/pdf' ? 'picture_as_pdf' : 'image' }}
+              </span>
+            }
+          </div>
+
+          <div class="upload__head">
+            <p class="upload__name">{{ item.file.name }}</p>
+            @switch (item.status) {
+              @case ('uploading') {
+                <div class="upload__progress">
+                  <progress
+                    max="100"
+                    [value]="item.progress"
+                    [attr.aria-label]="'Avance de ' + item.file.name"
+                  ></progress>
+                  <span class="upload__status">{{ item.progress }} %</span>
+                </div>
+              }
+              @case ('uploaded') {
+                <p class="upload__status">Lista para guardar</p>
+              }
+              @default {
+                <p class="upload__error" role="alert">{{ item.error }}</p>
+              }
+            }
+            @if (item.status === 'failed') {
+              <button
+                type="button"
+                class="upload__retry"
+                [disabled]="saving()"
+                (click)="retry(item)"
+              >
+                Reintentar
+              </button>
+            }
+          </div>
+
+          <button
+            type="button"
+            class="upload__remove"
+            [disabled]="saving()"
+            [attr.aria-label]="'Quitar ' + item.file.name"
+            (click)="remove(item)"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+
+          @if (item.status !== 'rejected') {
+            <div class="upload__details">
+              <app-tooth-numbers-input
+                [inputId]="'xray-teeth-' + item.key"
+                label="Piezas (opcional)"
+                [hint]="$first ? 'Déjalo vacío si es de toda la boca.' : ''"
+                [disabled]="saving()"
+                [teeth]="item.teeth"
+                [problem]="item.teethProblem"
+                (teethChange)="setTeeth(item.key, $event)"
+                (problemChange)="setTeethProblem(item.key, $event)"
+              />
+              <div class="upload__field">
+                <label class="upload__label" for="{{ 'xray-notes-' + item.key }}"
+                  >Nota (opcional)</label
+                >
+                <input
+                  type="text"
+                  class="upload__input"
+                  [class.upload__input--error]="notesError(item)"
+                  [id]="'xray-notes-' + item.key"
+                  [attr.maxlength]="notesMax"
+                  [value]="item.notes"
+                  [disabled]="saving()"
+                  [attr.aria-invalid]="notesError(item) ? true : null"
+                  (input)="onNotes(item.key, $event)"
+                />
+                @if (notesError(item); as error) {
+                  <p class="upload__error" role="alert">{{ error }}</p>
+                }
+              </div>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+
+    <output class="upload__summary">{{ summary() }}</output>
+
+    <div class="upload__actions">
+      @if (pending().length > 0) {
+        <button
+          type="button"
+          class="upload__btn upload__btn--primary"
+          [disabled]="saving()"
+          (click)="save()"
+        >
+          {{ saveLabel() }}
+        </button>
+      }
+      <button type="button" class="upload__btn" [disabled]="saving()" (click)="pickMore()">
+        Agregar más
+      </button>
+      <button
+        type="button"
+        class="upload__btn upload__btn--quiet"
+        [disabled]="saving()"
+        (click)="cancel()"
+      >
+        {{ pending().length > 0 ? 'Cancelar' : 'Cerrar' }}
+      </button>
+    </div>
+  </section>
+}
