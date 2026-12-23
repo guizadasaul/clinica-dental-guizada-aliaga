@@ -7,6 +7,7 @@ import { NEVER, of, throwError, type Observable } from 'rxjs';
 import { PatientDetailComponent } from './patient-detail';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
 import { PatientFinancePanelComponent } from '../../../finances/components/patient-finance-panel/patient-finance-panel';
+import { PatientXraysComponent } from '../../../xrays/components/patient-xrays/patient-xrays';
 import { TreatmentHistoryComponent } from '../../../treatments/components/treatment-history/treatment-history';
 import { ClinicalRecordViewComponent } from '../clinical-record-view/clinical-record-view';
 import type { Patient, PatientWithUser } from '../../models/patient.model';
@@ -31,6 +32,18 @@ class HistoryStub {
 class ClinicalRecordStub {
   readonly patient = input.required<Patient>();
   readonly embedded = input(false);
+}
+
+@Component({
+  selector: 'app-patient-xrays',
+  standalone: true,
+  template: 'radiografías',
+  providers: [{ provide: PatientXraysComponent, useExisting: XraysStub }],
+})
+class XraysStub {
+  readonly patientId = input.required<string>();
+  readonly openId = input<string>();
+  readonly hasUnsavedChanges = vi.fn(() => false);
 }
 
 const PATIENT = {
@@ -64,8 +77,8 @@ function setup(rec = record(), appointments: Observable<{ upcoming: Partial<Pati
     ],
   });
   TestBed.overrideComponent(PatientDetailComponent, {
-    remove: { imports: [PatientFinancePanelComponent, TreatmentHistoryComponent, ClinicalRecordViewComponent] },
-    add: { imports: [FinancePanelStub, HistoryStub, ClinicalRecordStub] },
+    remove: { imports: [PatientXraysComponent, PatientFinancePanelComponent, TreatmentHistoryComponent, ClinicalRecordViewComponent] },
+    add: { imports: [XraysStub, FinancePanelStub, HistoryStub, ClinicalRecordStub] },
   });
   const fixture = TestBed.createComponent(PatientDetailComponent);
   fixture.componentRef.setInput('record', rec);
@@ -182,6 +195,23 @@ describe('PatientDetailComponent (la ficha)', () => {
     const clinical = fixture.debugElement.query(By.directive(ClinicalRecordStub)).componentInstance as ClinicalRecordStub;
     expect(clinical.patient()).toBe(PATIENT);
     expect(root.querySelector<HTMLDetailsElement>('details.ficha__record')?.open).toBe(false);
+  });
+
+  it('las radiografías: la abierta sale de la URL, y salir con una sin guardar avisa', () => {
+    const { fixture } = setup();
+    const xrays = fixture.debugElement.query(By.directive(XraysStub)).componentInstance as XraysStub;
+    expect(xrays.patientId()).toBe('patient-1');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+
+    // Al cambiar la URL, el router pone el título de la ruta: vuelve el nombre.
+    TestBed.inject(Title).setTitle('Ficha del paciente');
+    fixture.componentRef.setInput('radiografia', 'x1');
+    fixture.detectChanges();
+    expect(xrays.openId()).toBe('x1');
+    expect(TestBed.inject(Title).getTitle()).toContain('Ana Pérez Rojas');
+
+    xrays.hasUnsavedChanges.mockReturnValue(true);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
   });
 
   it('"Volver a la lista" vuelve a Pacientes', () => {

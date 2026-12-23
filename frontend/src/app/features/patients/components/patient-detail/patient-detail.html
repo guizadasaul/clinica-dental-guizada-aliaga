@@ -103,6 +103,8 @@
     </p>
   }
 
+  <app-patient-xrays [patientId]="patientId()" [openId]="radiografia()" />
+
   <section class="ficha__section" id="pagos" #payments aria-labelledby="ficha-payments">
     <h2 id="ficha-payments" class="ficha__heading">Pagos</h2>
     <app-patient-finance-panel #financePanel [patientId]="patientId()" (balanceChange)="balance.set($event)" />

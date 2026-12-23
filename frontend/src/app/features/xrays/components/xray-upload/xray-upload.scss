@@ -1,0 +1,275 @@
+@use 'panel';
+@use 'breakpoints' as bp;
+
+:host {
+  display: contents;
+}
+
+// Lo abre "Subir radiografías"; el control nativo no se ve.
+.upload__picker {
+  display: none;
+}
+
+// El mismo recuadro que "Registrar pago": lo que se está completando ahora.
+.upload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-xl);
+  background: var(--color-primary-subtle);
+
+  @include bp.down(sm) {
+    padding: var(--space-4);
+  }
+}
+
+.upload__title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-lg);
+  font-weight: 400;
+  color: var(--color-text);
+}
+
+.upload__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.upload__field--date {
+  max-width: 14rem;
+}
+
+.upload__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.upload__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-gray-400);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  // 16 px: por debajo, el iPhone acerca la página al tocar el campo.
+  font-size: var(--font-size-base);
+
+  &:focus {
+    border-color: var(--color-text);
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.upload__input--error {
+  border-color: var(--color-error);
+}
+
+.upload__items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upload__item {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--color-surface-var);
+
+  @include bp.down(sm) {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+}
+
+// Fondo negro, como se mira una placa.
+.upload__preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-lg);
+  background: var(--color-text);
+  color: #fff;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+}
+
+.upload__head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.upload__name {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.upload__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(100%, 18rem);
+
+  progress {
+    flex: 1;
+    min-width: 0;
+    height: 6px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--color-surface-var);
+    appearance: none;
+    overflow: hidden;
+  }
+
+  // Cada navegador nombra distinto lo ya avanzado; juntos no valen en ninguno.
+  ::-webkit-progress-bar {
+    background: var(--color-surface-var);
+  }
+
+  ::-webkit-progress-value {
+    background: var(--color-primary);
+  }
+
+  ::-moz-progress-bar {
+    background: var(--color-primary);
+  }
+}
+
+.upload__status {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.upload__error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+}
+
+.upload__retry {
+  @extend %action-link;
+
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+}
+
+.upload__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+
+  .material-symbols-outlined {
+    font-size: 1.25rem;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: -2px;
+  }
+}
+
+.upload__details {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+
+  // En el celular, los campos ocupan el ancho completo, debajo de la miniatura.
+  @include bp.down(sm) {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.upload__summary {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-error);
+
+  &:empty {
+    display: none;
+  }
+}
+
+.upload__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.upload__btn {
+  @extend %press;
+
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-dark);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+}
+
+.upload__btn--primary {
+  border-color: var(--color-navy);
+  background: var(--color-navy);
+  color: #fff;
+
+  @include bp.down(sm) {
+    flex: 1 0 100%;
+  }
+}
+
+.upload__btn--quiet {
+  border-color: transparent;
+  background: none;
+}
