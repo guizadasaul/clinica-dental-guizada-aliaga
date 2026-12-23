@@ -638,7 +638,6 @@ model tooth_procedures {
   treatments               treatments                 @relation(fields: [treatment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   application_groups       application_groups?        @relation(fields: [application_group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   quote_items              quote_items?               @relation(fields: [quote_item_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  xray_documents           xray_documents[]
   tooth_procedure_surfaces tooth_procedure_surfaces[]
 
   @@index([procedure_date], map: "idx_tooth_procedures_date")
@@ -847,34 +846,49 @@ model users {
   patient_invites         patient_invites[]
   password_reset_links    password_reset_links[]
   push_subscriptions      push_subscriptions[]
+  uploaded_xrays          xray_documents[]          @relation("XrayUploadedBy")
+  deleted_xrays           xray_documents[]          @relation("XrayDeletedBy")
   chat_sessions           chat_sessions[]
   chat_channel_identities chat_channel_identities[]
   chat_link_codes         chat_link_codes[]
 }
 
-/// Sin código todavía — CLI-53. Notas para cuando se implemente:
-/// * google_drive_url se elimina a propósito (CLI-53, violación de 3FN): es
-///   derivable de google_drive_file_id vía plantilla fija
-///   (https://drive.google.com/file/d/{fileId}/view). Calcularla en el
-///   mapper/servicio al leer, nunca guardarla — guardar las dos permitía que
-///   discreparan (resubir un archivo actualiza una columna y no la otra).
-/// * patient_id debe coincidir con tooth_procedures.patient_id cuando
-///   tooth_procedure_id está seteado (CLI-53) — no hay constraint de base
-///   para esto (requiere trigger, y no hay ninguno en el schema todavía) así
-///   que el servicio que cree filas acá tiene que derivar patient_id del
-///   tooth_procedure en vez de aceptarlo como input independiente.
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// Radiografías del paciente. El archivo vive en Cloudflare R2, no acá: su
+/// clave se deriva de patient_id + id (ver xrays/domain/xray-file.ts), así que
+/// no se guarda. `uploaded_at` NULL = el navegador todavía no terminó de
+/// subirla; esas filas no se muestran y se borran a las 24 h. La baja es
+/// lógica (deleted_at): el archivo se conserva. CHECK: tipo y tamaño.
 model xray_documents {
-  id                   String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  patient_id           String            @db.Uuid
-  tooth_procedure_id   String?           @db.Uuid
-  google_drive_file_id String            @unique @db.VarChar(200)
-  thumbnail_url        String?
-  file_name            String?           @db.VarChar(255)
-  taken_date           DateTime?         @db.Date
-  notes                String?
-  uploaded_at          DateTime          @default(now()) @db.Timestamptz(6)
-  patients             patients          @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  tooth_procedures     tooth_procedures? @relation(fields: [tooth_procedure_id], references: [id], onUpdate: NoAction)
+  id            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patient_id    String                @db.Uuid
+  file_name     String                @db.VarChar(255)
+  content_type  String                @db.VarChar(50)
+  size_bytes    Int
+  has_thumbnail Boolean               @default(false)
+  taken_date    DateTime              @default(dbgenerated("CURRENT_DATE")) @db.Date
+  notes         String?
+  uploaded_by   String                @db.Uuid
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  uploaded_at   DateTime?             @db.Timestamptz(6)
+  deleted_at    DateTime?             @db.Timestamptz(6)
+  deleted_by    String?               @db.Uuid
+  patients      patients              @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  uploader      users                 @relation("XrayUploadedBy", fields: [uploaded_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  deleter       users?                @relation("XrayDeletedBy", fields: [deleted_by], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  teeth         xray_document_teeth[]
+
+  @@index([patient_id, taken_date(sort: Desc)], map: "idx_xray_documents_patient_taken")
+}
+
+/// Piezas que se ven en una radiografía (numeración FDI, validada en código).
+/// Sin filas = es de toda la boca (una panorámica, por ejemplo).
+model xray_document_teeth {
+  xray_document_id String         @db.Uuid
+  tooth_number     Int
+  xray_documents   xray_documents @relation(fields: [xray_document_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([xray_document_id, tooth_number])
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

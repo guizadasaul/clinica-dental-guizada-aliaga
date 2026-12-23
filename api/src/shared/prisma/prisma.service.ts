@@ -70,6 +70,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get xray_documents() {
     return this._client.xray_documents;
   }
+  get xray_document_teeth() {
+    return this._client.xray_document_teeth;
+  }
   get patient_invites() {
     return this._client.patient_invites;
   }
