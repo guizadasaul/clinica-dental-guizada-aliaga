@@ -1,23 +1,23 @@
 import { SchedulerRegistry } from '@nestjs/schedule';
-import { HoldExpiryScheduler } from './hold-expiry-scheduler.service';
+import {
+  HoldExpiryScheduler,
+  SWEEP_BATCH,
+} from './hold-expiry-scheduler.service';
 import {
   Appointment,
   AppointmentStatus,
 } from '../../appointments/domain/Appointment';
+import type { IAppointmentRepository } from '../../appointments/domain/AppointmentRepository';
+import type { BookingPaymentSettler } from './booking-payment-settler.service';
 
-function fakeAppointment(
-  id: string,
-  status: string,
-  qrId: string | null,
-  holdExpiresAt: Date | null,
-): Appointment {
+function fakeAppointment(id: string, holdExpiresAt: Date | null): Appointment {
   return new Appointment(
     id,
     null,
     null,
     new Date('2026-08-17T09:00:00.000Z'),
     30,
-    status,
+    AppointmentStatus.HELD,
     'public_web',
     'Guest',
     'Name',
@@ -27,32 +27,20 @@ function fakeAppointment(
     holdExpiresAt,
     null,
     new Date('2026-08-17T08:35:00.000Z'),
-    qrId,
+    'qr-1',
     null,
-    qrId ? 'qr-image' : null,
+    'qr-image',
     50,
     null,
   );
 }
 
 const mockAppointmentRepo = {
-  findActiveBetween: jest.fn(),
-  findById: jest.fn(),
-  findByQrId: jest.fn(),
-  createHold: jest.fn(),
-  updateGuestContact: jest.fn(),
-  attachQr: jest.fn(),
-  appendNote: jest.fn(),
-  findForAgenda: jest.fn(),
   findHeldWithQr: jest.fn(),
-  markExpired: jest.fn(),
+  findUnsettledQrBookings: jest.fn(),
 };
 
-const mockGateway = {
-  generateQr: jest.fn(),
-  getQrStatus: jest.fn(),
-  cancelQr: jest.fn(),
-};
+const mockSettler = { close: jest.fn() };
 
 describe('HoldExpiryScheduler', () => {
   let schedulerRegistry: SchedulerRegistry;
@@ -60,136 +48,163 @@ describe('HoldExpiryScheduler', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    mockGateway.cancelQr.mockResolvedValue(undefined);
+    mockSettler.close.mockResolvedValue(undefined);
+    mockAppointmentRepo.findHeldWithQr.mockResolvedValue([]);
+    mockAppointmentRepo.findUnsettledQrBookings.mockResolvedValue([]);
     jest.useFakeTimers();
     schedulerRegistry = new SchedulerRegistry();
     service = new HoldExpiryScheduler(
-      mockAppointmentRepo,
-      mockGateway,
+      mockAppointmentRepo as unknown as IAppointmentRepository,
+      mockSettler as unknown as BookingPaymentSettler,
       schedulerRegistry,
     );
   });
 
   afterEach(() => {
+    service.onApplicationShutdown();
+    delete process.env.BOOKING_QR_SWEEP_INTERVAL_MS;
     jest.useRealTimers();
   });
 
   describe('scheduleExpiry', () => {
-    it('cancels the QR and marks the appointment expired exactly when the hold expires — not before', async () => {
-      mockAppointmentRepo.findById.mockResolvedValue(
-        fakeAppointment(
-          'appt-1',
-          AppointmentStatus.HELD,
-          'qr-1',
-          new Date(Date.now() + 10 * 60 * 1000),
-        ),
-      );
-      mockGateway.cancelQr.mockResolvedValue(undefined);
-
-      service.scheduleExpiry('appt-1', new Date(Date.now() + 10 * 60 * 1000));
+    it('cierra el QR exactamente cuando vence el hold, no antes', async () => {
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+      service.scheduleExpiry('appt-1', expiresAt);
 
       // Un segundo antes de vencer: todavía nada.
       await jest.advanceTimersByTimeAsync(10 * 60 * 1000 - 1000);
-      expect(mockGateway.cancelQr).not.toHaveBeenCalled();
+      expect(mockSettler.close).not.toHaveBeenCalled();
 
-      // Exactamente al vencer.
+      // Exactamente al vencer, con la hora del vencimiento.
       await jest.advanceTimersByTimeAsync(1000);
-      expect(mockGateway.cancelQr).toHaveBeenCalledWith('qr-1');
-      expect(mockAppointmentRepo.markExpired).toHaveBeenCalledWith('appt-1');
+      expect(mockSettler.close).toHaveBeenCalledWith('appt-1', expiresAt);
     });
 
-    it('does nothing if the appointment was already confirmed before the timer fired', async () => {
-      mockAppointmentRepo.findById.mockResolvedValue(
-        fakeAppointment('appt-1', AppointmentStatus.CONFIRMED, 'qr-1', null),
-      );
-
-      service.scheduleExpiry('appt-1', new Date(Date.now() + 1000));
-      await jest.advanceTimersByTimeAsync(1000);
-
-      expect(mockGateway.cancelQr).not.toHaveBeenCalled();
-      expect(mockAppointmentRepo.markExpired).not.toHaveBeenCalled();
-    });
-
-    it('still marks the appointment expired even when BANECO fails to cancel the QR', async () => {
-      mockAppointmentRepo.findById.mockResolvedValue(
-        fakeAppointment(
-          'appt-1',
-          AppointmentStatus.HELD,
-          'qr-1',
-          new Date(Date.now() + 1000),
-        ),
-      );
-      mockGateway.cancelQr.mockRejectedValue(new Error('BANECO caído'));
-
-      service.scheduleExpiry('appt-1', new Date(Date.now() + 1000));
-      await jest.advanceTimersByTimeAsync(1000);
-
-      expect(mockAppointmentRepo.markExpired).toHaveBeenCalledWith('appt-1');
-    });
-
-    it('fires immediately (no delay) when holdExpiresAt is already in the past', async () => {
-      mockAppointmentRepo.findById.mockResolvedValue(
-        fakeAppointment(
-          'appt-1',
-          AppointmentStatus.HELD,
-          'qr-1',
-          new Date(Date.now() - 60 * 1000),
-        ),
-      );
-
+    it('dispara al toque (sin espera) si el hold ya había vencido', async () => {
       service.scheduleExpiry('appt-1', new Date(Date.now() - 60 * 1000));
       await jest.advanceTimersByTimeAsync(0);
 
-      expect(mockAppointmentRepo.markExpired).toHaveBeenCalledWith('appt-1');
+      expect(mockSettler.close).toHaveBeenCalledTimes(1);
+      const [, now] = mockSettler.close.mock.calls[0] as [string, Date];
+      expect(now.getTime()).toBe(Date.now());
     });
 
-    it('replaces a previously scheduled timer for the same appointment instead of throwing', async () => {
-      mockAppointmentRepo.findById.mockResolvedValue(
-        fakeAppointment(
-          'appt-1',
-          AppointmentStatus.HELD,
-          'qr-1',
-          new Date(Date.now() + 5000),
-        ),
-      );
-
+    it('reemplaza el timer anterior de la misma reserva en vez de lanzar', async () => {
       service.scheduleExpiry('appt-1', new Date(Date.now() + 1000));
       expect(() =>
         service.scheduleExpiry('appt-1', new Date(Date.now() + 5000)),
       ).not.toThrow();
 
-      // El primer timer (1s) no debería haber quedado vivo y disparado antes de tiempo.
+      // El primer timer (1 s) no quedó vivo.
       await jest.advanceTimersByTimeAsync(1000);
-      expect(mockAppointmentRepo.markExpired).not.toHaveBeenCalled();
+      expect(mockSettler.close).not.toHaveBeenCalled();
 
       await jest.advanceTimersByTimeAsync(4000);
-      expect(mockAppointmentRepo.markExpired).toHaveBeenCalledWith('appt-1');
+      expect(mockSettler.close).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('onApplicationBootstrap', () => {
-    it('reschedules a precise timer for every held appointment with a QR found at boot', async () => {
+    it('reprograma el cierre de cada hold con QR encontrado al arrancar', async () => {
       mockAppointmentRepo.findHeldWithQr.mockResolvedValue([
-        fakeAppointment(
-          'appt-1',
-          AppointmentStatus.HELD,
-          'qr-1',
-          new Date(Date.now() + 2000),
-        ),
+        fakeAppointment('appt-1', new Date(Date.now() + 2000)),
+        fakeAppointment('appt-2', null),
       ]);
-      mockAppointmentRepo.findById.mockResolvedValue(
-        fakeAppointment(
-          'appt-1',
-          AppointmentStatus.HELD,
-          'qr-1',
-          new Date(Date.now() + 2000),
-        ),
-      );
 
       await service.onApplicationBootstrap();
       await jest.advanceTimersByTimeAsync(2000);
 
-      expect(mockAppointmentRepo.markExpired).toHaveBeenCalledWith('appt-1');
+      expect(mockSettler.close).toHaveBeenCalledTimes(1);
+      expect(mockSettler.close).toHaveBeenCalledWith(
+        'appt-1',
+        expect.any(Date),
+      );
+    });
+
+    it('barre cada 2 minutos las reservas con QR sin cerrar', async () => {
+      mockAppointmentRepo.findUnsettledQrBookings.mockResolvedValue([
+        fakeAppointment('appt-1', new Date(Date.now() - 60_000)),
+      ]);
+
+      await service.onApplicationBootstrap();
+      await jest.advanceTimersByTimeAsync(2 * 60_000);
+
+      expect(mockAppointmentRepo.findUnsettledQrBookings).toHaveBeenCalledWith(
+        expect.any(Date),
+        SWEEP_BATCH,
+      );
+      expect(mockSettler.close).toHaveBeenCalledWith(
+        'appt-1',
+        expect.any(Date),
+      );
+    });
+
+    it('BOOKING_QR_SWEEP_INTERVAL_MS=0 apaga el barrido', async () => {
+      process.env.BOOKING_QR_SWEEP_INTERVAL_MS = '0';
+
+      await service.onApplicationBootstrap();
+
+      expect(schedulerRegistry.doesExist('interval', 'booking-qr-sweep')).toBe(
+        false,
+      );
+    });
+
+    it('al apagarse la app quita el barrido', async () => {
+      await service.onApplicationBootstrap();
+      expect(schedulerRegistry.doesExist('interval', 'booking-qr-sweep')).toBe(
+        true,
+      );
+
+      service.onApplicationShutdown();
+
+      expect(schedulerRegistry.doesExist('interval', 'booking-qr-sweep')).toBe(
+        false,
+      );
+    });
+  });
+
+  describe('sweep', () => {
+    const now = new Date('2026-12-23T15:00:00.000Z');
+
+    it('cierra cada reserva encontrada, con la misma hora', async () => {
+      mockAppointmentRepo.findUnsettledQrBookings.mockResolvedValue([
+        fakeAppointment('appt-1', null),
+        fakeAppointment('appt-2', null),
+      ]);
+
+      await service.sweep(now);
+
+      expect(mockSettler.close).toHaveBeenNthCalledWith(1, 'appt-1', now);
+      expect(mockSettler.close).toHaveBeenNthCalledWith(2, 'appt-2', now);
+    });
+
+    it('nunca corre dos barridos a la vez', async () => {
+      let release!: () => void;
+      mockAppointmentRepo.findUnsettledQrBookings.mockReturnValue(
+        new Promise((resolve) => {
+          release = () => resolve([fakeAppointment('appt-1', null)]);
+        }),
+      );
+
+      const first = service.sweep(now);
+      await service.sweep(now);
+      release();
+      await first;
+
+      expect(mockAppointmentRepo.findUnsettledQrBookings).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    it('un error al buscar no lanza y el próximo barrido vuelve a correr', async () => {
+      mockAppointmentRepo.findUnsettledQrBookings
+        .mockRejectedValueOnce(new Error('sin base'))
+        .mockResolvedValueOnce([fakeAppointment('appt-1', null)]);
+
+      await expect(service.sweep(now)).resolves.toBeUndefined();
+      await service.sweep(now);
+
+      expect(mockSettler.close).toHaveBeenCalledWith('appt-1', now);
     });
   });
 });

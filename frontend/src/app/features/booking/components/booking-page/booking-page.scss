@@ -56,6 +56,18 @@
     margin: 0;
   }
 
+  &__notice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    background: var(--color-warning-light);
+    border-radius: var(--radius-lg);
+    padding: var(--space-3) var(--space-4);
+    margin: 0;
+  }
+
   &__body {
     background: var(--color-surface);
     border-radius: var(--radius-xl);

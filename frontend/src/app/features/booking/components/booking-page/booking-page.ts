@@ -124,6 +124,12 @@ export class BookingPageComponent implements OnInit {
   );
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  /**
+   * Por qué volvió a los horarios (el horario se ocupó o venció el tiempo).
+   * Va aparte de `error`: el selector cambia la lista de horarios por el error,
+   * y recargar los horarios lo borraría antes de que se alcance a leer.
+   */
+  protected readonly notice = signal<string | null>(null);
 
   protected readonly appointmentId = signal<string | null>(null);
   protected readonly holdExpiresAt = signal<string | null>(null);
@@ -174,6 +180,7 @@ export class BookingPageComponent implements OnInit {
   }
 
   protected onDoctorSelected(doctorId: string): void {
+    this.notice.set(null);
     this.selectedDoctorId.set(doctorId);
     this.step.set('slot');
     void this.loadAvailability(doctorId);
@@ -181,6 +188,7 @@ export class BookingPageComponent implements OnInit {
 
   /** Volver al selector de doctores desde un doctor sin turnos (CLI-142). */
   protected onChangeDoctor(): void {
+    this.notice.set(null);
     this.patientSlot.set(null);
     this.selectedDoctorId.set(null);
     this.slotsByDate.set({});
@@ -210,6 +218,7 @@ export class BookingPageComponent implements OnInit {
     if (!doctorId) {
       return;
     }
+    this.notice.set(null);
     if (this.isPatient()) {
       this.patientSlot.set(slot);
       return;
@@ -225,9 +234,9 @@ export class BookingPageComponent implements OnInit {
       if (isRateLimited(err)) {
         this.error.set(RATE_LIMIT_MESSAGE);
       } else if (err instanceof HttpErrorResponse && err.status === 409) {
-        this.error.set('Ese horario ya no está disponible, elige otro.');
         this.step.set('slot');
         await this.loadAvailability(doctorId);
+        this.notice.set('Ese horario ya no está disponible. Elige otro.');
       } else {
         this.error.set('No pudimos reservar ese horario. Intenta de nuevo.');
       }
@@ -256,8 +265,7 @@ export class BookingPageComponent implements OnInit {
       if (isRateLimited(err)) {
         this.error.set(RATE_LIMIT_MESSAGE);
       } else if (err instanceof HttpErrorResponse && err.status === 410) {
-        this.error.set('El horario reservado ya venció. Elige uno nuevo.');
-        this.resetToSlotSelection();
+        this.resetToSlotSelection('El horario que elegiste ya venció. Elige uno nuevo.');
       } else if (err instanceof HttpErrorResponse && err.status === 409) {
         // 409 = el email/teléfono ya pertenece a una cuenta existente, o a
         // otra cita activa — el backend manda el motivo puntual en el
@@ -278,16 +286,36 @@ export class BookingPageComponent implements OnInit {
     this.step.set('confirmed');
   }
 
-  protected onHoldExpired(): void {
-    this.error.set('El tiempo para completar la reserva venció. Elige un horario nuevamente.');
-    this.resetToSlotSelection();
+  /**
+   * Se acabó el tiempo. Si estaba en el QR, pregunta una última vez: el pago
+   * pudo llegar justo al límite, y entonces la cita ya quedó confirmada.
+   */
+  protected async onHoldExpired(): Promise<void> {
+    const id = this.appointmentId();
+    if (id && this.step() === 'payment') {
+      try {
+        const status = await firstValueFrom(this.bookingService.getStatus(id));
+        if (status.paid) {
+          this.onPaymentConfirmed();
+          return;
+        }
+      } catch {
+        // Sin respuesta, se trata como vencido: el pago, si llegó, igual se registra.
+      }
+      this.resetToSlotSelection(
+        'Se acabó el tiempo para pagar y liberamos el horario. Si alcanzaste a pagar, no pagues otra vez: tu pago queda registrado y la clínica te confirma la cita.',
+      );
+      return;
+    }
+    this.resetToSlotSelection('Se acabó el tiempo para completar la reserva. Elige un horario de nuevo.');
   }
 
-  private resetToSlotSelection(): void {
+  private resetToSlotSelection(notice: string): void {
     const doctorId = this.selectedDoctorId();
     this.appointmentId.set(null);
     this.holdExpiresAt.set(null);
     this.step.set('slot');
+    this.notice.set(notice);
     if (doctorId) {
       void this.loadAvailability(doctorId);
     }

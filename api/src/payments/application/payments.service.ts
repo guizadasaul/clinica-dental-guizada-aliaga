@@ -7,21 +7,16 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import {
-  Appointment,
-  AppointmentStatus,
-} from '../../appointments/domain/Appointment.js';
+import { AppointmentStatus } from '../../appointments/domain/Appointment.js';
 import { AppointmentRepository } from '../../appointments/domain/AppointmentRepository.js';
 import type { IAppointmentRepository } from '../../appointments/domain/AppointmentRepository.js';
 import { TreatmentRepository } from '../../treatments/domain/TreatmentRepository.js';
 import type { ITreatmentRepository } from '../../treatments/domain/TreatmentRepository.js';
-import { PaymentGateway, QrStatus } from '../domain/PaymentGateway.js';
+import { PaymentGateway } from '../domain/PaymentGateway.js';
 import type { PaymentGateway as IPaymentGateway } from '../domain/PaymentGateway.js';
-import { BookingConfirmationRepository } from '../domain/BookingConfirmationRepository.js';
-import type { IBookingConfirmationRepository } from '../domain/BookingConfirmationRepository.js';
 import { HoldExpiryScheduler } from './hold-expiry-scheduler.service.js';
+import { BookingPaymentSettler } from './booking-payment-settler.service.js';
 import { QrChargeReconciler } from '../../finances/application/qr-charge-reconciler.service.js';
-import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 export interface CheckoutResult {
   qrId: string;
@@ -46,11 +41,9 @@ export class PaymentsService {
     private readonly appointmentRepo: IAppointmentRepository,
     @Inject(TreatmentRepository)
     private readonly treatmentRepo: ITreatmentRepository,
-    @Inject(BookingConfirmationRepository)
-    private readonly confirmationRepo: IBookingConfirmationRepository,
     private readonly holdExpiryScheduler: HoldExpiryScheduler,
+    private readonly settler: BookingPaymentSettler,
     private readonly qrChargeReconciler: QrChargeReconciler,
-    private readonly notificationEvents: NotificationEvents,
   ) {}
 
   async checkout(appointmentId: string): Promise<CheckoutResult> {
@@ -65,6 +58,14 @@ export class PaymentsService {
     }
     if (!appointment.isHoldActive()) {
       throw new GoneException('El horario reservado ya venció');
+    }
+    // Sin nombre y teléfono no habría a quién registrarle el pago.
+    if (
+      !appointment.guestFirstName ||
+      !appointment.guestLastNamePaternal ||
+      !appointment.guestPhone
+    ) {
+      throw new ConflictException('Completa tus datos antes de pagar.');
     }
 
     // Idempotente: si ya se generó un QR para este hold, se devuelve el mismo (no se vuelve a llamar a BANECO).
@@ -133,21 +134,18 @@ export class PaymentsService {
       this.logger.debug(`Webhook de BANECO para un qrId desconocido: ${qrId}`);
       return;
     }
-    await this.verifyAndConfirm(appointment);
+    await this.settler.settle(appointment);
   }
 
-  /** GET /public/appointments/:id/status — reverifica contra BANECO en cada poll mientras siga held con QR generado. */
+  /** GET /public/appointments/:id/status — reverifica contra BANECO en cada consulta mientras el QR no tenga un pago registrado (también con el hold vencido: el pago pudo llegar al límite). */
   async getPublicStatus(appointmentId: string): Promise<PublicStatusResult> {
     let appointment = await this.appointmentRepo.findById(appointmentId);
     if (!appointment) {
       throw new NotFoundException('Cita no encontrada');
     }
 
-    if (
-      appointment.status === AppointmentStatus.HELD &&
-      appointment.banecoQrId
-    ) {
-      await this.verifyAndConfirm(appointment);
+    if (BookingPaymentSettler.awaitsPayment(appointment)) {
+      await this.settler.settle(appointment);
       appointment =
         (await this.appointmentRepo.findById(appointmentId)) ?? appointment;
     }
@@ -157,74 +155,5 @@ export class PaymentsService {
       paid: appointment.status === AppointmentStatus.CONFIRMED,
       holdExpiresAt: appointment.holdExpiresAt?.toISOString() ?? null,
     };
-  }
-
-  /**
-   * Única fuente de verdad de confirmación: siempre re-consulta BANECO con
-   * nuestra propia sesión autenticada antes de crear nada. Compartida por el
-   * webhook y el polling — la confirmación nunca depende exclusivamente del
-   * webhook, que BANECO documenta como opcional.
-   */
-  private async verifyAndConfirm(appointment: Appointment): Promise<void> {
-    if (
-      appointment.status !== AppointmentStatus.HELD ||
-      !appointment.banecoQrId
-    ) {
-      return;
-    }
-
-    const statusResult = await this.gateway.getQrStatus(appointment.banecoQrId);
-    if (statusResult.status !== QrStatus.PAID) {
-      return;
-    }
-
-    if (!appointment.isHoldActive()) {
-      this.logger.error(
-        `PAGO CONFIRMADO SOBRE HOLD VENCIDO — revisión manual. appointmentId=${appointment.id} qrId=${appointment.banecoQrId}`,
-      );
-      await this.appointmentRepo.appendNote(
-        appointment.id,
-        'PAGO_TARDIO_REVISAR',
-      );
-      return;
-    }
-
-    if (
-      !appointment.guestFirstName ||
-      !appointment.guestLastNamePaternal ||
-      !appointment.guestPhone
-    ) {
-      this.logger.error(
-        `Pago confirmado pero faltan datos de contacto del guest. appointmentId=${appointment.id}`,
-      );
-      return;
-    }
-
-    // CLI-257: la línea del presupuesto lleva el tratamiento de la cita o, si
-    // no tiene, la consulta por defecto (la que se cobró al reservar).
-    const treatmentId =
-      appointment.treatmentId ??
-      (await this.treatmentRepo.findDefaultConsultation())?.id ??
-      null;
-    const confirmed = await this.confirmationRepo.confirmPaidBooking({
-      appointmentId: appointment.id,
-      paidAt: statusResult.payment?.paidAt ?? new Date(),
-      amount: appointment.paymentAmount ?? statusResult.payment?.amount ?? 0,
-      qrId: appointment.banecoQrId,
-      guestFirstName: appointment.guestFirstName,
-      guestLastNamePaternal: appointment.guestLastNamePaternal,
-      guestLastNameMaternal: appointment.guestLastNameMaternal,
-      guestPhone: appointment.guestPhone,
-      guestEmail: appointment.guestEmail,
-      treatmentId,
-    });
-    if (!confirmed) {
-      this.logger.debug(
-        `Confirmación duplicada ignorada para appointmentId=${appointment.id}`,
-      );
-      return;
-    }
-    // Aviso push al doctor (nueva cita) y al paciente con cuenta (pago).
-    void this.notificationEvents.bookingConfirmed(appointment.id);
   }
 }
