@@ -382,11 +382,14 @@ Por cada ambiente, en Cloudflare → R2:
    ```
 3. Manage API tokens → token *Object Read & Write* limitado a ese bucket. No reusar el de los backups.
 4. Cargar `R2_ENDPOINT` (`https://<id de la cuenta>.r2.cloudflarestorage.com`), `R2_XRAYS_BUCKET`,
-   `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` en el `.env` del servidor y en el gestor de contraseñas, y volver a
-   desplegar para que la API las lea.
+   `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` en el `.env` del servidor y en el gestor de contraseñas. La API las
+   lee en el próximo deploy, o ya mismo volviendo a desplegar la versión actual:
+   `/opt/clinic/deploy.sh staging "$(sed -n 's/^API_TAG=//p' /opt/clinic/staging/current.env)"`.
 
-- **Orden en producción:** correr *DB migrate* antes del release. La migración `xray_documents_r2` se detiene sin
-  tocar nada si `xray_documents` tiene filas (nunca se usó, tiene que estar vacía).
+- **En producción**, cargar las variables antes del release: el deploy reemplaza el container y ya las lee. La
+  migración `xray_documents_r2` corre con la primera aprobación, y se detiene sin tocar nada si `xray_documents`
+  tiene filas (nunca se usó, tiene que estar vacía). Vercel publica el frontend antes que la API: hasta la
+  segunda aprobación, la ficha dice que no pudo cargar las radiografías.
 - **Sin alguna de las cuatro variables** la sección no aparece en la ficha y el resto sigue igual. Sirve para
   apagarla.
 - **Eliminar no borra el archivo:** la radiografía deja de verse y se puede deshacer. De R2 solo se borran
