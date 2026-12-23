@@ -40,6 +40,7 @@ import {
   round2,
 } from '../src/quotes/application/quote-pricing';
 import type { Quote } from '../src/quotes/domain/Quote';
+import { initials } from './backfill-report';
 
 const APPLY = process.argv.includes('--apply');
 
@@ -250,7 +251,11 @@ async function main(): Promise<void> {
 
   const reports: PatientReport[] = [];
   for (const [patientId, rows] of byPatient) {
-    const name = `${rows[0].patients.first_name} ${rows[0].patients.last_name_paternal}`;
+    // Solo iniciales: este log es público (ver backfill-report.ts).
+    const name = initials(
+      rows[0].patients.first_name,
+      rows[0].patients.last_name_paternal,
+    );
     try {
       const report = await prisma.$transaction(
         async (tx) => {

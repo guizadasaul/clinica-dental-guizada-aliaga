@@ -26,6 +26,7 @@ import {
   syncWebConsultations,
   type WebConsultationSync,
 } from '../src/payments/infrastructure/persistence/web-consultation-writes';
+import { initials } from './backfill-report';
 
 const APPLY = process.argv.includes('--apply');
 
@@ -70,7 +71,7 @@ async function main(): Promise<void> {
     payment_amount: { not: null },
     quote_item_id: null,
   } as const;
-  const [pending, withoutPatient, consultation] = await Promise.all([
+  const [pending, withoutPatient, consultation, openQr] = await Promise.all([
     prisma.appointments.findMany({
       where: { ...where, patient_id: { not: null } },
       select: {
@@ -90,17 +91,36 @@ async function main(): Promise<void> {
       where: { is_default_consultation: true },
       select: { id: true, name: true },
     }),
+    // Las que todavía no se cerraron con BANECO: la API las revisa sola (el
+    // barrido de HoldExpiryScheduler) y, si alguna se pagó, la registra.
+    prisma.appointments.count({
+      where: {
+        baneco_qr_id: { not: null },
+        paid_at: null,
+        OR: [
+          { status: 'held', hold_expires_at: { lt: new Date() } },
+          { status: 'expired', baneco_qr_image: { not: null } },
+        ],
+      },
+    }),
   ]);
 
   console.log(
     `${APPLY ? 'APLICANDO' : 'DRY-RUN (no escribe nada)'}: ${pending.length} reservas web pagadas sin línea en el presupuesto; ${withoutPatient} pagadas sin paciente vinculado (no se tocan).`,
+  );
+  console.log(
+    `${openQr} reservas vencidas con un QR que todavía no se revisó con BANECO: no las toca este script, la API las revisa sola y registra las que se pagaron.`,
   );
 
   let added = 0;
   let addedBob = 0;
   const skipped: string[] = [];
   for (const appt of pending) {
-    const name = `${appt.patients!.first_name} ${appt.patients!.last_name_paternal}`;
+    // Solo iniciales: este log es público (ver backfill-report.ts).
+    const name = initials(
+      appt.patients!.first_name,
+      appt.patients!.last_name_paternal,
+    );
     const amount = Number(appt.payment_amount);
     const treatmentId = appt.treatment_id ?? consultation?.id;
     const when = appt.appointment_datetime.toISOString().slice(0, 16);

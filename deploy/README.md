@@ -231,6 +231,7 @@ ambiente: alcanza para una clínica chica).
 | Estado | `docker ps` (las APIs tienen que figurar `healthy`) |
 | Recargar el Caddyfile sin cortar | `cd /opt/clinic/proxy && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile` |
 | Reinicio del VPS | todo vuelve solo (`restart: unless-stopped`) |
+| Por qué falló un deploy | `cat /opt/clinic/<ambiente>/failed-deploy.log` (los logs quedan en el servidor, no en GitHub Actions, que es público) |
 
 ## CI/CD
 
@@ -268,10 +269,10 @@ Settings → Environments → `staging`. Mismos nombres en `production` (con val
 | Secret | Para qué | De dónde sale |
 |---|---|---|
 | `DATABASE_URL` | migraciones y seed desde el runner | Supabase → Connect → Session pooler (sin `?...`) |
-| `SSH_HOST` | a qué VPS conectarse | IP del VPS (`2.28.22.171`) |
-| `SSH_USER` | usuario del VPS | `saul` |
+| `SSH_HOST` | a qué VPS conectarse | IP del VPS (está en el panel de Hetzner; no se escribe en el repo, que es público) |
+| `SSH_USER` | usuario del VPS | el usuario con el que entras al VPS |
 | `SSH_PRIVATE_KEY` | clave del pipeline para desplegar | clave **nueva y dedicada** (ver abajo); nunca tu clave personal |
-| `SSH_KNOWN_HOSTS` | que el runner verifique que habla con tu VPS | `ssh-keyscan -t ed25519 2.28.22.171` (huella `SHA256:aMCEnYZu9Mwdcd6/EA0aiQjoCyii/ZzT9xHBY7NMPYs`) |
+| `SSH_KNOWN_HOSTS` | que el runner verifique que habla con tu VPS | `ssh-keyscan -t ed25519 <ip del vps>`; antes de cargarla, compara la huella con la que muestra `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` en el VPS |
 
 GHCR no necesita secret (usa el `GITHUB_TOKEN` del workflow). Los secretos de la app (Groq, Resend, BANECO,
 `service_role`) no están en GitHub: solo en el `.env` del servidor.
@@ -290,7 +291,7 @@ ambiente.
    ```
 3. Cargar el contenido de `/tmp/deploy-staging` (la privada) en el secret `SSH_PRIVATE_KEY` del Environment
    `staging`, y después borrar los dos archivos de `/tmp`.
-4. Probar: `ssh -i /tmp/deploy-staging saul@2.28.22.171 cualquier-cosa` tiene que contestar `Tag inválido`
+4. Probar: `ssh -i /tmp/deploy-staging <usuario>@<ip del vps> cualquier-cosa` tiene que contestar `Tag inválido`
    (y nunca abrir una shell).
 
 ### Imagen en GHCR

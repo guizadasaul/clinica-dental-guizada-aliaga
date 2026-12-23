@@ -112,6 +112,9 @@ export class PrismaAppointmentsRepository implements IAppointmentRepository {
         OR: [
           { status: AppointmentStatus.CONFIRMED },
           { status: AppointmentStatus.HELD, hold_expires_at: { gt: now } },
+          // Vencido pero con QR: sigue ocupando el horario hasta que BANECO
+          // confirme que ya no se puede pagar (createHold tampoco lo libera).
+          { status: AppointmentStatus.HELD, baneco_qr_id: { not: null } },
         ],
       },
       orderBy: { appointment_datetime: 'asc' },
@@ -139,12 +142,16 @@ export class PrismaAppointmentsRepository implements IAppointmentRepository {
         // mismo horario. Desde CLI-56 el mismo horario ya no es exclusivo de
         // la clínica entera, así que filtra por doctor_id: un hold vencido
         // del doctor B a esa hora no debe tocarse al reservar con el doctor A.
+        // Solo los que no llegaron a generar QR: uno con QR se libera cuando
+        // BANECO confirma que ya no se puede pagar (BookingPaymentSettler);
+        // liberarlo acá perdería un pago que llegue tarde.
         await tx.appointments.updateMany({
           where: {
             doctor_id: data.doctorId,
             appointment_datetime: data.slot,
             status: AppointmentStatus.HELD,
             hold_expires_at: { lt: new Date() },
+            baneco_qr_id: null,
           },
           data: { status: AppointmentStatus.EXPIRED },
         });
@@ -380,10 +387,36 @@ export class PrismaAppointmentsRepository implements IAppointmentRepository {
     return records.map((record) => AppointmentMapper.toDomain(record));
   }
 
+  async findUnsettledQrBookings(
+    now: Date,
+    limit: number,
+  ): Promise<Appointment[]> {
+    const records = await this.prisma.appointments.findMany({
+      where: {
+        baneco_qr_id: { not: null },
+        paid_at: null,
+        OR: [
+          { status: AppointmentStatus.HELD, hold_expires_at: { lt: now } },
+          {
+            status: AppointmentStatus.EXPIRED,
+            baneco_qr_image: { not: null },
+          },
+        ],
+      },
+      orderBy: { hold_expires_at: 'desc' },
+      take: limit,
+    });
+    return records.map((record) => AppointmentMapper.toDomain(record));
+  }
+
   async markExpired(id: string): Promise<void> {
     await this.prisma.appointments.updateMany({
-      where: { id, status: AppointmentStatus.HELD },
-      data: { status: AppointmentStatus.EXPIRED },
+      where: {
+        id,
+        status: { in: [AppointmentStatus.HELD, AppointmentStatus.EXPIRED] },
+        paid_at: null,
+      },
+      data: { status: AppointmentStatus.EXPIRED, baneco_qr_image: null },
     });
   }
 }

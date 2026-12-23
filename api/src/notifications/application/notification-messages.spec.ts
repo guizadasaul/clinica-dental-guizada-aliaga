@@ -73,6 +73,26 @@ describe('notification-messages', () => {
       ).toMatch(/^Un paciente · /);
     });
 
+    it('pago tardío sin horario: quién pagó y que le dé otra hora, abre Pacientes', () => {
+      expect(
+        m.latePaymentWithoutSlotForDoctor(appointment({ paymentAmount: 50 })),
+      ).toEqual({
+        title: 'Pago recibido sin horario',
+        body: 'Juan Pérez pagó Bs. 50,00 de la consulta cuando su reserva ya había vencido. Ese horario ya estaba ocupado: dale otra hora.',
+        url: '/dashboard/pacientes',
+        tag: 'appointment-appt-1',
+        urgency: 'high',
+      });
+    });
+
+    it('pago tardío sin monto ni nombre', () => {
+      expect(
+        m.latePaymentWithoutSlotForDoctor(
+          appointment({ paymentAmount: null, patientName: null }),
+        ).body,
+      ).toMatch(/^Un paciente pagó la consulta cuando/);
+    });
+
     it('pago QR: quién y cuánto, abre Finanzas', () => {
       expect(
         m.qrPaymentForDoctor({

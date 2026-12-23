@@ -8,8 +8,8 @@ import { Test } from '@nestjs/testing';
 import { PaymentsService } from './payments.service';
 import { HoldExpiryScheduler } from './hold-expiry-scheduler.service';
 import { QrChargeReconciler } from '../../finances/application/qr-charge-reconciler.service';
-import { PaymentGateway, QrStatus } from '../domain/PaymentGateway';
-import { BookingConfirmationRepository } from '../domain/BookingConfirmationRepository';
+import { PaymentGateway } from '../domain/PaymentGateway';
+import { BookingPaymentSettler } from './booking-payment-settler.service';
 import { AppointmentRepository } from '../../appointments/domain/AppointmentRepository';
 import {
   Appointment,
@@ -17,18 +17,6 @@ import {
 } from '../../appointments/domain/Appointment';
 import { TreatmentRepository } from '../../treatments/domain/TreatmentRepository';
 import type { Treatment } from '../../treatments/domain/Treatment';
-import { NotificationEvents } from '../../notifications/application/notification-events.service';
-
-const mockNotificationEvents = {
-  bookingConfirmed: jest.fn(),
-  appointmentScheduled: jest.fn(),
-  appointmentRescheduled: jest.fn(),
-  appointmentCancelled: jest.fn(),
-  quoteShared: jest.fn(),
-  qrChargePaid: jest.fn(),
-  testimonialSubmitted: jest.fn(),
-  doctorActivated: jest.fn(),
-};
 
 const mockGateway = {
   generateQr: jest.fn(),
@@ -42,7 +30,6 @@ const mockAppointmentRepo = {
   createHold: jest.fn(),
   updateGuestContact: jest.fn(),
   attachQr: jest.fn(),
-  appendNote: jest.fn(),
 };
 
 const mockTreatmentRepo = {
@@ -50,9 +37,7 @@ const mockTreatmentRepo = {
   findDefaultConsultation: jest.fn(),
 };
 
-const mockConfirmationRepo = {
-  confirmPaidBooking: jest.fn(),
-};
+const mockSettler = { settle: jest.fn() };
 
 const mockHoldExpiryScheduler = {
   scheduleExpiry: jest.fn(),
@@ -133,13 +118,9 @@ describe('PaymentsService', () => {
         { provide: PaymentGateway, useValue: mockGateway },
         { provide: AppointmentRepository, useValue: mockAppointmentRepo },
         { provide: TreatmentRepository, useValue: mockTreatmentRepo },
-        {
-          provide: BookingConfirmationRepository,
-          useValue: mockConfirmationRepo,
-        },
         { provide: HoldExpiryScheduler, useValue: mockHoldExpiryScheduler },
+        { provide: BookingPaymentSettler, useValue: mockSettler },
         { provide: QrChargeReconciler, useValue: mockQrChargeReconciler },
-        { provide: NotificationEvents, useValue: mockNotificationEvents },
       ],
     }).compile();
     service = module.get(PaymentsService);
@@ -170,6 +151,17 @@ describe('PaymentsService', () => {
       );
 
       await expect(service.checkout('appt-1')).rejects.toThrow(GoneException);
+    });
+
+    it('sin el nombre o el teléfono del invitado no genera el QR: no habría a quién registrarle el pago', async () => {
+      mockAppointmentRepo.findById.mockResolvedValue(
+        fakeAppointment({ guestPhone: '' }),
+      );
+
+      await expect(service.checkout('appt-1')).rejects.toThrow(
+        ConflictException,
+      );
+      expect(mockGateway.generateQr).not.toHaveBeenCalled();
     });
 
     it('is idempotent: returns the stored QR without calling BANECO again', async () => {
@@ -259,7 +251,7 @@ describe('PaymentsService', () => {
 
       await service.handleBanecoNotification('unknown-qr');
 
-      expect(mockGateway.getQrStatus).not.toHaveBeenCalled();
+      expect(mockSettler.settle).not.toHaveBeenCalled();
       expect(mockQrChargeReconciler.reconcileByQrId).toHaveBeenCalledWith(
         'unknown-qr',
       );
@@ -275,155 +267,16 @@ describe('PaymentsService', () => {
       expect(mockQrChargeReconciler.reconcileByQrId).toHaveBeenCalledWith(
         'quote-qr',
       );
-      expect(mockConfirmationRepo.confirmPaidBooking).not.toHaveBeenCalled();
+      expect(mockSettler.settle).not.toHaveBeenCalled();
     });
 
-    it('does not confirm when BANECO reports the QR as still pending', async () => {
-      mockAppointmentRepo.findByQrId.mockResolvedValue(
-        fakeAppointment({ banecoQrId: 'qr-1' }),
-      );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PENDING,
-        payment: null,
-      });
+    it('el QR de una reserva se le pasa al que registra el pago (que le pregunta a BANECO)', async () => {
+      const appointment = fakeAppointment({ banecoQrId: 'qr-1' });
+      mockAppointmentRepo.findByQrId.mockResolvedValue(appointment);
 
       await service.handleBanecoNotification('qr-1');
 
-      expect(mockConfirmationRepo.confirmPaidBooking).not.toHaveBeenCalled();
-    });
-
-    it('confirms the booking exactly once when BANECO reports PAID and the hold is still active', async () => {
-      mockAppointmentRepo.findByQrId.mockResolvedValue(
-        fakeAppointment({ banecoQrId: 'qr-1', paymentAmount: 50 }),
-      );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PAID,
-        payment: {
-          qrId: 'qr-1',
-          transactionId: 't1',
-          amount: 50,
-          currency: 'BOB',
-          paidAt: new Date(),
-          senderName: 'X',
-        },
-      });
-      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue({
-        appointmentId: 'appt-1',
-        patientId: 'patient-1',
-        userId: 'user-1',
-      });
-
-      await service.handleBanecoNotification('qr-1');
-
-      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledTimes(1);
-      // Aviso push al doctor y al paciente (PWA), una sola vez.
-      expect(mockNotificationEvents.bookingConfirmed).toHaveBeenCalledTimes(1);
-      expect(mockNotificationEvents.bookingConfirmed).toHaveBeenCalledWith(
-        'appt-1',
-      );
-      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
-        expect.objectContaining({
-          appointmentId: 'appt-1',
-          qrId: 'qr-1',
-          guestFirstName: 'Juana',
-          guestLastNamePaternal: 'Perez',
-        }),
-      );
-    });
-
-    it('la línea del presupuesto lleva la consulta por defecto si la cita no tiene tratamiento (CLI-257)', async () => {
-      mockAppointmentRepo.findByQrId.mockResolvedValue(
-        fakeAppointment({ banecoQrId: 'qr-1', paymentAmount: 50 }),
-      );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PAID,
-        payment: null,
-      });
-      mockTreatmentRepo.findDefaultConsultation.mockResolvedValue(CONSULTATION);
-      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue(null);
-
-      await service.handleBanecoNotification('qr-1');
-
-      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
-        expect.objectContaining({ treatmentId: CONSULTATION.id, amount: 50 }),
-      );
-    });
-
-    it('si la cita ya tiene tratamiento, la línea lleva ese (CLI-257)', async () => {
-      mockAppointmentRepo.findByQrId.mockResolvedValue(
-        fakeAppointment({
-          banecoQrId: 'qr-1',
-          paymentAmount: 50,
-          treatmentId: 'treat-cita',
-        }),
-      );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PAID,
-        payment: null,
-      });
-      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue(null);
-
-      await service.handleBanecoNotification('qr-1');
-
-      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
-        expect.objectContaining({ treatmentId: 'treat-cita' }),
-      );
-    });
-
-    it('sin consulta configurada confirma igual, sin línea de presupuesto (CLI-257)', async () => {
-      mockAppointmentRepo.findByQrId.mockResolvedValue(
-        fakeAppointment({ banecoQrId: 'qr-1', paymentAmount: 50 }),
-      );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PAID,
-        payment: null,
-      });
-      mockTreatmentRepo.findDefaultConsultation.mockResolvedValue(null);
-      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue(null);
-
-      await service.handleBanecoNotification('qr-1');
-
-      expect(mockConfirmationRepo.confirmPaidBooking).toHaveBeenCalledWith(
-        expect.objectContaining({ treatmentId: null }),
-      );
-    });
-
-    it('does not throw when a duplicate webhook finds the booking already confirmed', async () => {
-      mockAppointmentRepo.findByQrId.mockResolvedValue(
-        fakeAppointment({ banecoQrId: 'qr-1' }),
-      );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PAID,
-        payment: null,
-      });
-      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue(null);
-
-      await expect(
-        service.handleBanecoNotification('qr-1'),
-      ).resolves.toBeUndefined();
-      // La confirmación la hizo el primer webhook: el aviso ya salió.
-      expect(mockNotificationEvents.bookingConfirmed).not.toHaveBeenCalled();
-    });
-
-    it('flags for manual review and does NOT create User/Patient when paid after the hold expired', async () => {
-      mockAppointmentRepo.findByQrId.mockResolvedValue(
-        fakeAppointment({
-          banecoQrId: 'qr-1',
-          holdExpiresAt: new Date(Date.now() - 1000),
-        }),
-      );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PAID,
-        payment: null,
-      });
-
-      await service.handleBanecoNotification('qr-1');
-
-      expect(mockConfirmationRepo.confirmPaidBooking).not.toHaveBeenCalled();
-      expect(mockAppointmentRepo.appendNote).toHaveBeenCalledWith(
-        'appt-1',
-        'PAGO_TARDIO_REVISAR',
-      );
+      expect(mockSettler.settle).toHaveBeenCalledWith(appointment);
     });
   });
 
@@ -445,21 +298,28 @@ describe('PaymentsService', () => {
             banecoQrId: 'qr-1',
           }),
         );
-      mockGateway.getQrStatus.mockResolvedValue({
-        status: QrStatus.PAID,
-        payment: null,
-      });
-      mockConfirmationRepo.confirmPaidBooking.mockResolvedValue({
-        appointmentId: 'appt-1',
-        patientId: 'patient-1',
-        userId: 'user-1',
-      });
 
       const result = await service.getPublicStatus('appt-1');
 
-      expect(mockGateway.getQrStatus).toHaveBeenCalledWith('qr-1');
+      expect(mockSettler.settle).toHaveBeenCalledTimes(1);
       expect(result.paid).toBe(true);
       expect(result.status).toBe(AppointmentStatus.CONFIRMED);
+    });
+
+    it('también revisa una reserva ya vencida: el pago pudo llegar justo al límite', async () => {
+      mockAppointmentRepo.findById.mockResolvedValue(
+        fakeAppointment({
+          status: AppointmentStatus.EXPIRED,
+          banecoQrId: 'qr-1',
+          holdExpiresAt: new Date(Date.now() - 1000),
+        }),
+      );
+
+      const result = await service.getPublicStatus('appt-1');
+
+      expect(mockSettler.settle).toHaveBeenCalledTimes(1);
+      expect(result.paid).toBe(false);
+      expect(result.status).toBe(AppointmentStatus.EXPIRED);
     });
 
     it('does not call BANECO when the appointment has no QR yet', async () => {
@@ -469,7 +329,7 @@ describe('PaymentsService', () => {
 
       const result = await service.getPublicStatus('appt-1');
 
-      expect(mockGateway.getQrStatus).not.toHaveBeenCalled();
+      expect(mockSettler.settle).not.toHaveBeenCalled();
       expect(result.paid).toBe(false);
     });
   });

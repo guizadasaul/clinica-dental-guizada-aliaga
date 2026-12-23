@@ -239,7 +239,7 @@ describe('StepPatientDataComponent', () => {
 
   it(
     'aserción central: normaliza nombre, documento y teléfono al emitir ' +
-      '("  aDrIaN   mercado " + " 1234567-lp " + "77842665" → Adrian Mercado / 1234567-LP / +59177842665)',
+      '("  aDrIaN   mercado " + " 1234567-lp " + "75550198" → Adrian Mercado / 1234567-LP / +59175550198)',
     async () => {
       const fixture = setup();
       await settle(fixture);
@@ -252,7 +252,7 @@ describe('StepPatientDataComponent', () => {
       type(el(fixture, LAST_NAME_PATERNAL), 'Claros');
       type(el(fixture, DNI), ' 1234567-lp ');
       const [patientPhoneNational] = elAll<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUTS);
-      type(patientPhoneNational, '77842665');
+      type(patientPhoneNational, '75550198');
       submitForm(fixture);
       await settle(fixture);
 
@@ -260,7 +260,7 @@ describe('StepPatientDataComponent', () => {
       expect(emitted[0]).toMatchObject({
         firstName: 'Adrian Mercado',
         dni: '1234567-LP',
-        phone: '+59177842665',
+        phone: '+59175550198',
       });
     },
   );

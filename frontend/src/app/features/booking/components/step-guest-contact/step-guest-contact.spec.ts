@@ -79,7 +79,7 @@ describe('StepGuestContactComponent', () => {
     await settle(fixture);
 
     fillValidNames(fixture);
-    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '77842665');
+    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '75550198');
     submitForm(fixture);
     await settle(fixture);
 
@@ -130,7 +130,7 @@ describe('StepGuestContactComponent', () => {
     await settle(fixture);
 
     fillValidNames(fixture);
-    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '77842665');
+    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '75550198');
     type(el(fixture, EMAIL_INPUT), 'maria@correo.c');
     submitForm(fixture);
     await settle(fixture);
@@ -148,7 +148,7 @@ describe('StepGuestContactComponent', () => {
     type(el(fixture, FIRST_NAME_INPUT), 'maria');
     type(el(fixture, LAST_NAME_PATERNAL_INPUT), 'garcia');
     type(el(fixture, LAST_NAME_MATERNAL_INPUT), 'lopez');
-    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '77842665');
+    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '75550198');
     type(el(fixture, EMAIL_INPUT), 'MARIA@Correo.COM');
     submitForm(fixture);
     await settle(fixture);
@@ -161,7 +161,7 @@ describe('StepGuestContactComponent', () => {
         firstName: 'Maria',
         lastNamePaternal: 'Garcia',
         lastNameMaternal: 'Lopez',
-        phone: '+59177842665',
+        phone: '+59175550198',
         email: 'maria@correo.com',
       },
     ]);
@@ -175,12 +175,12 @@ describe('StepGuestContactComponent', () => {
     fixture.componentInstance.submitContact.subscribe((value) => emitted.push(value));
 
     fillValidNames(fixture);
-    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '77842665');
+    type(el<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUT), '75550198');
     submitForm(fixture);
     await settle(fixture);
 
     expect(emitted).toEqual([
-      { firstName: 'Juan', lastNamePaternal: 'Claros', phone: '+59177842665' },
+      { firstName: 'Juan', lastNamePaternal: 'Claros', phone: '+59175550198' },
     ]);
   });
 });

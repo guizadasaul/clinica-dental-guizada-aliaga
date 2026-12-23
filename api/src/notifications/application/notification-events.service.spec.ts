@@ -66,6 +66,16 @@ describe('NotificationEvents', () => {
     ]);
   });
 
+  it('pago tardío sin horario: avisa solo al doctor', async () => {
+    const { events, notifier } = setup();
+
+    await events.latePaymentWithoutSlot('appt-1');
+
+    expect(sentTo(notifier)).toEqual([
+      [['doctor-1'], 'Pago recibido sin horario'],
+    ]);
+  });
+
   it.each([
     ['appointmentScheduled', 'Tienes una cita nueva'],
     ['appointmentRescheduled', 'Tu cita cambió de horario'],
@@ -97,6 +107,7 @@ describe('NotificationEvents', () => {
     recipients.findQuote.mockResolvedValue(null);
 
     await events.bookingConfirmed('x', NOW);
+    await events.latePaymentWithoutSlot('x');
     await events.appointmentCancelled('x', NOW);
     await events.qrChargePaid('x');
     await events.quoteShared('x');

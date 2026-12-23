@@ -4,7 +4,7 @@ import { RegisterPhoneDto } from './register-phone.dto';
 import { INJECTION_PAYLOADS } from '../../../../shared/validators/__fixtures__/injection-payloads';
 
 const VALID_REGISTRATION = {
-  phone: '+59177842665',
+  phone: '+59175550198',
   password: 'una-contraseña-segura',
   inviteToken: 'token-de-invitacion',
 };

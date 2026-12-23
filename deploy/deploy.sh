@@ -64,8 +64,15 @@ if up "$tag" && ready; then
   exit 0
 fi
 
-echo "✗ $container:$tag no quedó sano. Últimos logs:" >&2
-docker logs --tail 50 "$container" >&2 || true
+# Los logs de la API quedan en el servidor: el pipeline corre esto por SSH y lo
+# que se imprime acá termina en el log de GitHub Actions, que es público.
+# Corrido a mano en una terminal, también se muestran.
+failed_log="$dir/failed-deploy.log"
+docker logs --tail 50 "$container" >"$failed_log" 2>&1 || true
+echo "✗ $container:$tag no quedó sano. Últimos logs en el servidor: $failed_log" >&2
+if [ -t 2 ]; then
+  cat "$failed_log" >&2
+fi
 
 if [ -n "$previous" ] && [ "$previous" != "$tag" ]; then
   echo "→ Volviendo a $container:$previous" >&2

@@ -4,6 +4,7 @@ import { PublicCheckoutController } from './infrastructure/http/public-checkout.
 import { BanecoWebhookController } from './infrastructure/http/baneco-webhook.controller';
 import { PaymentsService } from './application/payments.service';
 import { HoldExpiryScheduler } from './application/hold-expiry-scheduler.service';
+import { BookingPaymentSettler } from './application/booking-payment-settler.service';
 import { BookingConfirmationRepository } from './domain/BookingConfirmationRepository';
 import { BanecoModule } from './baneco.module';
 import { PrismaBookingConfirmationRepository } from './infrastructure/persistence/prisma-booking-confirmation.repository';
@@ -28,6 +29,7 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
   controllers: [PublicCheckoutController, BanecoWebhookController],
   providers: [
     PaymentsService,
+    BookingPaymentSettler,
     HoldExpiryScheduler,
     {
       provide: BookingConfirmationRepository,
