@@ -1,0 +1,95 @@
+<div class="receipts">
+  <app-page-header
+    title="Recibos"
+    subtitle="El recibo de cada pago queda guardado aquí."
+    backLabel="Volver a Finanzas"
+    (back)="backToFinances()"
+  />
+
+  <section class="receipts__filters" aria-label="Buscar recibos">
+    <div class="receipts__search">
+      <span class="material-symbols-outlined" aria-hidden="true">search</span>
+      <input
+        type="search"
+        class="receipts__search-input"
+        placeholder="Paciente o número de recibo"
+        aria-label="Buscar recibo"
+        enterkeyhint="search"
+        maxlength="100"
+        [value]="search()"
+        (input)="onSearch($any($event.target).value)"
+      />
+    </div>
+    <div class="receipts__date">
+      <label for="receipts-from">Desde</label>
+      <input
+        id="receipts-from"
+        type="date"
+        [value]="from()"
+        [max]="to()"
+        (change)="onDate('desde', $any($event.target).value)"
+      />
+    </div>
+    <div class="receipts__date">
+      <label for="receipts-to">Hasta</label>
+      <input
+        id="receipts-to"
+        type="date"
+        [value]="to()"
+        [min]="from()"
+        (change)="onDate('hasta', $any($event.target).value)"
+      />
+    </div>
+    @if (filtered()) {
+      <button type="button" class="receipts__clear" (click)="clearFilters()">Quitar filtros</button>
+    }
+  </section>
+
+  @if (list(); as l) {
+    @if (l.total > 0) {
+      <output class="receipts__summary">
+        {{ l.total }} {{ l.total === 1 ? 'recibo' : 'recibos' }} ·
+        <strong>{{ bs(l.totalAmount) }}</strong>
+      </output>
+    }
+    <ul class="receipts__list">
+      @for (r of l.items; track r.paymentId) {
+        <li>
+          <button type="button" class="receipts__row" (click)="open(r.paymentId)">
+            <span class="receipts__name">{{ r.patientName }}</span>
+            <strong class="receipts__amount">{{ bs(r.amount) }}</strong>
+            <span class="receipts__meta">
+              {{ r.number }} · {{ dateTime(r.issuedAt) }} · {{ methodLabel(r.paymentMethod) }}
+            </span>
+            <span class="material-symbols-outlined receipts__go" aria-hidden="true">chevron_right</span>
+          </button>
+        </li>
+      } @empty {
+        <li class="receipts__muted">
+          @if (filtered()) {
+            Ningún recibo coincide con la búsqueda.
+          } @else {
+            Todavía no hay recibos. El primero se guarda solo al registrar un pago.
+          }
+        </li>
+      }
+    </ul>
+    <app-pagination
+      [total]="l.total"
+      [page]="page()"
+      [pageSize]="l.pageSize"
+      (pageChange)="goToPage($event)"
+    />
+  } @else if (state().status === 'error') {
+    <div class="receipts__error" role="alert">
+      No se pudieron cargar los recibos.
+      <button type="button" class="receipts__clear" (click)="retry()">Reintentar</button>
+    </div>
+  } @else {
+    <p class="receipts__muted" aria-busy="true">Cargando recibos...</p>
+  }
+</div>
+
+@if (recibo(); as paymentId) {
+  <app-receipt-dialog [paymentId]="paymentId" (closed)="closeReceipt()" />
+}

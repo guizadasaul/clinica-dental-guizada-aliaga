@@ -15,8 +15,15 @@ import { FinancesService } from '../../services/finances.service';
 import type { PatientFinanceDetail } from '../../models/finance.model';
 import type { Quote } from '../../../quotes/models/quote.model';
 import { paymentMethodLabel } from '../../../quotes/utils/quote-lines';
+import { ReceiptDialogComponent } from '../../../receipts/components/receipt-dialog/receipt-dialog';
 import { RegisterPaymentComponent } from '../register-payment/register-payment';
-import { ToastService } from '../../../../shared/services/toast.service';
+
+/** El pago recién registrado: el aviso queda a la vista para imprimir su recibo. */
+interface RegisteredPayment {
+  readonly id: string;
+  readonly amount: number;
+  readonly receiptNumber: string;
+}
 
 type DetailState =
   | { status: 'loading' }
@@ -33,13 +40,12 @@ type DetailState =
   selector: 'app-patient-finance-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, DatePipe, RouterLink, RegisterPaymentComponent],
+  imports: [DecimalPipe, DatePipe, RouterLink, RegisterPaymentComponent, ReceiptDialogComponent],
   templateUrl: './patient-finance-panel.html',
   styleUrl: './patient-finance-panel.scss',
 })
 export class PatientFinancePanelComponent {
   private readonly financesService = inject(FinancesService);
-  private readonly toasts = inject(ToastService);
 
   readonly patientId = input.required<string>();
   /** En Finanzas: el nombre arriba y un enlace a la ficha. En la ficha eso ya está. */
@@ -52,6 +58,10 @@ export class PatientFinancePanelComponent {
   protected readonly state = signal<DetailState>({ status: 'loading' });
   /** El presupuesto al que se le está registrando un pago; null sin el panel abierto. */
   protected readonly payingQuoteId = signal<string | null>(null);
+
+  protected readonly registered = signal<RegisteredPayment | null>(null);
+  /** El recibo abierto; `print` abre la impresión apenas está listo. */
+  protected readonly openReceipt = signal<{ paymentId: string; print: boolean } | null>(null);
 
   protected readonly detail = computed(() => {
     const state = this.state();
@@ -93,8 +103,13 @@ export class PatientFinancePanelComponent {
   startPaying(): void {
     const payable = this.payableQuotes();
     if (payable.length === 1) {
-      this.payingQuoteId.set(payable[0].id);
+      this.startPayment(payable[0].id);
     }
+  }
+
+  protected startPayment(quoteId: string): void {
+    this.registered.set(null);
+    this.payingQuoteId.set(quoteId);
   }
 
   constructor() {
@@ -112,6 +127,8 @@ export class PatientFinancePanelComponent {
 
   protected load(patientId = this.patientId()): void {
     this.payingQuoteId.set(null);
+    this.registered.set(null);
+    this.openReceipt.set(null);
     this.state.set({ status: 'loading' });
     this.financesService.getPatientDetail(patientId).subscribe({
       next: (detail) => this.state.set({ status: 'ready', detail }),
@@ -125,11 +142,11 @@ export class PatientFinancePanelComponent {
       return;
     }
     const before = detail.quotes.find((q) => q.id === quote.id);
-    const amount = quote.totalPaid - (before?.totalPaid ?? 0);
+    const known = new Set(before?.payments.map((p) => p.id));
     const quotes = detail.quotes.map((q) => (q.id === quote.id ? quote : q));
     this.state.set({ status: 'ready', detail: { ...detail, quotes } });
     this.payingQuoteId.set(null);
-    this.toasts.show(`Pago de Bs. ${amount.toFixed(2)} registrado.`);
+    this.registered.set(quote.payments.find((p) => !known.has(p.id)) ?? null);
     this.paid.emit();
   }
 }

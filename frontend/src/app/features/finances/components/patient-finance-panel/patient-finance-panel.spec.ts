@@ -6,9 +6,9 @@ import { of, throwError } from 'rxjs';
 import { PatientFinancePanelComponent } from './patient-finance-panel';
 import { RegisterPaymentComponent } from '../register-payment/register-payment';
 import { FinancesService } from '../../services/finances.service';
-import { ToastService } from '../../../../shared/services/toast.service';
+import { ReceiptDialogComponent } from '../../../receipts/components/receipt-dialog/receipt-dialog';
 import type { PatientFinanceDetail } from '../../models/finance.model';
-import type { Quote, QuoteLine } from '../../../quotes/models/quote.model';
+import type { Payment, Quote, QuoteLine } from '../../../quotes/models/quote.model';
 
 @Component({ selector: 'app-register-payment', standalone: true, template: 'panel' })
 class RegisterPaymentStub {
@@ -16,6 +16,27 @@ class RegisterPaymentStub {
   readonly lines = input<QuoteLine[]>([]);
   readonly paid = output<Quote>();
   readonly closed = output<void>();
+}
+
+@Component({ selector: 'app-receipt-dialog', standalone: true, template: 'recibo' })
+class ReceiptDialogStub {
+  readonly paymentId = input.required<string>();
+  readonly printOnOpen = input(false);
+  readonly closed = output<void>();
+}
+
+function newPayment(amount: number): Payment {
+  return {
+    id: 'pay-now',
+    quoteId: 'quote-1',
+    amount,
+    paymentMethod: 'cash',
+    receiptNumber: 'REC-000003',
+    paymentDate: '2026-10-01T12:00:00Z',
+    notes: null,
+    createdAt: '2026-10-01T12:00:00Z',
+    covered: [],
+  };
 }
 
 function quote(overrides: Partial<Quote> = {}): Quote {
@@ -104,8 +125,8 @@ function setup(detail = of(DETAIL), options: { showHeader?: boolean } = {}) {
     providers: [provideRouter([]), { provide: FinancesService, useValue: finances }],
   });
   TestBed.overrideComponent(PatientFinancePanelComponent, {
-    remove: { imports: [RegisterPaymentComponent] },
-    add: { imports: [RegisterPaymentStub] },
+    remove: { imports: [RegisterPaymentComponent, ReceiptDialogComponent] },
+    add: { imports: [RegisterPaymentStub, ReceiptDialogStub] },
   });
   const fixture = TestBed.createComponent(PatientFinancePanelComponent);
   fixture.componentRef.setInput('patientId', 'p1');
@@ -116,11 +137,12 @@ function setup(detail = of(DETAIL), options: { showHeader?: boolean } = {}) {
   fixture.componentInstance.balanceChange.subscribe((b) => balances.push(b));
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
-  const toasts = TestBed.inject(ToastService);
-  const show = vi.spyOn(toasts, 'show');
   const panel = () =>
     fixture.debugElement.query(By.directive(RegisterPaymentStub))?.componentInstance as RegisterPaymentStub | undefined;
-  return { fixture, root, finances, paid, balances, show, panel };
+  const receipt = () =>
+    fixture.debugElement.query(By.directive(ReceiptDialogStub))?.componentInstance as ReceiptDialogStub | undefined;
+  const notice = () => root.querySelector('.fin__registered')?.textContent?.replace(/\s+/g, ' ');
+  return { fixture, root, finances, paid, balances, panel, receipt, notice };
 }
 
 describe('PatientFinancePanelComponent', () => {
@@ -173,17 +195,24 @@ describe('PatientFinancePanelComponent', () => {
   });
 
   it('"Cobrar" abre el registro; al pagar actualiza el detalle, avisa y lo dice afuera', () => {
-    const { fixture, root, paid, show, panel } = setup();
+    const { fixture, root, paid, notice, panel } = setup();
 
     root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
     fixture.detectChanges();
     expect(panel()!.lines().map((l) => l.key)).toEqual(['i1', 'i2']);
 
-    panel()!.paid.emit(quote({ totalPaid: 700, balance: 0, status: 'paid' }));
+    panel()!.paid.emit(
+      quote({
+        totalPaid: 700,
+        balance: 0,
+        status: 'paid',
+        payments: [...quote().payments, newPayment(500)],
+      }),
+    );
     fixture.detectChanges();
 
     expect(root.querySelector('app-register-payment')).toBeNull();
-    expect(show).toHaveBeenCalledWith('Pago de Bs. 500.00 registrado.');
+    expect(notice()).toContain('Pago de Bs. 500.00 registrado. Recibo REC-000003, guardado.');
     expect(root.textContent).toContain('Está al día: no debe nada.');
     expect(paid).toHaveLength(1);
   });
@@ -195,6 +224,41 @@ describe('PatientFinancePanelComponent', () => {
     fixture.detectChanges();
 
     expect(panel()?.quoteId()).toBe('quote-1');
+  });
+
+  it('"Imprimir recibo" queda a la vista tras cobrar y abre la impresión del pago nuevo', () => {
+    const { fixture, root, panel, receipt, notice } = setup();
+    root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
+    fixture.detectChanges();
+    panel()!.paid.emit(
+      quote({ totalPaid: 400, balance: 300, payments: [newPayment(200), ...quote().payments] }),
+    );
+    fixture.detectChanges();
+
+    root.querySelector<HTMLButtonElement>('.fin__registered button')!.click();
+    fixture.detectChanges();
+    expect(receipt()!.paymentId()).toBe('pay-now');
+    expect(receipt()!.printOnOpen()).toBe(true);
+
+    receipt()!.closed.emit();
+    fixture.detectChanges();
+    expect(receipt()).toBeUndefined();
+    expect(notice()).toContain('Imprimir recibo');
+
+    // El próximo cobro lo reemplaza.
+    fixture.componentInstance.startPaying();
+    fixture.detectChanges();
+    expect(notice()).toBeUndefined();
+  });
+
+  it('"Ver recibo" abre el de cada pago, sin imprimirlo', () => {
+    const { fixture, root, receipt } = setup();
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Ver recibo REC-000001"]')!.click();
+    fixture.detectChanges();
+
+    expect(receipt()!.paymentId()).toBe('pay-old');
+    expect(receipt()!.printOnOpen()).toBe(false);
   });
 
   it('cerrar el registro vuelve al botón', () => {
@@ -238,16 +302,22 @@ describe('PatientFinancePanelComponent', () => {
     });
 
     it('el pago se registra sobre el que tiene saldo y no pisa al otro', () => {
-      const { root, fixture, show, panel } = setup(of({ ...DETAIL, quotes: [freshQuote, paidQuote] }));
+      const { root, fixture, notice, panel } = setup(of({ ...DETAIL, quotes: [freshQuote, paidQuote] }));
       root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
       fixture.detectChanges();
       expect(panel()!.quoteId()).toBe('quote-2');
       expect(panel()!.lines().map((l) => l.key)).toEqual(['i3']);
 
-      panel()!.paid.emit({ ...freshQuote, totalPaid: 300, balance: 0, status: 'paid' });
+      panel()!.paid.emit({
+        ...freshQuote,
+        totalPaid: 300,
+        balance: 0,
+        status: 'paid',
+        payments: [newPayment(300)],
+      });
       fixture.detectChanges();
 
-      expect(show).toHaveBeenCalledWith('Pago de Bs. 300.00 registrado.');
+      expect(notice()).toContain('Pago de Bs. 300.00 registrado.');
       expect(root.querySelectorAll('.fin__line')).toHaveLength(3);
       expect(root.querySelector('.fin__card--balance')?.textContent).toContain('Bs. 0.00');
     });

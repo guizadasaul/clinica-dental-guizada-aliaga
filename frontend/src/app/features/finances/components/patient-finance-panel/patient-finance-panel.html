@@ -36,6 +36,19 @@
           </div>
         </dl>
 
+        @if (registered(); as p) {
+          <output class="fin__registered">
+            <span class="fin__registered-text">
+              <strong>Pago de Bs. {{ p.amount | number: '1.2-2' }} registrado.</strong>
+              Recibo {{ p.receiptNumber }}, guardado.
+            </span>
+            <button type="button" class="fin__pay-btn" (click)="openReceipt.set({ paymentId: p.id, print: true })">
+              <span class="material-symbols-outlined" aria-hidden="true">print</span>
+              Imprimir recibo
+            </button>
+          </output>
+        }
+
         @if (payingQuote(); as q) {
           <app-register-payment
             [quoteId]="q.id"
@@ -46,7 +59,7 @@
         } @else {
           <!-- CLI-265: cada pago va sobre un presupuesto; casi siempre hay uno solo con saldo. -->
           @for (q of payableQuotes(); track q.id) {
-            <button type="button" class="fin__pay-btn" (click)="payingQuoteId.set(q.id)">
+            <button type="button" class="fin__pay-btn" (click)="startPayment(q.id)">
               <span class="material-symbols-outlined" aria-hidden="true">add_card</span>
               Cobrar
               @if (payableQuotes().length > 1) {
@@ -113,6 +126,14 @@
                   }
                 </p>
               }
+              <button
+                type="button"
+                class="fin__receipt-link"
+                [attr.aria-label]="'Ver recibo ' + p.receiptNumber"
+                (click)="openReceipt.set({ paymentId: p.id, print: false })"
+              >
+                Ver recibo
+              </button>
             </li>
           } @empty {
             <li class="fin__muted">Todavía no hay pagos registrados.</li>
@@ -123,4 +144,8 @@
       }
     }
   }
+}
+
+@if (openReceipt(); as r) {
+  <app-receipt-dialog [paymentId]="r.paymentId" [printOnOpen]="r.print" (closed)="openReceipt.set(null)" />
 }

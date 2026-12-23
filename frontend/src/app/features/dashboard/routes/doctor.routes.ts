@@ -87,6 +87,13 @@ export const doctorRoutes: Routes = [
       import('../../finances/components/finances-page/finances-page').then((c) => c.FinancesPageComponent),
   },
   {
+    path: 'finanzas/recibos',
+    title: 'Recibos',
+    data: { page: true },
+    loadComponent: () =>
+      import('../../receipts/components/receipts-page/receipts-page').then((c) => c.ReceiptsPageComponent),
+  },
+  {
     path: 'perfil',
     title: 'Mi perfil',
     data: { page: true },

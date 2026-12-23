@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { DecimalPipe } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { catchError, debounceTime, map, merge, of, Subject, switchMap } from 'rxjs';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { FinancesService } from '../../services/finances.service';
@@ -40,7 +40,7 @@ function byDebt(patients: PatientBalance[]): PatientBalance[] {
   selector: 'app-finances-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, DecimalPipe, PaginationComponent, PatientFinancePanelComponent],
+  imports: [PageHeaderComponent, DecimalPipe, RouterLink, PaginationComponent, PatientFinancePanelComponent],
   templateUrl: './finances-page.html',
   styleUrl: './finances-page.scss',
 })
