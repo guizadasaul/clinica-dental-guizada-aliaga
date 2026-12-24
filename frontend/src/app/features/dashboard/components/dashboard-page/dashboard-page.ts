@@ -35,12 +35,14 @@ interface NavItem {
   readonly exact?: boolean;
   /** Globo con la cantidad de comentarios por revisar (admin). */
   readonly badge?: 'testimonials';
+  /** Casi no se usa: en el celular no ocupa la barra, va en el menú de la cuenta. */
+  readonly rare?: boolean;
 }
 
 const HOME: NavItem = { icon: 'home', label: 'Inicio', path: '/dashboard', exact: true };
 
 // Los mismos destinos, en el mismo orden, en el menú lateral y en la barra
-// inferior del celular. Lo de cada día, adelante.
+// inferior del celular, donde entran cinco. Lo de cada día, adelante.
 const DOCTOR_NAV: NavItem[] = [
   HOME,
   { icon: 'calendar_month', label: 'Agenda', path: '/dashboard/agenda' },
@@ -58,8 +60,9 @@ const ADMIN_NAV: NavItem[] = [
   HOME,
   { icon: 'calendar_month', label: 'Agenda', path: '/dashboard/agenda' },
   { icon: 'stethoscope', label: 'Doctores', path: '/dashboard/doctores' },
+  { icon: 'sell', label: 'Precios', path: '/dashboard/precios' },
   { icon: 'rate_review', label: 'Comentarios', path: '/dashboard/comentarios', badge: 'testimonials' },
-  { icon: 'receipt_long', label: 'Recibos', path: '/dashboard/recibos' },
+  { icon: 'receipt_long', label: 'Recibos', path: '/dashboard/recibos', rare: true },
 ];
 
 const PATIENT_NAV: NavItem[] = [
@@ -144,6 +147,9 @@ export class DashboardPageComponent {
         return [];
     }
   });
+
+  protected readonly barItems = computed(() => this.navItems().filter((item) => !item.rare));
+  protected readonly rareItems = computed(() => this.navItems().filter((item) => item.rare));
 
   /** El doctor y el administrador tienen «Mi perfil»; el paciente, «Mis datos» en su menú. */
   protected readonly profilePath = computed(() => {

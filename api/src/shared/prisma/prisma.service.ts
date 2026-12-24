@@ -137,8 +137,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this._client.$queryRaw`SELECT 1`;
   }
 
-  transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this._client.$transaction(fn);
+  transaction<T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { timeout: number },
+  ): Promise<T> {
+    return this._client.$transaction(fn, options);
   }
 
   async onModuleInit(): Promise<void> {

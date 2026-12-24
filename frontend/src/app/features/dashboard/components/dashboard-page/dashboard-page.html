@@ -106,6 +106,19 @@
                 Mi perfil
               </a>
             }
+            @for (item of rareItems(); track item.path) {
+              <a
+                class="account__item"
+                role="menuitem"
+                [routerLink]="item.path"
+                routerLinkActive="account__item--current"
+                ariaCurrentWhenActive="page"
+                (click)="closeAccount()"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">{{ item.icon }}</span>
+                {{ item.label }}
+              </a>
+            }
             <button type="button" class="account__item account__item--logout" role="menuitem" (click)="logout()">
               <span class="material-symbols-outlined" aria-hidden="true">logout</span>
               Cerrar sesión
@@ -142,9 +155,9 @@
   </div>
 
   <!-- Celular: lo de cada día, siempre a la vista -->
-  @if (navItems().length > 0) {
-    <nav class="bottom-nav" aria-label="Navegación principal" [style.--nav-count]="navItems().length">
-      @for (item of navItems(); track item.path) {
+  @if (barItems().length > 0) {
+    <nav class="bottom-nav" aria-label="Navegación principal" [style.--nav-count]="barItems().length">
+      @for (item of barItems(); track item.path) {
         <a
           class="bottom-nav__item"
           [routerLink]="item.path"

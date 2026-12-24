@@ -7,10 +7,18 @@ import type {
   UpdateTreatmentData,
 } from '../../domain/TreatmentRepository.js';
 import type { Treatment } from '../../domain/Treatment.js';
+import { TreatmentNotInCatalogError } from '../../domain/TreatmentPrice.js';
+import type { TreatmentPriceChange } from '../../domain/TreatmentPrice.js';
 import { TreatmentMapper } from './treatment.mapper.js';
 import type { UsageEntry } from '../../../shared/usage-ranking.js';
 
 const WITH_CATEGORY = { treatment_categories: true } as const;
+
+/**
+ * Cambiar la lista entera son decenas de updates seguidos, y entre la API y la
+ * base de producción hay un océano: no entran en los 5 s de Prisma.
+ */
+const PRICES_TIMEOUT_MS = 30_000;
 
 @Injectable()
 export class PrismaTreatmentsRepository implements ITreatmentRepository {
@@ -123,5 +131,28 @@ export class PrismaTreatmentsRepository implements ITreatmentRepository {
       }
       throw error;
     }
+  }
+
+  async updatePrices(changes: TreatmentPriceChange[]): Promise<void> {
+    // Los que van al mismo precio, en un solo update.
+    const idsByPrice = new Map<number, string[]>();
+    for (const { treatmentId, basePrice } of changes) {
+      const ids = idsByPrice.get(basePrice) ?? [];
+      idsByPrice.set(basePrice, [...ids, treatmentId]);
+    }
+    await this.prisma.transaction(
+      async (tx) => {
+        for (const [basePrice, ids] of idsByPrice) {
+          const { count } = await tx.treatments.updateMany({
+            where: { id: { in: ids }, is_active: true },
+            data: { base_price: basePrice, updated_at: new Date() },
+          });
+          if (count !== ids.length) {
+            throw new TreatmentNotInCatalogError();
+          }
+        }
+      },
+      { timeout: PRICES_TIMEOUT_MS },
+    );
   }
 }
