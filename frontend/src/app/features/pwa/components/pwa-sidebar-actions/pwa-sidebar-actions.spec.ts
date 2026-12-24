@@ -10,12 +10,19 @@ import { PwaSheetService } from '../../services/pwa-sheet.service';
 
 function setup(
   status: PushStatus,
-  options: { canPrompt?: boolean; iosBrowser?: boolean; variant?: 'sidebar' | 'menu' } = {},
+  options: {
+    canPrompt?: boolean;
+    iosBrowser?: boolean;
+    computer?: boolean;
+    variant?: 'sidebar' | 'menu';
+  } = {},
 ) {
   const canPromptInstall = signal(options.canPrompt ?? false);
   const needsManualInstall = signal(options.iosBrowser ?? false);
   const install = {
     isIos: options.iosBrowser ?? false,
+    isHandheld: !options.computer,
+    isStandalone: signal(false),
     canPromptInstall,
     needsManualInstall,
     canInstall: computed(() => canPromptInstall() || needsManualInstall()),
@@ -91,6 +98,15 @@ describe('PwaSidebarActionsComponent', () => {
 
   it('sin avisos posibles en este navegador no muestra nada', () => {
     expect(setup('unavailable').rows()).toHaveLength(0);
+  });
+
+  it('en el navegador de la computadora no ofrece nada; si los avisos ya estaban activos, deja apagarlos', () => {
+    expect(setup('off', { computer: true, canPrompt: true }).rows()).toHaveLength(0);
+    TestBed.resetTestingModule();
+
+    const { rows } = setup('on', { computer: true, canPrompt: true });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain('Notificaciones');
   });
 
   it('en Android ofrece «Instalar app» con la ventana del navegador', () => {

@@ -10,7 +10,11 @@ import { PwaSheetService } from '../../services/pwa-sheet.service';
 
 function setup(
   status: PushStatus,
-  options: { role?: 'odontologist' | 'patient' | 'admin'; canPrompt?: boolean } = {},
+  options: {
+    role?: 'odontologist' | 'patient' | 'admin';
+    canPrompt?: boolean;
+    computer?: boolean;
+  } = {},
 ) {
   const state = signal<PushStatus>(status);
   const push = {
@@ -23,6 +27,8 @@ function setup(
   const canPromptInstall = signal(options.canPrompt ?? false);
   const install = {
     isIos: status === 'needs-install',
+    isHandheld: !options.computer,
+    isStandalone: signal(false),
     canPromptInstall,
     needsManualInstall: signal(status === 'needs-install'),
     canInstall: computed(() => canPromptInstall()),
@@ -135,6 +141,12 @@ describe('PwaSetupCardComponent', () => {
     button('Instalar app')!.click();
 
     expect(install.promptInstall).toHaveBeenCalled();
+  });
+
+  it('en el navegador de la computadora no aparece', () => {
+    const { root } = setup('off', { computer: true, canPrompt: true });
+
+    expect(root.textContent?.trim()).toBe('');
   });
 
   it('«Ahora no» la oculta en este dispositivo', () => {

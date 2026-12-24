@@ -29,6 +29,9 @@ export class PwaInstallService {
    */
   readonly isIos = this.detectIos();
 
+  /** Celular o tablet: los aparatos para los que se pensó la app instalable. */
+  readonly isHandheld = this.isIos || /Android/.test(this.window?.navigator?.userAgent ?? '');
+
   /** iPhone o iPad en el navegador: hay que instalar a mano para tener avisos. */
   readonly needsManualInstall = computed(() => this.isIos && !this.isStandalone());
 

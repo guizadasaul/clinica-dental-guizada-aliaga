@@ -35,6 +35,8 @@ interface SetupOptions {
   getMine?: Observable<DoctorProfile>;
   /** Lo que responde el PATCH; por defecto, el perfil con el cambio aplicado. */
   updateMine?: Observable<DoctorProfile>;
+  /** El navegador de una computadora, no el celular. */
+  computer?: boolean;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -67,6 +69,7 @@ function setup(options: SetupOptions = {}) {
         provide: PwaInstallService,
         useValue: {
           isIos: false,
+          isHandheld: !options.computer,
           isStandalone: signal(false),
           canPromptInstall,
           needsManualInstall: signal(false),
@@ -230,7 +233,7 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       expect(failing.value('displayName')).toBe('Dr. Saul Guizada');
     });
 
-    it('«La app en este dispositivo» está siempre: cargando, con error y con el perfil', async () => {
+    it('en el celular, «La app en este dispositivo» está siempre: cargando, con error y con el perfil', async () => {
       const loading = setup({ getMine: new Observable<DoctorProfile>(() => undefined) });
       loading.fixture.detectChanges();
       expect(loading.root.querySelector('app-pwa-device-section h2')?.textContent).toContain(
@@ -246,6 +249,14 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       const ready = setup();
       await ready.settle();
       expect(ready.root.querySelectorAll('app-pwa-device-section .device__row')).toHaveLength(2);
+    });
+
+    it('en el navegador de la computadora no habla de instalar la app ni de notificaciones', async () => {
+      const { root, settle } = setup({ computer: true });
+      await settle();
+
+      expect(root.querySelector('.device')).toBeNull();
+      expect(root.textContent).not.toMatch(/Instal|Notificaciones/);
     });
   });
 

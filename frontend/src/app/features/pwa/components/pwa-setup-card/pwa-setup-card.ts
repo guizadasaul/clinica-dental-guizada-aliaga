@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import type { UserRole } from '../../../../auth/models/authenticated-user.model';
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
+import { PwaOfferService } from '../../services/pwa-offer.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
 import { ROLE_BENEFIT, ROLE_SETTINGS_PLACE } from '../../pwa-texts';
 
@@ -17,7 +18,8 @@ type CardVariant = 'install' | 'enable' | 'enabled' | 'blocked';
 /**
  * Tarjeta de Inicio que ofrece el paso que falta: instalar la app (iPhone) o
  * activar los avisos. Nunca se abre sola encima de nada: está en la página y
- * se cierra con «Ahora no». El permiso del sistema se pide recién al tocar
+ * se cierra con «Ahora no». En el navegador de la computadora no aparece
+ * (`PwaOfferService`). El permiso del sistema se pide recién al tocar
  * «Activar avisos».
  */
 @Component({
@@ -33,6 +35,7 @@ export class PwaSetupCardComponent {
   protected readonly push = inject(PushNotificationsService);
   protected readonly install = inject(PwaInstallService);
   protected readonly sheet = inject(PwaSheetService);
+  private readonly offer = inject(PwaOfferService);
 
   private readonly dismissed = signal(localStorage.getItem(PWA_CARD_DISMISSED_KEY) === '1');
   /** Lo que pasó al tocar «Activar avisos» en esta tarjeta. */
@@ -47,7 +50,7 @@ export class PwaSetupCardComponent {
     if (outcome) {
       return outcome;
     }
-    if (this.dismissed()) {
+    if (this.dismissed() || !this.offer.offered()) {
       return null;
     }
     switch (this.push.status()) {

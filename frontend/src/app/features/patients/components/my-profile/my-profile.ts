@@ -14,6 +14,7 @@ import type { BrushingFrequency } from '../../../../shared/validation/clinical-o
 import { OdontogramChartComponent } from '../../../../shared/ui/odontogram-chart/odontogram-chart';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
+import { PwaOfferService } from '../../../pwa/services/pwa-offer.service';
 import {
   examLegendItems,
   examToothColorMap,
@@ -95,6 +96,8 @@ export class MyProfileComponent {
   private readonly patientsService = inject(PatientsService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  /** La sección de la app va en su tarjeta: sin sección, tampoco hay tarjeta. */
+  protected readonly pwaOffer = inject(PwaOfferService);
 
   /** En el celular, "Cerrar sesión" también está aquí, al final de sus datos. */
   protected async logout(): Promise<void> {

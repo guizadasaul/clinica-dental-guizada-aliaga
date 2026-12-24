@@ -13,7 +13,7 @@
     <span class="row__state">{{ label }}</span>
   </button>
 }
-@if (install.canInstall()) {
+@if (offer.offered() && install.canInstall()) {
   <button
     type="button"
     class="row"
