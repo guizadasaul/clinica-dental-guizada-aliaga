@@ -23,6 +23,8 @@ import { AuthService } from '../../../../auth/application/auth.service';
 import { LogoComponent } from '../../../../shared/ui/logo/logo';
 import { ToastHostComponent } from '../../../../shared/ui/toast/toast-host';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
+import { PhoneReminderCardComponent } from '../../../guide/components/phone-reminder-card/phone-reminder-card';
+import { GUIDE_PATH, hasGuide } from '../../../guide/guide.model';
 import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
 import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
@@ -114,6 +116,7 @@ function wantsPagePadding(root: ActivatedRouteSnapshot): boolean {
     ChatWidgetComponent,
     ToastHostComponent,
     PwaSetupCardComponent,
+    PhoneReminderCardComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -155,6 +158,15 @@ export class DashboardPageComponent {
   protected readonly profilePath = computed(() => {
     const role = this.role();
     return role === 'odontologist' || role === 'admin' ? PROFILE_PATH : null;
+  });
+
+  /** «Guía de uso» en el menú de la cuenta del celular; el administrador no tiene. */
+  protected readonly guidePath = computed(() => (hasGuide(this.role()) ? GUIDE_PATH : null));
+
+  /** Falta su teléfono: ese recordatorio va primero y la tarjeta de la app espera. */
+  protected readonly phoneMissing = computed(() => {
+    const role = this.role();
+    return hasGuide(role) && !this.user()?.phone ? role : null;
   });
 
   protected readonly roleLabel = computed(() => ROLE_LABEL[this.role() ?? ''] ?? '');

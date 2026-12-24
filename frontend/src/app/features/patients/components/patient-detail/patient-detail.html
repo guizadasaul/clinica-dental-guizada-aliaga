@@ -4,13 +4,17 @@
   <!-- Lo primero que se busca: cómo contactarlo, cuándo vuelve y cuánto debe -->
   <section class="ficha__summary" aria-label="Resumen del paciente">
     <div class="ficha__contact">
-      @if (phone(); as tel) {
-        <p class="ficha__phone">{{ tel }}</p>
-      } @else {
-        <p class="ficha__muted">Sin teléfono registrado</p>
-      }
+      <app-patient-phone
+        [patientId]="patientId()"
+        [phone]="phone()"
+        [shared]="phoneShared()"
+        (saved)="onPhoneSaved($event)"
+      />
       @if (email(); as mail) {
         <p class="ficha__muted ficha__email">{{ mail }}</p>
+      }
+      @if (relative(); as contact) {
+        <p class="ficha__muted">Contacto de emergencia: {{ contact.label }}</p>
       }
       @if (callHref() || whatsappHref()) {
         <div class="ficha__contact-actions">

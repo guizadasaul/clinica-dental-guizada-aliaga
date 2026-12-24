@@ -155,15 +155,12 @@ export class StepPatientDataComponent {
   protected readonly emergencyContactPhoneE164 = signal('');
   protected readonly emergencyContactPhoneOk = signal(false);
 
-  // CLI-181: el paciente necesita teléfono O correo (uno de los dos basta).
-  // El error de "falta contacto" cuelga del correo porque es un Field; el del
-  // teléfono sigue siendo solo el de formato de app-phone-input.
-  protected readonly email = field<string>('', (v: string) => {
-    if (v.trim()) {
-      return isValidEmail(v) ? null : 'El correo electrónico no es válido.';
-    }
-    return this.hasPhone() ? null : 'Indica un teléfono o un correo electrónico.';
-  });
+  // Ni el teléfono ni el correo son obligatorios: un número es de una sola
+  // persona, así que un niño va sin el suyo y se llama a su contacto de
+  // emergencia, que sí es obligatorio.
+  protected readonly email = field<string>('', (v: string) =>
+    !v.trim() || isValidEmail(v) ? null : 'El correo electrónico no es válido.',
+  );
 
   protected readonly formError = signal<string | null>(null);
   // <app-phone-input> no expone markTouched() — este campo no puede sumarse
@@ -237,8 +234,12 @@ export class StepPatientDataComponent {
     );
   }
 
-  private hasPhone(): boolean {
-    return this.phoneE164() !== '' && !isBareCallingCode(this.phoneE164());
+  /** Vacío en una ficha que tenía teléfono: null, para quitarlo. */
+  private phoneToSave(): string | null | undefined {
+    if (!isBareCallingCode(this.phoneE164())) {
+      return this.phoneE164();
+    }
+    return this.existingPatient()?.phone ? null : undefined;
   }
 
   /**
@@ -292,7 +293,7 @@ export class StepPatientDataComponent {
       address: normalizeFullName(this.address.value()),
       zona: normalizeFullName(this.zona.value()),
       ciudad: normalizeFullName(this.ciudad.value()),
-      phone: isBareCallingCode(this.phoneE164()) ? undefined : this.phoneE164(),
+      phone: this.phoneToSave(),
       email: normalizeEmail(this.email.value()) || undefined,
       documentType: this.documentType.value(),
       dni: normalizeDni(this.dni.value()),

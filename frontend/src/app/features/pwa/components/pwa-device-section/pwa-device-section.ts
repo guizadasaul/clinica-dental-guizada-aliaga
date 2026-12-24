@@ -7,7 +7,7 @@ import {
 import { PwaInstallService } from '../../services/pwa-install.service';
 import { PwaOfferService } from '../../services/pwa-offer.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
-import { ROLE_BENEFIT, STATUS_LABEL } from '../../pwa-texts';
+import { ROLE_BENEFIT, STATUS_LABEL, worksInChrome } from '../../pwa-texts';
 
 /** El botón de una fila: lo que dice y, para lectores de pantalla, sobre qué actúa. */
 interface RowAction {
@@ -117,9 +117,7 @@ export class PwaDeviceSectionComponent {
       case 'needs-update':
         return `Para recibirlas, actualiza tu ${device} a iOS 16.4 o posterior.`;
       default:
-        // En el iPhone, la app instalada se presenta igual que el navegador de
-        // otra app: ahí no hay que mandar a nadie a Chrome.
-        return !this.install.isIos && this.install.browser === 'embedded'
+        return worksInChrome(this.install)
           ? 'Este navegador no las recibe. Abre la página en Chrome.'
           : 'Por ahora no están disponibles en este navegador.';
     }

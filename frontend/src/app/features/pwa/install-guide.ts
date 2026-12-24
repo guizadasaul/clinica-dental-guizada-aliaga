@@ -1,15 +1,10 @@
+import { richText, type TextPart } from '../../shared/utils/rich-text.util';
 import type { MobileBrowser } from './utils/mobile-browser.util';
-
-/** Un trozo del texto de un paso; `strong` es lo que hay que buscar en la pantalla. */
-interface StepPart {
-  readonly text: string;
-  readonly strong: boolean;
-}
 
 export interface InstallStep {
   /** El mismo ícono que la persona va a ver en su celular. */
   readonly icon: string;
-  readonly parts: readonly StepPart[];
+  readonly parts: readonly TextPart[];
 }
 
 export interface InstallGuide {
@@ -34,11 +29,7 @@ export interface GuideDevice {
 
 /** Entre asteriscos va lo que hay que tocar: `Toca *Compartir* en la barra`. */
 function step(icon: string, text: string): InstallStep {
-  const parts = text
-    .split('*')
-    .map((part, index) => ({ text: part, strong: index % 2 === 1 }))
-    .filter((part) => part.text);
-  return { icon, parts };
+  return { icon, parts: richText(text) };
 }
 
 // ─── iPhone y iPad: siempre desde Compartir, en cualquier navegador ──────────

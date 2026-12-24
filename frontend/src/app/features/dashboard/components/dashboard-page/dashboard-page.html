@@ -119,6 +119,19 @@
                 {{ item.label }}
               </a>
             }
+            @if (guidePath(); as path) {
+              <a
+                class="account__item"
+                role="menuitem"
+                [routerLink]="path"
+                routerLinkActive="account__item--current"
+                ariaCurrentWhenActive="page"
+                (click)="closeAccount()"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">help</span>
+                Guía de uso
+              </a>
+            }
             <button type="button" class="account__item account__item--logout" role="menuitem" (click)="logout()">
               <span class="material-symbols-outlined" aria-hidden="true">logout</span>
               Cerrar sesión
@@ -144,9 +157,11 @@
           </div>
         }
       }
-      <!-- App instalable: instalar y activar avisos, solo en Inicio -->
+      <!-- Solo en Inicio, una tarjeta por vez: primero el teléfono, después la app y sus avisos -->
       @if (isHome()) {
-        @if (role(); as currentRole) {
+        @if (phoneMissing(); as guideRole) {
+          <app-phone-reminder-card [role]="guideRole" />
+        } @else if (role(); as currentRole) {
           <app-pwa-setup-card [role]="currentRole" />
         }
       }

@@ -117,7 +117,7 @@ describe('AdminDoctorsService', () => {
       expect(mockSupabase.setConfirmedPhone).not.toHaveBeenCalled();
     });
 
-    it('al propio doctor no se le dice de quién es el número', async () => {
+    it('al propio doctor también se le dice de quién es el número: ve todas las fichas', async () => {
       mockUserRepo.findPhoneOwner.mockResolvedValue({
         id: 'u-1',
         name: 'Carla Cruz',
@@ -125,7 +125,7 @@ describe('AdminDoctorsService', () => {
 
       await expect(
         service.updateDoctor('doctor-1', { phone: NEW_PHONE }, 'self'),
-      ).rejects.toThrow('Ese número ya está en otra ficha.');
+      ).rejects.toThrow('Ese teléfono ya es de Carla Cruz.');
       expect(mockAdminDoctorRepo.update).not.toHaveBeenCalled();
     });
 

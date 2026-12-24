@@ -178,6 +178,75 @@ describe('AuthService', () => {
     httpMock.verify();
   });
 
+  describe('teléfono y guía de primeros pasos', () => {
+    interface SupabaseUserStub {
+      id: string;
+      email?: string;
+      phone?: string;
+    }
+
+    async function signedIn(backend: Partial<typeof BACKEND_USER> & Record<string, unknown> = {}, user: SupabaseUserStub = { id: 'user-1' }) {
+      vi.useFakeTimers();
+      const context = setup();
+      context.fakeSupabase.fireEvent('SIGNED_IN', { user });
+      await vi.advanceTimersByTimeAsync(0);
+      context.httpMock
+        .expectOne((r) => r.url.endsWith('/auth/sync'))
+        .flush({ ...BACKEND_USER, phoneShared: false, guideSeenAt: null, ...backend });
+      await vi.advanceTimersByTimeAsync(0);
+      return context;
+    }
+
+    it('toma del backend su teléfono, si está repetido y si ya vio la guía', async () => {
+      const { service } = await signedIn({ phone: '+59171234567', phoneShared: true } as never);
+
+      expect(service.currentUser()).toMatchObject({ phone: '+59171234567', phoneShared: true, guideSeenAt: null });
+    });
+
+    it('si entra con su teléfono lo sabe; con correo, no aunque tenga uno', async () => {
+      const byPhone = await signedIn({}, { id: 'user-1', email: '', phone: '59171234567' });
+      expect(byPhone.service.currentUser()?.loginPhone).toBe('+59171234567');
+      TestBed.resetTestingModule();
+
+      const byEmail = await signedIn({}, { id: 'user-1', email: 'ana@correo.com', phone: '59171234567' });
+      expect(byEmail.service.currentUser()?.loginPhone).toBeNull();
+    });
+
+    it('setPhone: un número nuevo ya no está repetido; el mismo sigue como estaba', async () => {
+      const { service } = await signedIn({ phone: '+59171234567', phoneShared: true } as never);
+
+      service.setPhone('+59171234567');
+      expect(service.currentUser()?.phoneShared).toBe(true);
+
+      service.setPhone('+59170000001');
+      expect(service.currentUser()).toMatchObject({ phone: '+59170000001', phoneShared: false });
+    });
+
+    it('markGuideSeen lo anota una sola vez, aunque la API falle', async () => {
+      const { service, httpMock } = await signedIn();
+
+      const marked = service.markGuideSeen();
+      expect(service.currentUser()?.guideSeenAt).not.toBeNull();
+      httpMock
+        .expectOne((r) => r.url.endsWith('/auth/me/guide-seen'))
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await expect(marked).resolves.toBeUndefined();
+
+      await service.markGuideSeen();
+      httpMock.verify();
+    });
+
+    it('sin sesión no hay nada que anotar', async () => {
+      const { service, httpMock } = setup();
+
+      service.setPhone('+59170000001');
+      await service.markGuideSeen();
+
+      expect(service.currentUser()).toBeNull();
+      httpMock.verify();
+    });
+  });
+
   it('waitForSync waits for a fresh login even after authReady already resolved at app boot', async () => {
     // authReady resuelve UNA vez, al arrancar la app — para una pantalla que
     // ya estaba abierta (login/registro/invitación) y recién ahora dispara

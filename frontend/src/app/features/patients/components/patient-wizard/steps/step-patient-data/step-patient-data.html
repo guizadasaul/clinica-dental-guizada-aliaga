@@ -181,6 +181,9 @@
       <div class="step-form__field">
         <span class="step-form__label">Teléfono</span>
         <app-phone-input [value]="phoneE164()" [disabled]="loading()" (changed)="onPhoneChanged($event)" />
+        <p class="step-form__hint">
+          Solo si es del paciente. El de un familiar va en el contacto de emergencia.
+        </p>
       </div>
       <div class="step-form__field">
         <label class="step-form__label" for="email">Correo electrónico</label>
@@ -200,8 +203,6 @@
         />
         @if (email.showError()) {
           <p class="step-form__field-error" id="email-err" role="alert">{{ email.error() }}</p>
-        } @else {
-          <p class="step-form__hint">Teléfono o correo: con uno de los dos basta.</p>
         }
       </div>
     </div>

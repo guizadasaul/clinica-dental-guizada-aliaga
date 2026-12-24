@@ -109,7 +109,25 @@ describe('PatientInvitePanelComponent', () => {
       expect(root.textContent).not.toContain('Guarda los cambios');
     });
 
-    it('un teléfono o email vacío se guarda como "sin dato"', async () => {
+    it('sin teléfono ni correo dice qué falta para mandarle el link', () => {
+      const { root } = setup({ phone: null, email: null });
+
+      expect(root.textContent).toContain('Escribe arriba su teléfono o su correo');
+    });
+
+    it('sin teléfono antes ni ahora, no manda nada sobre él', async () => {
+      const { fixture, root, patients } = setup({ phone: null });
+
+      button(root, 'Guardar').click();
+      await settle(fixture);
+
+      expect(patients.updatePatient).toHaveBeenCalledWith(
+        'patient-1',
+        expect.objectContaining({ phone: undefined }),
+      );
+    });
+
+    it('vaciar el teléfono lo quita de la ficha', async () => {
       const { fixture, root, patients } = setup();
       type(input(root, 'invitePanelPhone'), '   ');
       fixture.detectChanges();
@@ -119,7 +137,7 @@ describe('PatientInvitePanelComponent', () => {
 
       expect(patients.updatePatient).toHaveBeenCalledWith(
         'patient-1',
-        expect.objectContaining({ phone: undefined }),
+        expect.objectContaining({ phone: null }),
       );
       expect(button(root, 'Enviar por WhatsApp').disabled).toBe(true);
     });

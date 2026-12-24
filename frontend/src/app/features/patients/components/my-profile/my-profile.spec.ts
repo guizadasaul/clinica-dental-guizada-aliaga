@@ -307,14 +307,16 @@ describe('MyProfileComponent (CLI-214)', () => {
         ['sin ficha todavía (404)', () => throwError(() => ({ status: 404 }))],
         ['mientras carga', () => NEVER],
         ['si la ficha no cargó', () => throwError(() => ({ status: 500 }))],
-      ] as const)('está %s, después del contenido y justo antes de «Cerrar sesión»', (_case, response) => {
+      ] as const)('está %s, después del contenido y antes de la guía y de «Cerrar sesión»', (_case, response) => {
         const root = setup(response());
 
         const section = root.querySelector('app-pwa-device-section');
         expect(section?.querySelector('h2')?.textContent).toContain('La app en este dispositivo');
         expect(section?.querySelectorAll('.device__row')).toHaveLength(2);
         const card = section?.closest('.profile__device');
-        expect(card?.nextElementSibling?.classList.contains('profile__logout')).toBe(true);
+        const guide = card?.nextElementSibling;
+        expect(guide?.querySelector('app-guide-link a')?.getAttribute('href')).toBe('/dashboard/guia');
+        expect(guide?.nextElementSibling?.classList.contains('profile__logout')).toBe(true);
       });
 
       it('en el navegador de la computadora no aparece, ni queda su tarjeta vacía', () => {

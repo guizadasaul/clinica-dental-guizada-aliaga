@@ -17,6 +17,10 @@ function toAuthenticatedUser(user: SupabaseUser): AuthenticatedUser {
     email: user.email ?? null,
     displayName: (meta['name'] ?? meta['full_name'] ?? null) as string | null,
     photoURL: (meta['picture'] ?? meta['avatar_url'] ?? null) as string | null,
+    phone: null,
+    phoneShared: false,
+    // Supabase lo guarda sin el "+"; si además tiene correo, entra con el correo.
+    loginPhone: user.phone && !user.email ? `+${user.phone.replace(/^\+/, '')}` : null,
     role: null,
   };
 }
@@ -315,6 +319,35 @@ export class AuthService {
     this.currentUser.update((user) => (user ? { ...user, displayName } : null));
   }
 
+  /**
+   * Cambió su teléfono en «Mis datos», en «Mi perfil» o en la guía: el
+   * recordatorio de Inicio se entera al momento. Un número recién guardado es
+   * solo suyo (la API rechaza los de otra ficha).
+   */
+  setPhone(phone: string | null): void {
+    this.currentUser.update((user) =>
+      user ? { ...user, phone, phoneShared: user.phoneShared && user.phone === phone } : null,
+    );
+  }
+
+  /**
+   * La guía de primeros pasos se abre sola una vez. Se anota aquí antes de
+   * avisar a la API, para que Inicio no vuelva a mandar a la guía; si el aviso
+   * falla, se le abre de nuevo la próxima vez que entre.
+   */
+  async markGuideSeen(): Promise<void> {
+    if (this.currentUser()?.guideSeenAt !== null) {
+      return;
+    }
+    const guideSeenAt = new Date().toISOString();
+    this.currentUser.update((user) => (user ? { ...user, guideSeenAt } : null));
+    try {
+      await firstValueFrom(this.http.post<void>(`${environment.backendUrl}/auth/me/guide-seen`, {}));
+    } catch {
+      // Sin conexión: no vale la pena interrumpir la guía por esto.
+    }
+  }
+
   private async syncWithBackend(): Promise<void> {
     // localStorage, no sessionStorage: si el token de invitación se guarda acá
     // y el usuario confirma el registro por correo desde un link que abre una
@@ -368,6 +401,9 @@ export class AuthService {
             photoURL: user.photoUrl ?? u.photoURL,
             displayName: user.displayName ?? u.displayName,
             email: user.email ?? u.email,
+            phone: user.phone,
+            phoneShared: user.phoneShared ?? false,
+            guideSeenAt: user.guideSeenAt,
           }
         : null,
     );

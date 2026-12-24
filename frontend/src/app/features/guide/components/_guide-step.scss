@@ -1,0 +1,52 @@
+// Lo común de los cuatro pasos de la guía. Con `@use '../guide-step';` y
+// `@extend %guide-…;`.
+
+@use 'panel';
+
+%guide-title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-2xl);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--color-text);
+  text-wrap: balance;
+}
+
+%guide-lead {
+  margin: var(--space-2) 0 0;
+  max-width: 38rem;
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+%guide-note {
+  margin: var(--space-5) 0 0;
+  max-width: 38rem;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+%guide-error {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-error);
+}
+
+%guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+%guide-button {
+  @extend %panel-button;
+}
+
+%guide-button-primary {
+  @extend %panel-button-primary;
+}

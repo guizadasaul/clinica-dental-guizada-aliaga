@@ -1,5 +1,6 @@
 import type { UserRole } from '../../auth/models/authenticated-user.model';
 import type { PushFailure, PushStatus } from './services/push-notifications.service';
+import type { MobileBrowser } from './utils/mobile-browser.util';
 
 /**
  * Textos que comparten las piezas de la app instalable (la tarjeta de Inicio
@@ -33,3 +34,12 @@ export const ROLE_SETTINGS_PLACE: Record<UserRole, string> = {
   patient: 'en Mis datos',
   admin: 'en Mi perfil',
 };
+
+/**
+ * Aquí no hay avisos, pero en Chrome sí: el navegador de otra app en Android.
+ * En el iPhone, la app instalada se presenta igual que uno de esos: ahí no hay
+ * que mandar a nadie a Chrome.
+ */
+export function worksInChrome(device: { readonly isIos: boolean; readonly browser: MobileBrowser }): boolean {
+  return !device.isIos && device.browser === 'embedded';
+}

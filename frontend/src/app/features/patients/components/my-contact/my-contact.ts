@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientsService } from '../../services/patients.service';
@@ -7,17 +6,10 @@ import type { Patient } from '../../models/patient.model';
 import { PhoneInputComponent } from '../../../../shared/ui/phone-input/phone-input';
 import { isValidEmail, normalizeEmail } from '../../../../shared/validation/email.validator';
 import { ToastService } from '../../../../shared/services/toast.service';
+import { apiMessage } from '../../../../shared/utils/api-message.util';
+import { formatPhone } from '../../../../shared/validation/phone.validator';
 import { contactChangeHref } from '../../../appointments/utils/patient-whatsapp';
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
-
-/** El mensaje de la API (409 correo en uso, 400 teléfono inválido) o null. */
-function apiMessage(err: unknown): string | null {
-  const message = err instanceof HttpErrorResponse ? err.error?.message : null;
-  if (Array.isArray(message)) {
-    return message.join(' ');
-  }
-  return typeof message === 'string' && message.trim() ? message : null;
-}
 
 /**
  * "Tus datos de contacto" en Mis datos: el paciente corrige su teléfono o su
@@ -35,7 +27,8 @@ function apiMessage(err: unknown): string | null {
 export class MyContactComponent {
   private readonly patientsService = inject(PatientsService);
   private readonly toasts = inject(ToastService);
-  private readonly user = inject(AuthService).currentUser;
+  private readonly auth = inject(AuthService);
+  private readonly user = this.auth.currentUser;
 
   readonly patient = input.required<Patient>();
 
@@ -43,6 +36,7 @@ export class MyContactComponent {
   protected readonly loginByEmail = computed(() => !!this.user()?.email?.trim());
 
   protected readonly phone = signal('');
+  protected readonly phoneText = computed(() => formatPhone(this.phone()));
   protected readonly phoneValid = signal(true);
   protected readonly email = signal('');
   protected readonly emailError = signal<string | null>(null);
@@ -55,8 +49,7 @@ export class MyContactComponent {
   protected readonly changed = computed(() => {
     const saved = this.saved();
     return (
-      (!this.loginByEmail() && normalizeEmail(this.email()) !== saved.email) ||
-      (this.loginByEmail() && this.phone() !== saved.phone)
+      this.phone() !== saved.phone || (!this.loginByEmail() && normalizeEmail(this.email()) !== saved.email)
     );
   });
 
@@ -73,7 +66,8 @@ export class MyContactComponent {
       untracked(() => {
         const phone = p.phone ?? '';
         const email = p.email ?? '';
-        this.phone.set(phone);
+        // Entra con un teléfono que su ficha todavía no tiene: queda listo para guardar.
+        this.phone.set(phone || (this.user()?.loginPhone ?? ''));
         this.email.set(email);
         this.saved.set({ phone, email: normalizeEmail(email) });
       });
@@ -110,7 +104,12 @@ export class MyContactComponent {
     try {
       const updated = await firstValueFrom(
         this.patientsService.updateMyContact(
-          this.loginByEmail() ? { phone: this.phone() } : { email: email || undefined },
+          this.loginByEmail()
+            ? { phone: this.phone() }
+            : {
+                email: email || undefined,
+                phone: this.phone() === this.saved().phone ? undefined : this.phone(),
+              },
         ),
       );
       const phone = updated.phone ?? '';
@@ -118,6 +117,7 @@ export class MyContactComponent {
       this.saved.set({ phone, email: normalizeEmail(savedEmail) });
       this.phone.set(phone);
       this.email.set(savedEmail);
+      this.auth.setPhone(updated.phone);
       this.toasts.show('Tus datos quedaron guardados.');
     } catch (err) {
       this.error.set(apiMessage(err) ?? 'No pudimos guardar tus datos. Intenta de nuevo.');

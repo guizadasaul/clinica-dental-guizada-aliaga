@@ -3,9 +3,12 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
+import { provideTranslateService } from '@ngx-translate/core';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import { PatientDetailComponent } from './patient-detail';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
+import { PatientsService } from '../../services/patients.service';
+import { PatientPhoneComponent } from '../patient-phone/patient-phone';
 import { PatientFinancePanelComponent } from '../../../finances/components/patient-finance-panel/patient-finance-panel';
 import { PatientXraysComponent } from '../../../xrays/components/patient-xrays/patient-xrays';
 import { TreatmentHistoryComponent } from '../../../treatments/components/treatment-history/treatment-history';
@@ -73,6 +76,8 @@ function setup(rec = record(), appointments: Observable<{ upcoming: Partial<Pati
     imports: [PatientDetailComponent],
     providers: [
       provideRouter([]),
+      provideTranslateService({ defaultLanguage: 'es' }),
+      { provide: PatientsService, useValue: { updatePatient: vi.fn() } },
       { provide: AppointmentsService, useValue: { getPatientAppointments: vi.fn(() => appointments) } },
     ],
   });
@@ -95,7 +100,7 @@ describe('PatientDetailComponent (la ficha)', () => {
     const { root } = setup();
 
     expect(root.querySelector('h1')?.textContent).toContain('Ana Pérez Rojas');
-    expect(root.querySelector('.ficha__phone')?.textContent).toBe('70011122');
+    expect(root.querySelector('app-patient-phone')?.textContent).toContain('70011122');
     expect(root.querySelector('.ficha__email')?.textContent).toBe('ana@correo.com');
     const [call, whatsapp] = [...root.querySelectorAll<HTMLAnchorElement>('.ficha__pill')];
     expect(call.getAttribute('href')).toBe('tel:+59170011122');
@@ -108,6 +113,42 @@ describe('PatientDetailComponent (la ficha)', () => {
 
     expect(root.textContent).toContain('Sin teléfono registrado');
     expect(root.querySelector('.ficha__pill')).toBeNull();
+  });
+
+  it('un niño sin teléfono: se llama y se escribe a su contacto de emergencia', () => {
+    const { root } = setup(
+      record({
+        patient: {
+          ...PATIENT,
+          phone: null,
+          emergencyContactFirstName: 'Rosa',
+          emergencyContactLastName: 'Rojas',
+          emergencyContactRelationship: 'Mamá',
+          emergencyContactPhone: '+59170022233',
+        },
+      }),
+    );
+
+    expect(root.querySelector('.ficha__contact')?.textContent).toContain(
+      'Contacto de emergencia: Rosa Rojas (Mamá), +591 70022233',
+    );
+    const [call, whatsapp] = [...root.querySelectorAll<HTMLAnchorElement>('.ficha__pill')];
+    expect(call.getAttribute('href')).toBe('tel:+59170022233');
+    expect(decodeURIComponent(whatsapp.href)).toContain(
+      'Hola Rosa, te escribimos de la Clínica Guizada Aliaga por Ana.',
+    );
+  });
+
+  it('al corregir el teléfono, la ficha lo toma sin volver a pedirse', () => {
+    const { fixture, root } = setup(record({ patient: { ...PATIENT, phoneShared: true } }));
+    const phone = fixture.debugElement.query(By.directive(PatientPhoneComponent)).componentInstance as PatientPhoneComponent;
+    expect(phone.shared()).toBe(true);
+
+    phone.saved.emit({ ...PATIENT, phone: '+59170099887', phoneShared: false });
+    fixture.detectChanges();
+
+    expect(phone.shared()).toBe(false);
+    expect(root.querySelector('.ficha__pill')?.getAttribute('href')).toBe('tel:+59170099887');
   });
 
   describe('próxima cita', () => {

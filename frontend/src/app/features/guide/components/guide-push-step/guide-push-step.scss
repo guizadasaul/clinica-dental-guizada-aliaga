@@ -1,0 +1,34 @@
+@use '../guide-step';
+
+:host {
+  display: block;
+}
+
+.title {
+  @extend %guide-title;
+}
+
+.lead {
+  @extend %guide-lead;
+}
+
+.settings {
+  max-width: 32rem;
+  margin-top: var(--space-5);
+}
+
+.error {
+  @extend %guide-error;
+}
+
+.actions {
+  @extend %guide-actions;
+}
+
+.btn {
+  @extend %guide-button;
+}
+
+.btn--primary {
+  @extend %guide-button-primary;
+}

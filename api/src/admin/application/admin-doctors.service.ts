@@ -7,7 +7,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { AccountPhoneService } from '../../auth/application/account-phone.service';
-import type { PhoneAudience } from '../../auth/application/account-phone.service';
 import { UserRepository } from '../../auth/domain/UserRepository';
 import type { UserRepository as IUserRepository } from '../../auth/domain/UserRepository';
 import { toE164 } from '../../shared/phone.util';
@@ -95,12 +94,12 @@ export class AdminDoctorsService {
   /**
    * Un doctor dado de baja ya no se edita (CLI-198): su ficha queda como
    * historial. Sin este chequeo, un PATCH podía volver a marcarlo reservable.
-   * `audience`: 'self' si lo edita el propio doctor.
+   * `editedBy`: 'self' si lo edita el propio doctor.
    */
   async updateDoctor(
     id: string,
     data: UpdateAdminDoctorData,
-    audience: PhoneAudience = 'team',
+    editedBy: 'self' | 'team' = 'team',
   ): Promise<AdminDoctorDetail> {
     const current = await this.findById(id);
     if (!current.isActive) {
@@ -111,9 +110,9 @@ export class AdminDoctorsService {
       phone !== undefined &&
       toE164(phone ?? '') !== toE164(current.phone ?? '');
     const authUserId = phoneChanges
-      ? await this.preparePhone(id, phone, audience)
+      ? await this.preparePhone(id, phone, editedBy)
       : null;
-    const doctor = await this.accountPhone.saving(audience, () =>
+    const doctor = await this.accountPhone.saving('team', () =>
       this.adminDoctorRepo.update(id, data),
     );
     if (!doctor) {
@@ -134,7 +133,7 @@ export class AdminDoctorsService {
   private async preparePhone(
     id: string,
     phone: string | null,
-    audience: PhoneAudience,
+    editedBy: 'self' | 'team',
   ): Promise<string | null> {
     const authUserId = (await this.userRepo.findById(id))?.authUserId ?? null;
     if (phone === null) {
@@ -142,16 +141,13 @@ export class AdminDoctorsService {
       return authUserId;
     }
     const onlyLogin = await this.accountPhone.isOnlyLogin(authUserId);
-    if (onlyLogin && audience === 'self') {
+    if (onlyLogin && editedBy === 'self') {
       throw new BadRequestException(
         'Entras a tu cuenta con este teléfono, así que no se puede cambiar aquí. Pídeselo al administrador.',
       );
     }
-    const loginError = await this.accountPhone.prepareChange(
-      id,
-      phone,
-      audience,
-    );
+    // El doctor ve todas las fichas: también a él se le dice de quién es.
+    const loginError = await this.accountPhone.prepareChange(id, phone, 'team');
     if (onlyLogin && loginError) {
       throw new ServiceUnavailableException(
         'No pudimos cambiar el teléfono con el que entra a su cuenta. Prueba de nuevo en un momento.',
