@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { ChatActor } from '../../domain/ChatActor.js';
 import { ChatChannel } from '../../domain/ChatChannel.js';
-import type { ChatLink } from '../../domain/ChatLink.js';
-import type { ToolOutputWithLinks } from '../../domain/ChatLink.js';
+import type { ChatLink, ToolOutputWithLinks } from '../../domain/ChatLink.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
 import { assuranceAtLeast } from '../../domain/ToolContext.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
