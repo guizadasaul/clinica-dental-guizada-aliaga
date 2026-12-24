@@ -1,5 +1,6 @@
 import type { Treatment } from './Treatment';
 import type { TreatmentApplicationType } from './TreatmentApplicationType';
+import type { TreatmentPriceChange } from './TreatmentPrice';
 
 export interface CreateTreatmentData {
   code: string;
@@ -27,6 +28,11 @@ export interface ITreatmentRepository {
   create(data: CreateTreatmentData): Promise<Treatment>;
   /** null si no existe un treatment con ese id. */
   update(id: string, data: UpdateTreatmentData): Promise<Treatment | null>;
+  /**
+   * Cambia los precios base, todos o ninguno: TreatmentNotInCatalogError si
+   * alguno no existe o ya no está activo.
+   */
+  updatePrices(changes: TreatmentPriceChange[]): Promise<void>;
   /**
    * Tratamientos activos que registró el doctor desde `since` (CLI-118), un
    * uso por fila — las filas de un mismo grupo multi-pieza comparten

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { PrismaTreatmentsRepository } from './prisma-treatments.repository';
 import { TreatmentMapper } from './treatment.mapper';
+import { TreatmentNotInCatalogError } from '../../domain/TreatmentPrice';
 
 describe('PrismaTreatmentsRepository', () => {
   const treatments = {
@@ -187,5 +188,55 @@ describe('PrismaTreatmentsRepository.findUsageByDoctor (CLI-118)', () => {
       }),
     );
     expect(usage.map((u) => u.occurrence)).toEqual(['p-1', 'g-1']);
+  });
+});
+
+describe('PrismaTreatmentsRepository.updatePrices', () => {
+  const updateMany = jest.fn();
+  const transaction = jest.fn<
+    Promise<void>,
+    [(tx: unknown) => Promise<void>, { timeout: number }]
+  >((fn) => fn({ treatments: { updateMany } }));
+  const repo = new PrismaTreatmentsRepository({ transaction } as never);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('junta los que van al mismo precio, solo sobre tratamientos activos', async () => {
+    updateMany.mockResolvedValueOnce({ count: 2 });
+    updateMany.mockResolvedValueOnce({ count: 1 });
+
+    await repo.updatePrices([
+      { treatmentId: 'a', basePrice: 100 },
+      { treatmentId: 'b', basePrice: 250.5 },
+      { treatmentId: 'c', basePrice: 100 },
+    ]);
+
+    expect(updateMany.mock.calls).toEqual([
+      [
+        {
+          where: { id: { in: ['a', 'c'] }, is_active: true },
+          data: { base_price: 100, updated_at: expect.any(Date) as Date },
+        },
+      ],
+      [
+        {
+          where: { id: { in: ['b'] }, is_active: true },
+          data: { base_price: 250.5, updated_at: expect.any(Date) as Date },
+        },
+      ],
+    ]);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(transaction.mock.calls[0][1].timeout).toBeGreaterThan(5000);
+  });
+
+  it('si falta uno, corta la transacción', async () => {
+    updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      repo.updatePrices([
+        { treatmentId: 'a', basePrice: 100 },
+        { treatmentId: 'b', basePrice: 100 },
+      ]),
+    ).rejects.toThrow(TreatmentNotInCatalogError);
   });
 });

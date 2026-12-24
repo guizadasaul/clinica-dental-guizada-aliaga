@@ -50,8 +50,9 @@ export class TreatmentsController {
     );
   }
 
+  /** El catálogo es de toda la clínica: solo lo cambia el administrador. */
   @Post()
-  @Roles(UserRole.ODONTOLOGIST)
+  @Roles(UserRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   create(@Body() dto: CreateTreatmentDto) {
     return this.treatmentsService.create({
@@ -69,7 +70,7 @@ export class TreatmentsController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ODONTOLOGIST)
+  @Roles(UserRole.ADMIN)
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTreatmentDto,
