@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -25,8 +26,10 @@ import { PatientFinancePanelComponent } from '../../../finances/components/patie
 import { PatientXraysComponent } from '../../../xrays/components/patient-xrays/patient-xrays';
 import { TreatmentHistoryComponent } from '../../../treatments/components/treatment-history/treatment-history';
 import { ClinicalRecordViewComponent } from '../clinical-record-view/clinical-record-view';
-import type { PatientWithUser } from '../../models/patient.model';
+import type { Patient, PatientWithUser } from '../../models/patient.model';
 import { recordName, recordPhone } from '../../models/patient-name';
+import { formatPhone } from '../../../../shared/validation/phone.validator';
+import { PatientPhoneComponent } from '../patient-phone/patient-phone';
 
 const NEXT_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
@@ -57,6 +60,7 @@ type NextState = { status: 'loading' } | { status: 'ready'; next: PatientAppoint
     RouterLink,
     PageHeaderComponent,
     WhatsappIconComponent,
+    PatientPhoneComponent,
     PatientXraysComponent,
     PatientFinancePanelComponent,
     TreatmentHistoryComponent,
@@ -82,16 +86,40 @@ export class PatientDetailComponent implements HasUnsavedChanges {
   protected readonly patient = computed(() => this.record().patient!);
   protected readonly patientId = computed(() => this.patient().id);
   protected readonly name = computed(() => recordName(this.record()));
-  protected readonly phone = computed(() => recordPhone(this.record()));
+  /** El teléfono de la ficha; cambia aquí mismo, sin volver a pedirla. */
+  protected readonly phone = linkedSignal(() => recordPhone(this.record()));
+  protected readonly phoneShared = linkedSignal(() => this.patient().phoneShared ?? false);
   protected readonly email = computed(() => this.record().email);
   /** Sin diagnóstico no se registran tratamientos ni se arma presupuesto (CLI-189). */
   protected readonly hasDiagnosis = computed(() => this.record().dentalExamsCount > 0);
   protected readonly hasAccount = computed(() => this.record().hasAccount);
 
-  protected readonly callHref = computed(() => telHref(this.phone()));
-  protected readonly whatsappHref = computed(() =>
-    whatsappHref(this.phone(), `Hola ${this.patient().firstName}, te escribimos de la Clínica Guizada Aliaga.`),
-  );
+  /** Sin teléfono propio (un niño), a quién se llama: su contacto de emergencia. */
+  protected readonly relative = computed(() => {
+    const p = this.patient();
+    if (this.phone() || !p.emergencyContactPhone) {
+      return null;
+    }
+    const name = [p.emergencyContactFirstName, p.emergencyContactLastName].filter(Boolean).join(' ');
+    const relationship = p.emergencyContactRelationship ? ` (${p.emergencyContactRelationship})` : '';
+    return {
+      phone: p.emergencyContactPhone,
+      firstName: p.emergencyContactFirstName ?? '',
+      label: [`${name}${relationship}`.trim(), formatPhone(p.emergencyContactPhone)].filter(Boolean).join(', '),
+    };
+  });
+
+  protected readonly callHref = computed(() => telHref(this.phone() ?? this.relative()?.phone));
+  protected readonly whatsappHref = computed(() => {
+    const relative = this.relative();
+    const firstName = this.patient().firstName;
+    return relative
+      ? whatsappHref(
+          relative.phone,
+          `Hola ${relative.firstName}, te escribimos de la Clínica Guizada Aliaga por ${firstName}.`,
+        )
+      : whatsappHref(this.phone(), `Hola ${firstName}, te escribimos de la Clínica Guizada Aliaga.`);
+  });
 
   /** Saldo total, como lo calcula el panel de pagos (null mientras carga). */
   protected readonly balance = signal<number | null>(null);
@@ -131,6 +159,11 @@ export class PatientDetailComponent implements HasUnsavedChanges {
   /** Radiografías elegidas y sin guardar: salir de la ficha avisa. */
   hasUnsavedChanges(): boolean {
     return this.xrays()?.hasUnsavedChanges() ?? false;
+  }
+
+  protected onPhoneSaved(updated: Patient): void {
+    this.phone.set(updated.phone);
+    this.phoneShared.set(updated.phoneShared ?? false);
   }
 
   protected backToList(): void {

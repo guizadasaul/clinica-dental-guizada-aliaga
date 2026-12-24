@@ -4,8 +4,7 @@ export type LinkableChannel = 'whatsapp';
 /**
  * Un número de un canal externo vinculado a una cuenta (CLI-100). La
  * posesión se probó con un código de un solo uso enviado desde ese número.
- * Tiene prioridad sobre users.phone (CLI-146), que lo carga un tercero y no
- * es único.
+ * Tiene prioridad sobre users.phone (CLI-146), que lo carga un tercero.
  */
 export interface ChannelIdentity {
   id: string;
@@ -57,7 +56,8 @@ export interface ChannelIdentityRepository {
   ): Promise<void>;
   /**
    * Vincula el número al usuario. Si estaba vinculado a otra cuenta, revoca
-   * ese vínculo en la misma transacción; si ya era de este usuario, lo deja.
+   * ese vínculo en la misma transacción, y también el número que este usuario
+   * tenía antes en el canal; si ya era suyo, lo deja.
    */
   linkIdentity(
     userId: string,

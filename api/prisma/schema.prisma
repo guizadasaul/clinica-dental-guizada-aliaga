@@ -869,11 +869,16 @@ model users {
   email                   String?                   @unique(map: "users_email_key", where: raw("is_active")) @db.VarChar(255)
   display_name            String?                   @db.VarChar(255)
   photo_url               String?
-  phone                   String?                   @db.VarChar(20)
+  /// Siempre en E.164 (+59171234567) y de una sola persona activa: se escribe con writeUserPhone().
+  phone                   String?                   @unique(map: "users_phone_active_key", where: raw("(is_active AND (NOT phone_shared))")) @db.VarChar(20)
+  /// El número ya estaba en más de una ficha cuando se exigió que fuera único: la clínica tiene que dejarlo solo en la de su dueño.
+  phone_shared            Boolean                   @default(false)
   /// Por qué `phone` no quedó habilitado como login en Supabase Auth (CLI-143):
   /// 'phone_in_use' | 'unknown'. NULL = habilitado o todavía sin cuenta.
   phone_login_error       String?                   @db.VarChar(20)
   is_active               Boolean                   @default(true)
+  /// Cuándo vio la guía de primeros pasos (doctor y paciente). NULL = se le abre al entrar.
+  guide_seen_at           DateTime?                 @db.Timestamptz(6)
   created_at              DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
   role                    UserRole                  @unique(map: "idx_one_admin_user", where: raw("(role = 'admin'::\"UserRole\")")) @default(patient)
@@ -1029,6 +1034,8 @@ model chat_channel_identities {
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   users       users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  /// Un solo número activo por persona y canal.
+  @@unique([user_id, channel], map: "idx_chat_channel_identities_one_per_user", where: raw("(revoked_at IS NULL)"))
   @@index([user_id], map: "idx_chat_channel_identities_user")
 }
 

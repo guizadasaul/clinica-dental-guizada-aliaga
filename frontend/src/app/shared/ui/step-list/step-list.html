@@ -1,0 +1,20 @@
+<ol class="steps">
+  @for (step of steps(); track $index) {
+    <li class="steps__item">
+      @if (step.icon) {
+        <span class="material-symbols-outlined steps__icon" aria-hidden="true">{{ step.icon }}</span>
+      } @else {
+        <span class="steps__number" aria-hidden="true">{{ $index + 1 }}</span>
+      }
+      <span>
+        @for (part of step.parts; track $index) {
+          @if (part.strong) {
+            <strong>{{ part.text }}</strong>
+          } @else {
+            <span>{{ part.text }}</span>
+          }
+        }
+      </span>
+    </li>
+  }
+</ol>

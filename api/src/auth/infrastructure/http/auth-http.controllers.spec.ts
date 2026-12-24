@@ -16,6 +16,7 @@ describe('controllers de auth', () => {
   const service = {
     syncUser: jest.fn(),
     getCurrentUser: jest.fn(),
+    markGuideSeen: jest.fn(),
     registerWithPhone: jest.fn(),
     registerWithEmail: jest.fn(),
     resendEmailConfirmation: jest.fn(),
@@ -48,6 +49,12 @@ describe('controllers de auth', () => {
 
       await expect(controller.me(user)).resolves.toEqual({ id: 'user-1' });
       expect(service.getCurrentUser).toHaveBeenCalledWith('auth-1');
+    });
+
+    it('guide-seen anota la guía de quien está en la sesión', async () => {
+      await controller.guideSeen(user);
+
+      expect(service.markGuideSeen).toHaveBeenCalledWith('auth-1');
     });
   });
 

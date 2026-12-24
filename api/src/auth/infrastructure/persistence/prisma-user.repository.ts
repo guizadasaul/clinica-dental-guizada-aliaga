@@ -11,7 +11,13 @@ import {
   UserRepository,
 } from '../../domain/UserRepository.js';
 import { UserMapper } from './user.mapper.js';
-import { toE164 } from '../../../shared/phone.util.js';
+import type { PhoneOwner } from '../../domain/exceptions/PhoneTakenError.js';
+import {
+  findActiveByPhone,
+  findPhoneOwner,
+  storedPhone,
+  writeUserPhone,
+} from './phone-writes.js';
 
 @Injectable()
 export class PrismaUserRepository implements UserRepository {
@@ -23,14 +29,38 @@ export class PrismaUserRepository implements UserRepository {
   }
 
   async findActiveByPhone(e164: string): Promise<User[]> {
-    // users.phone se guarda con y sin "+591": se trae por los últimos 8
-    // dígitos y se compara normalizado.
+    const records = await findActiveByPhone(this.prisma, e164);
+    return records.map((record) => UserMapper.toDomain(record));
+  }
+
+  findPhoneOwner(
+    phone: string,
+    exceptUserId?: string,
+  ): Promise<PhoneOwner | null> {
+    return findPhoneOwner(this.prisma, phone, exceptUserId);
+  }
+
+  async findInactiveAccountsByPhone(phone: string): Promise<string[]> {
+    const e164 = storedPhone(phone);
     const records = await this.prisma.users.findMany({
-      where: { is_active: true, phone: { endsWith: e164.slice(-8) } },
+      where: {
+        is_active: false,
+        auth_user_id: { not: null },
+        phone: { endsWith: e164.slice(-8) },
+      },
+      select: { auth_user_id: true, phone: true },
     });
     return records
-      .filter((record) => record.phone && toE164(record.phone) === e164)
-      .map((record) => UserMapper.toDomain(record));
+      .filter((record) => record.phone && storedPhone(record.phone) === e164)
+      .map((record) => record.auth_user_id)
+      .filter((id) => id !== null);
+  }
+
+  async markGuideSeen(userId: string): Promise<void> {
+    await this.prisma.users.updateMany({
+      where: { id: userId, guide_seen_at: null },
+      data: { guide_seen_at: new Date() },
+    });
   }
 
   async findByEmail(email: string): Promise<User | null> {
@@ -72,7 +102,7 @@ export class PrismaUserRepository implements UserRepository {
         create: {
           auth_user_id: data.authUserId,
           email: data.email,
-          ...(data.phone !== undefined && { phone: data.phone }),
+          ...(data.phone !== undefined && { phone: storedPhone(data.phone) }),
           display_name: data.displayName,
           photo_url: data.photoUrl,
           role: UserRole.PATIENT,
@@ -158,10 +188,6 @@ export class PrismaUserRepository implements UserRepository {
             // Mismo motivo que en upsertByAuthUserId: un login por teléfono no
             // trae email (null) — no pisar el que ya haya en la ficha.
             ...(data.email !== null && { email: data.email }),
-            // El teléfono de la ficha es el oficial (CLI-144): el del login
-            // solo se guarda si la ficha no tenía ninguno.
-            ...(data.phone !== undefined &&
-              !current?.phone && { phone: data.phone }),
             // Un doctor conserva el nombre público que le cargó el admin
             // (CLI-77) — ver isDoctor(). A un paciente tampoco se le pisa el
             // nombre de la ficha con null (un registro por teléfono no trae
@@ -174,6 +200,15 @@ export class PrismaUserRepository implements UserRepository {
         });
         if (count === 0) {
           return null;
+        }
+        // El teléfono de la ficha es el oficial (CLI-144): el del login solo
+        // se guarda si la ficha no tenía ninguno y no es de otra persona.
+        if (
+          data.phone !== undefined &&
+          !current?.phone &&
+          (await findPhoneOwner(tx, data.phone, userId)) === null
+        ) {
+          await writeUserPhone(tx, userId, data.phone);
         }
         if (isDoctor) {
           // Canjear la invitación es lo que vuelve reservable a un doctor
@@ -203,19 +238,25 @@ export class PrismaUserRepository implements UserRepository {
     data: UpdateContactInfoData,
   ): Promise<User | null> {
     try {
-      const record = await this.prisma.users.update({
-        where: { id: userId },
-        data: {
-          ...(data.email !== undefined && { email: data.email }),
-          ...(data.phone !== undefined && { phone: data.phone }),
-          ...(data.displayName !== undefined && {
-            display_name: data.displayName,
-          }),
-          ...(data.phoneLoginError !== undefined && {
-            phone_login_error: data.phoneLoginError,
-          }),
-          updated_at: new Date(),
-        },
+      const record = await this.prisma.transaction(async (tx) => {
+        const updated = await tx.users.update({
+          where: { id: userId },
+          data: {
+            ...(data.email !== undefined && { email: data.email }),
+            ...(data.displayName !== undefined && {
+              display_name: data.displayName,
+            }),
+            ...(data.phoneLoginError !== undefined && {
+              phone_login_error: data.phoneLoginError,
+            }),
+            updated_at: new Date(),
+          },
+        });
+        if (data.phone === undefined) {
+          return updated;
+        }
+        await writeUserPhone(tx, userId, data.phone);
+        return tx.users.findUniqueOrThrow({ where: { id: userId } });
       });
       return UserMapper.toDomain(record);
     } catch (error: unknown) {

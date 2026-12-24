@@ -1,12 +1,14 @@
 import type { Routes } from '@angular/router';
 import { patientRecordResolver } from '../../patients/services/patient-record.resolver';
 import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
+import { guideGuard } from '../../guide/guide.guard';
 
 /** Panel del doctor: Inicio · Agenda · Pacientes · Finanzas, y Mi perfil desde su nombre (o la cuenta, en el celular). */
 export const doctorRoutes: Routes = [
   {
     path: '',
     title: 'Inicio',
+    canActivate: [guideGuard],
     loadComponent: () =>
       import('../components/doctor-dashboard/doctor-dashboard').then((c) => c.DoctorDashboardComponent),
   },
@@ -100,6 +102,12 @@ export const doctorRoutes: Routes = [
     canDeactivate: [unsavedChangesGuard],
     loadComponent: () =>
       import('../../settings/components/doctor-profile/doctor-profile').then((c) => c.DoctorProfileComponent),
+  },
+  {
+    path: 'guia',
+    title: 'Guía de uso',
+    data: { page: true },
+    loadComponent: () => import('../../guide/components/guide-page/guide-page').then((c) => c.GuidePageComponent),
   },
   // "Configuración" pasó a ser "Mi perfil": los enlaces viejos llevan ahí.
   { path: 'configuracion', redirectTo: 'perfil', pathMatch: 'full' },

@@ -1,0 +1,62 @@
+@use '../guide-step';
+
+:host {
+  display: block;
+}
+
+.title {
+  @extend %guide-title;
+}
+
+.lead {
+  @extend %guide-lead;
+}
+
+.number {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-2xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.form {
+  max-width: 26rem;
+  margin-top: var(--space-5);
+}
+
+.hint {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.error {
+  @extend %guide-error;
+}
+
+.actions {
+  @extend %guide-actions;
+}
+
+.note {
+  @extend %guide-note;
+}
+
+.btn {
+  @extend %guide-button;
+
+  app-whatsapp-icon {
+    font-size: 1.125rem;
+    color: #128c4a;
+  }
+}
+
+// El enlace a la clínica, justo debajo del error que lo motiva.
+.error + .btn {
+  margin-top: var(--space-3);
+}
+
+.btn--primary {
+  @extend %guide-button-primary;
+}

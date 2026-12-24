@@ -38,7 +38,10 @@ describe('PrismaUserRepository', () => {
       findUnique: jest.Mock;
       findFirst: jest.Mock;
       findMany: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
     };
+    patients: { findUnique: jest.Mock };
+    chat_channel_identities: { updateMany: jest.Mock };
     doctor_profiles: { count: jest.Mock; updateMany: jest.Mock };
     transaction: jest.Mock;
   };
@@ -53,8 +56,11 @@ describe('PrismaUserRepository', () => {
         upsert: jest.fn(),
         findUnique: jest.fn(),
         findFirst: jest.fn(),
-        findMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(fakeUserRecord()),
       },
+      patients: { findUnique: jest.fn().mockResolvedValue(null) },
+      chat_channel_identities: { updateMany: jest.fn() },
       // Por defecto ningún user es doctor: los tests de pacientes/admin no cambian.
       doctor_profiles: {
         count: jest.fn().mockResolvedValue(0),
@@ -173,7 +179,7 @@ describe('PrismaUserRepository', () => {
         update: Record<string, unknown>;
       }>(prismaMock.users.upsert);
       expect(upsertArgs.update).not.toHaveProperty('phone');
-      expect(upsertArgs.create['phone']).toBe('59179999999');
+      expect(upsertArgs.create['phone']).toBe('+59179999999');
     });
 
     // CLI-144: un login por teléfono no trae nombre; no borra el de la ficha.
@@ -286,7 +292,7 @@ describe('PrismaUserRepository', () => {
           auth_user_id: null,
           email: null,
           display_name: 'Guest Name',
-          phone: '70000000',
+          phone: '+59170000000',
           role: 'patient',
         },
       });
@@ -475,6 +481,7 @@ describe('PrismaUserRepository', () => {
       prismaMock.users.updateMany.mockResolvedValue({ count: 1 });
       prismaMock.users.findUnique
         .mockResolvedValueOnce({ phone: null })
+        .mockResolvedValueOnce({ phone: null })
         .mockResolvedValueOnce(
           fakeUserRecord({ auth_user_id: AUTH_USER_ID, phone: '59179999999' }),
         );
@@ -487,10 +494,10 @@ describe('PrismaUserRepository', () => {
         photoUrl: null,
       });
 
-      const updateManyArgs = firstCallArg<{
-        data: Record<string, unknown>;
-      }>(prismaMock.users.updateMany);
-      expect(updateManyArgs.data['phone']).toBe('59179999999');
+      const updateArgs = firstCallArg<{ data: Record<string, unknown> }>(
+        prismaMock.users.update,
+      );
+      expect(updateArgs.data['phone']).toBe('+59179999999');
     });
 
     // CLI-144: un registro por teléfono no trae nombre → no borra el de la ficha.
@@ -606,15 +613,25 @@ describe('PrismaUserRepository', () => {
 
       await repo.updateContactInfo(USER_ID, { phone: '59170000000' });
 
-      const args = firstCallArg<{
-        where: unknown;
-        data: Record<string, unknown>;
-      }>(prismaMock.users.update);
-      expect(args.where).toEqual({ id: USER_ID });
-      expect(args.data).toEqual({
-        phone: '59170000000',
-        updated_at: expect.any(Date) as Date,
-      });
+      // El teléfono va aparte (writeUserPhone), normalizado.
+      expect(prismaMock.users.update.mock.calls).toEqual([
+        [
+          {
+            where: { id: USER_ID },
+            data: { updated_at: expect.any(Date) as Date },
+          },
+        ],
+        [
+          {
+            where: { id: USER_ID },
+            data: {
+              phone: '+59170000000',
+              phone_shared: false,
+              updated_at: expect.any(Date) as Date,
+            },
+          },
+        ],
+      ]);
     });
 
     it('guarda y limpia la marca de teléfono no habilitado (CLI-143)', async () => {
@@ -644,7 +661,6 @@ describe('PrismaUserRepository', () => {
           .data,
       ).toMatchObject({
         email: 'ana@example.com',
-        phone: '59170000000',
         display_name: 'Ana Pérez',
       });
     });

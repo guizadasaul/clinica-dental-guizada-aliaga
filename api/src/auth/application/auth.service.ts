@@ -12,6 +12,7 @@ import { User } from '../domain/User';
 import { ACCOUNT_DISABLED_MESSAGE } from '../domain/account-disabled';
 import { UserRepository } from '../domain/UserRepository';
 import { PatientInvitesService } from '../../patient-invites/application/patient-invites.service';
+import { AccountPhoneService } from './account-phone.service';
 import { SupabaseAdminService } from '../infrastructure/SupabaseAdminService';
 import { EmailSender } from '../../patient-invites/domain/EmailSender';
 import type { EmailSender as IEmailSender } from '../../patient-invites/domain/EmailSender';
@@ -43,6 +44,7 @@ export class AuthService {
     private readonly supabaseAdminService: SupabaseAdminService,
     @Inject(EmailSender) private readonly emailSender: IEmailSender,
     private readonly notificationEvents: NotificationEvents,
+    private readonly accountPhone: AccountPhoneService,
   ) {}
 
   async syncUser(
@@ -127,7 +129,8 @@ export class AuthService {
    * El teléfono de la ficha es el oficial (lo cargó el doctor, CLI-144): si
    * la ficha tiene uno, solo se puede registrar con ese. Antes se aceptaba
    * cualquiera y, al canjear la invitación, el login pasaba en silencio al
-   * número de la ficha — el paciente dejaba de poder entrar con el suyo.
+   * número de la ficha — el paciente dejaba de poder entrar con el suyo. Si
+   * la ficha no tiene ninguno, el número no puede ser el de otra persona.
    */
   async registerWithPhone(
     phone: string,
@@ -145,7 +148,10 @@ export class AuthService {
         `Regístrate con el número que diste en la clínica (terminado en ${phoneLastDigits(invite.phone)}).`,
       );
     }
-    await this.supabaseAdminService.createPhoneUser(phoneE164, password);
+    if (!invite.phone) {
+      await this.accountPhone.assertFree(phoneE164, 'self');
+    }
+    await this.accountPhone.createAccount(phoneE164, password);
   }
 
   /**
@@ -161,9 +167,9 @@ export class AuthService {
     authUserId: string,
   ): Promise<void> {
     if (!linked.phone) return;
-    const result = await this.supabaseAdminService.setConfirmedPhone(
+    const result = await this.accountPhone.enableLogin(
       authUserId,
-      toLoginE164(linked.phone),
+      linked.phone,
     );
     await this.userRepository.updateContactInfo(linked.id, {
       phoneLoginError: result.ok ? null : result.reason,
@@ -285,6 +291,12 @@ export class AuthService {
     } catch (error) {
       this.logger.error('No se pudo mandar el correo de recuperación', error);
     }
+  }
+
+  /** Ya se le abrió la guía de primeros pasos: no se le vuelve a abrir sola. */
+  async markGuideSeen(authUserId: string): Promise<void> {
+    const user = await this.getCurrentUser(authUserId);
+    await this.userRepository.markGuideSeen(user.id);
   }
 
   async getCurrentUser(uid: string): Promise<User> {

@@ -8,7 +8,7 @@
       @if (loginByEmail()) {
         <app-phone-input [value]="phone()" [disabled]="saving()" (changed)="onPhoneChanged($event)" />
       } @else {
-        <p class="contact__static">{{ phone() || 'Sin teléfono' }}</p>
+        <p class="contact__static">{{ phoneText() ?? 'Sin teléfono' }}</p>
         <p class="contact__hint">
           Entras a tu cuenta con este número, así que no se cambia aquí.
           <a class="contact__link" [href]="phoneChangeHref()" target="_blank" rel="noopener noreferrer">

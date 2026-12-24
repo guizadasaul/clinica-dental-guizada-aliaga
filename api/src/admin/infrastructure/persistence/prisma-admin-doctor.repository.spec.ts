@@ -52,7 +52,12 @@ describe('PrismaAdminDoctorRepository', () => {
       createMany: jest.Mock;
       deleteMany: jest.Mock;
     };
-    users: { create: jest.Mock; update: jest.Mock };
+    users: {
+      create: jest.Mock;
+      update: jest.Mock;
+      findMany: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
+    };
     chat_channel_identities: { updateMany: jest.Mock };
     transaction: jest.Mock;
   };
@@ -71,7 +76,12 @@ describe('PrismaAdminDoctorRepository', () => {
         createMany: jest.fn(),
         deleteMany: jest.fn(),
       },
-      users: { create: jest.fn(), update: jest.fn() },
+      users: {
+        create: jest.fn(),
+        update: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(USER_RECORD),
+      },
       chat_channel_identities: { updateMany: jest.fn() },
       transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prismaMock)),
     };
@@ -432,7 +442,11 @@ describe('PrismaAdminDoctorRepository', () => {
 
       expect(prismaMock.users.update).toHaveBeenCalledWith({
         where: { id: 'doctor-1' },
-        data: { is_active: false, updated_at: expect.any(Date) as Date },
+        data: {
+          is_active: false,
+          phone_shared: false,
+          updated_at: expect.any(Date) as Date,
+        },
       });
       expect(prismaMock.doctor_profiles.update).toHaveBeenCalledWith({
         where: { user_id: 'doctor-1' },
@@ -469,7 +483,7 @@ describe('PrismaAdminDoctorRepository', () => {
       prismaMock.doctor_profiles.findUnique.mockResolvedValue({
         ...PROFILE_RECORD,
         is_bookable: false,
-        users: { auth_user_id: authUserId },
+        users: { auth_user_id: authUserId, phone: null },
       });
       prismaMock.users.update.mockResolvedValue({
         ...USER_RECORD,

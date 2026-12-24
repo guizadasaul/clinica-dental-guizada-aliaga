@@ -12,5 +12,12 @@ export class User {
     readonly isActive: boolean,
     readonly createdAt: Date,
     readonly updatedAt: Date,
+    /**
+     * El número está en más de una ficha desde antes de que fuera único: hasta
+     * que la clínica lo deje solo en la de su dueño, no sirve para reconocerlo.
+     */
+    readonly phoneShared: boolean = false,
+    /** Cuándo vio la guía de primeros pasos; null si todavía no se le abrió. */
+    readonly guideSeenAt: Date | null = null,
   ) {}
 }

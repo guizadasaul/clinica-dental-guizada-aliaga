@@ -63,11 +63,75 @@ describe('SupabaseAdminService', () => {
       expect(warn).toHaveBeenCalled();
     });
 
+    it('no libera números ni sabe cómo entra una cuenta', async () => {
+      const service = new SupabaseAdminService();
+
+      await expect(
+        service.releasePhone('auth-1', '+59170000000'),
+      ).resolves.toBe(false);
+      await expect(service.hasEmailLogin('auth-1')).resolves.toBeNull();
+    });
+
     it('createPhoneUser responde 503', async () => {
       await expect(
         new SupabaseAdminService().createPhoneUser('+59170000000', 'clave'),
       ).rejects.toThrow(ServiceUnavailableException);
     });
+  });
+
+  // Supabase no deja vaciar el teléfono de una cuenta: se cambia por uno imposible.
+  describe('releasePhone', () => {
+    const PHONE = '+59170000000';
+
+    it('reemplaza el número por uno que no puede existir', async () => {
+      admin.getUserById.mockResolvedValue({
+        data: { user: { phone: '59170000000' } },
+      });
+      admin.updateUserById.mockResolvedValue({ error: null });
+
+      await expect(
+        new SupabaseAdminService().releasePhone('auth-1', PHONE),
+      ).resolves.toBe(true);
+      expect(admin.updateUserById).toHaveBeenCalledWith('auth-1', {
+        phone: expect.stringMatching(/^\+999\d{12}$/) as string,
+        phone_confirm: true,
+      });
+    });
+
+    it('no toca una cuenta que entra con otro número', async () => {
+      admin.getUserById.mockResolvedValue({
+        data: { user: { phone: '59171111111' } },
+      });
+
+      await expect(
+        new SupabaseAdminService().releasePhone('auth-1', PHONE),
+      ).resolves.toBe(false);
+      expect(admin.updateUserById).not.toHaveBeenCalled();
+    });
+
+    it('si Supabase falla devuelve false y lo registra', async () => {
+      admin.getUserById.mockResolvedValue({
+        data: { user: { phone: '59170000000' } },
+      });
+      admin.updateUserById.mockResolvedValue({ error: new Error('caído') });
+
+      await expect(
+        new SupabaseAdminService().releasePhone('auth-1', PHONE),
+      ).resolves.toBe(false);
+      expect(error).toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    [{ email: 'a@b.com' }, true],
+    [{ email: '' }, false],
+    [null, null],
+  ])('hasEmailLogin con %j es %s', async (user, expected) => {
+    admin.getUserById.mockResolvedValue({ data: { user } });
+
+    await expect(
+      new SupabaseAdminService().hasEmailLogin('auth-1'),
+    ).resolves.toBe(expected);
   });
 
   describe('setConfirmedPhone', () => {

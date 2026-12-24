@@ -24,9 +24,10 @@ import { UserRepository } from '../../auth/domain/UserRepository';
 import type { UserRepository as IUserRepository } from '../../auth/domain/UserRepository';
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import { ACCOUNT_DISABLED_MESSAGE } from '../../auth/domain/account-disabled';
-import { PhoneLoginError } from '../../auth/domain/value-objects/PhoneLoginError';
-import { SupabaseAdminService } from '../../auth/infrastructure/SupabaseAdminService';
-import { toE164, toLoginE164 } from '../../shared/phone.util';
+import type { PhoneLoginError } from '../../auth/domain/value-objects/PhoneLoginError';
+import { AccountPhoneService } from '../../auth/application/account-phone.service';
+import type { PhoneAudience } from '../../auth/application/account-phone.service';
+import { toE164 } from '../../shared/phone.util';
 import { canonicalPlace } from '../domain/place-names';
 import type { PatientFieldOptions } from '../domain/place-names';
 import { TreatmentRepository } from '../../treatments/domain/TreatmentRepository';
@@ -163,7 +164,7 @@ export class PatientsService {
     private readonly diagnosisRepo: IDiagnosisRepository,
     @Inject(MedicalConditionRepository)
     private readonly medicalConditionRepo: IMedicalConditionRepository,
-    private readonly supabaseAdminService: SupabaseAdminService,
+    private readonly accountPhone: AccountPhoneService,
   ) {}
 
   /** doctorId es un filtro de conveniencia (no de seguridad) — visibilidad compartida sin él, igual que siempre. */
@@ -319,9 +320,11 @@ export class PatientsService {
       targetUserId = caller.id;
     }
 
-    // Teléfono o correo (CLI-181): vale lo que llega ahora o lo que la
-    // persona ya tenga guardado (una cuenta de Google ya trae su correo).
-    this.assertHasContact(data, await this.userRepo.findById(targetUserId));
+    const audience: PhoneAudience =
+      caller.role === UserRole.ODONTOLOGIST ? 'patient-file' : 'self';
+    if (data.phone) {
+      await this.accountPhone.assertFree(data.phone, audience, targetUserId);
+    }
     if (data.email !== undefined) {
       await this.assertEmailFree(data.email, targetUserId);
     }
@@ -330,10 +333,12 @@ export class PatientsService {
     // se sincronizan ANTES de crear la ficha para que la respuesta ya refleje
     // el valor nuevo (se leen via join a users, igual que en updatePatient).
     if (data.phone !== undefined || data.email !== undefined) {
-      await this.userRepo.updateContactInfo(targetUserId, {
-        ...(data.phone !== undefined && { phone: data.phone }),
-        ...(data.email !== undefined && { email: data.email }),
-      });
+      await this.accountPhone.saving(audience, () =>
+        this.userRepo.updateContactInfo(targetUserId, {
+          ...(data.phone !== undefined && { phone: data.phone }),
+          ...(data.email !== undefined && { email: data.email }),
+        }),
+      );
     }
 
     // CLI-58: doctor asignado = quien hace el alta, solo cuando quien la hace
@@ -355,13 +360,14 @@ export class PatientsService {
   /**
    * Alta de un paciente nuevo, sin cuenta (CLI-171). Antes de crear, se busca
    * si ya está en el sistema por documento o por teléfono, y el mensaje dice
-   * quién es para que el doctor use esa ficha en vez de duplicarla.
+   * quién es para que el doctor use esa ficha en vez de duplicarla. Teléfono
+   * y correo son opcionales (un niño usa los de su mamá): siempre queda el
+   * contacto de emergencia, que el DTO exige.
    */
   private async registerNewPatient(
     doctorId: string,
     data: CreatePatientData,
   ): Promise<Patient> {
-    this.assertHasContact(data, null);
     if (data.documentType && data.dni) {
       const existing = await this.patientRepo.findByDocument(
         data.documentType,
@@ -373,43 +379,26 @@ export class PatientsService {
         );
       }
     }
-    const e164 = data.phone ? toE164(data.phone) : null;
-    if (e164) {
-      const [owner] = await this.userRepo.findActiveByPhone(e164);
-      if (owner) {
-        throw new ConflictException(
-          `Ya existe ${owner.displayName ?? 'una persona'} con ese teléfono. Búscala en la lista de pacientes.`,
-        );
-      }
+    if (data.phone) {
+      await this.accountPhone.assertFree(data.phone, 'patient-file');
     }
     if (data.email !== undefined) {
       await this.assertEmailFree(data.email);
     }
     try {
-      return await this.patientRepo.createWithPlaceholderUser(
-        {
-          displayName: patientFullName(data),
-          phone: data.phone ?? null,
-          email: data.email ?? null,
-        },
-        { ...data, assignedDoctorId: doctorId },
+      return await this.accountPhone.saving('patient-file', () =>
+        this.patientRepo.createWithPlaceholderUser(
+          {
+            displayName: patientFullName(data),
+            phone: data.phone ?? null,
+            email: data.email ?? null,
+          },
+          { ...data, assignedDoctorId: doctorId },
+        ),
       );
     } catch (error: unknown) {
       throw this.toCreateConflict(error) ?? error;
     }
-  }
-
-  /** Hace falta al menos un medio de contacto: teléfono o correo (CLI-181). */
-  private assertHasContact(
-    data: { phone?: string; email?: string },
-    current: { phone: string | null; email: string | null } | null,
-  ): void {
-    if (data.phone || data.email || current?.phone || current?.email) {
-      return;
-    }
-    throw new BadRequestException(
-      'Indica un teléfono o un correo electrónico de contacto.',
-    );
   }
 
   /** El correo es único: si ya es de otra persona se dice quién es, como con el teléfono. */
@@ -438,87 +427,70 @@ export class PatientsService {
     );
   }
 
+  /**
+   * `phone: null` quita el teléfono de la ficha (por ejemplo, el de la mamá
+   * que se había cargado en la del hijo).
+   */
   async updatePatient(
     patientId: string,
     rawData: UpdatePatientData & { email?: string },
+    audience: PhoneAudience = 'patient-file',
   ): Promise<Patient> {
     const data = await this.withCanonicalPlaces(rawData);
     const { email, ...patientFields } = data;
     const phone = patientFields.phone;
-    if (email !== undefined) {
-      const current = await this.patientRepo.findPatientById(patientId);
-      if (!current) {
-        throw new NotFoundException(
-          `Paciente con id ${patientId} no encontrado`,
-        );
-      }
-      await this.assertEmailFree(email, current.userId);
+    if (email === undefined && phone === undefined) {
+      return this.saveFicha(patientId, patientFields);
     }
-    // Antes de guardar nada: si el teléfono está en otra cuenta de Supabase
-    // Auth, el cambio se rechaza entero (CLI-143) en vez de quedar a medias.
-    const phoneLoginError = phone
-      ? await this.enablePhoneLogin(patientId, phone)
-      : undefined;
-    const patient = await this.patientRepo.updatePatient(
-      patientId,
-      patientFields,
-    );
-    if (!patient) {
+
+    const current = await this.patientRepo.findPatientById(patientId);
+    if (!current) {
       throw new NotFoundException(`Paciente con id ${patientId} no encontrado`);
     }
-    if (
-      email === undefined &&
-      phone === undefined &&
-      phoneLoginError === undefined
-    ) {
-      return patient;
+    if (email !== undefined) {
+      await this.assertEmailFree(email, current.userId);
     }
-    await this.userRepo.updateContactInfo(patient.userId, {
-      ...(email !== undefined && { email }),
-      ...(phone !== undefined && { phone }),
-      ...(phoneLoginError !== undefined && { phoneLoginError }),
-    });
+    // Antes de guardar nada: un teléfono que no se puede usar rechaza el
+    // cambio entero (CLI-143) en vez de dejarlo a medias.
+    let phoneLoginError: PhoneLoginError | null | undefined;
+    if (phone) {
+      phoneLoginError = await this.accountPhone.prepareChange(
+        current.userId,
+        phone,
+        audience,
+      );
+    } else if (phone === null) {
+      await this.accountPhone.assertCanRemove(current.userId);
+      phoneLoginError = null;
+    }
+    const patient = await this.saveFicha(patientId, patientFields);
+    const user = await this.accountPhone.saving(audience, () =>
+      this.userRepo.updateContactInfo(patient.userId, {
+        ...(email !== undefined && { email }),
+        ...(phone !== undefined && { phone }),
+        ...(phoneLoginError !== undefined && { phoneLoginError }),
+      }),
+    );
+    if (phone === null) {
+      await this.accountPhone.releaseLogin(
+        user?.authUserId ?? null,
+        current.phone,
+      );
+    }
     // El teléfono y su marca viven en `users`: se relee para que la
     // respuesta ya los refleje.
     return (await this.patientRepo.findPatientById(patientId)) ?? patient;
   }
 
-  /**
-   * Habilita el teléfono como login (phone + contraseña) en Supabase Auth.
-   * Solo aplica si la cuenta ya existe (authUserId no nulo): en una ficha
-   * placeholder alcanza con guardarlo en `users`, y se confirma cuando el
-   * paciente reclame la invitación (ver AuthService.tryLinkInvitedUser).
-   *
-   * Devuelve la marca a guardar en users.phone_login_error: null si quedó
-   * habilitado, 'unknown' si Supabase falló por otro motivo (el resto de la
-   * ficha se guarda igual y el doctor ve el aviso), o undefined si todavía no
-   * hay cuenta. Un teléfono que ya usa otra cuenta es un 409.
-   */
-  private async enablePhoneLogin(
+  private async saveFicha(
     patientId: string,
-    phone: string,
-  ): Promise<PhoneLoginError | null | undefined> {
-    const current = await this.patientRepo.findPatientById(patientId);
-    if (!current) {
+    data: UpdatePatientData,
+  ): Promise<Patient> {
+    const patient = await this.patientRepo.updatePatient(patientId, data);
+    if (!patient) {
       throw new NotFoundException(`Paciente con id ${patientId} no encontrado`);
     }
-    const user = await this.userRepo.findById(current.userId);
-    if (!user?.authUserId) {
-      return undefined;
-    }
-    const result = await this.supabaseAdminService.setConfirmedPhone(
-      user.authUserId,
-      toLoginE164(phone),
-    );
-    if (result.ok) {
-      return null;
-    }
-    if (result.reason === PhoneLoginError.PHONE_IN_USE) {
-      throw new ConflictException(
-        'Ese teléfono ya está registrado en otra cuenta, así que no se puede usar para iniciar sesión. Usa otro número.',
-      );
-    }
-    return result.reason;
+    return patient;
   }
 
   async upsertMedicalHistory(
@@ -943,10 +915,11 @@ export class PatientsService {
         'Entras a tu cuenta con este correo, así que no se puede cambiar aquí. Escríbele a la clínica para cambiarlo.',
       );
     }
+    // Si la ficha todavía no tiene teléfono, puede guardar aquel con el que entra.
     if (
       loginEmail === null &&
       change.phone !== undefined &&
-      toE164(change.phone) !== toE164(patient.phone ?? '')
+      toE164(change.phone) !== toE164(patient.phone ?? authUser.phone ?? '')
     ) {
       throw new BadRequestException(
         'Entras a tu cuenta con este teléfono, así que no se puede cambiar aquí. Escríbele a la clínica para cambiarlo.',
@@ -977,7 +950,7 @@ export class PatientsService {
     if (update.phone === undefined && update.email === undefined) {
       return patient;
     }
-    return this.updatePatient(patient.id, update);
+    return this.updatePatient(patient.id, update, 'self');
   }
 
   async findMyToothProcedures(authUserId: string): Promise<ToothProcedure[]> {

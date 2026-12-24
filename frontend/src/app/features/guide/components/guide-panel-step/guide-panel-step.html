@@ -1,0 +1,30 @@
+<h2 class="title">Qué puedes hacer en tu panel</h2>
+<p class="lead">Toca lo que quieras hacer para ver cómo.</p>
+
+@for (topic of topics(); track topic.title) {
+  <section class="topic" [attr.aria-labelledby]="'guide-topic-' + $index">
+    <div class="topic__head">
+      <span class="material-symbols-outlined topic__icon" aria-hidden="true">{{ topic.icon }}</span>
+      <div class="topic__text">
+        <h3 class="topic__title" [id]="'guide-topic-' + $index">{{ topic.title }}</h3>
+        <p class="topic__summary">{{ topic.summary }}</p>
+      </div>
+      @if (topic.link; as link) {
+        <a class="topic__link" [routerLink]="link.path">
+          {{ link.label }}
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+        </a>
+      }
+    </div>
+
+    @for (task of topic.tasks; track task.title) {
+      <details class="task">
+        <summary class="task__title">
+          {{ task.title }}
+          <span class="material-symbols-outlined task__chevron" aria-hidden="true">expand_more</span>
+        </summary>
+        <app-step-list class="task__steps" [steps]="task.steps" />
+      </details>
+    }
+  </section>
+}

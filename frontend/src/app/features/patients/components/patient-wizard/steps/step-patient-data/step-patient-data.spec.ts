@@ -121,8 +121,8 @@ describe('StepPatientDataComponent', () => {
     expect(el(fixture, '#documentType-err')?.textContent).toContain('El tipo de documento es obligatorio.');
   });
 
-  // CLI-181: teléfono o correo, al menos uno.
-  describe('teléfono o correo (CLI-181)', () => {
+  // Un número es de una sola persona: un niño va sin el suyo.
+  describe('teléfono y correo, opcionales', () => {
     async function submitWith(
       fixture: ReturnType<typeof setup>,
       { email, phone }: { email?: string; phone?: string },
@@ -141,14 +141,16 @@ describe('StepPatientDataComponent', () => {
       return emitted;
     }
 
-    it('sin teléfono ni correo no emite y lo dice debajo del correo', async () => {
+    it('sin teléfono ni correo también se registra: queda su contacto de emergencia', async () => {
       const fixture = setup();
       await settle(fixture);
 
       const emitted = await submitWith(fixture, {});
 
-      expect(emitted).toHaveLength(0);
-      expect(el(fixture, '#email-err')?.textContent).toContain('teléfono o un correo');
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0].phone).toBeUndefined();
+      expect(emitted[0].email).toBeUndefined();
+      expect(emitted[0].emergencyContactPhone).toMatch(/^\+591/);
     });
 
     it('con solo el correo emite, normalizado, y sin teléfono', async () => {
@@ -551,5 +553,28 @@ describe('StepPatientDataComponent', () => {
     await settle(fixture);
 
     expect(emitted).toHaveLength(1);
+  });
+
+  it('vaciar el teléfono de una ficha que lo tenía manda null, para quitarlo', async () => {
+    const fixture = setup();
+    fixture.componentRef.setInput('existingPatient', {
+      id: 'p1',
+      firstName: 'Maria',
+      lastNamePaternal: 'Lopez',
+      phone: '+59171234567',
+    } as Patient);
+    await settle(fixture);
+    fillRequiredFields(fixture);
+    const [patientPhone] = elAll<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUTS);
+    type(patientPhone, '');
+    await settle(fixture);
+    const emitted: Omit<CreatePatientRequest, 'userId'>[] = [];
+    fixture.componentInstance.submitStep.subscribe((value) => emitted.push(value));
+
+    submitForm(fixture);
+    await settle(fixture);
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].phone).toBeNull();
   });
 });

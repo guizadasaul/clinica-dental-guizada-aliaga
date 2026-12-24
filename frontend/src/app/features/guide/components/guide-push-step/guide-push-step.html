@@ -1,0 +1,59 @@
+@if (!offer.offered()) {
+  <h2 class="title">Activa los avisos desde tu celular</h2>
+  <p class="lead">{{ benefit() }}</p>
+  <app-guide-on-phone step="Avisos" />
+} @else {
+  @switch (push.status()) {
+    @case ('on') {
+      <h2 class="title">Los avisos están activados</h2>
+      <p class="lead">Manda uno de prueba para ver cómo te llegan.</p>
+      <app-pwa-push-settings class="settings" />
+    }
+    @case ('off') {
+      <h2 class="title">Activa los avisos</h2>
+      <p class="lead">{{ benefit() }} Tu {{ install.deviceName }} te va a pedir permiso: toca «Permitir».</p>
+      @if (failureText(); as text) {
+        <p class="error" role="alert">{{ text }}</p>
+      }
+      <div class="actions">
+        <button type="button" class="btn btn--primary" [disabled]="push.busy()" (click)="enable()">
+          <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+          {{ push.busy() ? 'Activando…' : 'Activar avisos' }}
+        </button>
+      </div>
+    }
+    @case ('blocked') {
+      <h2 class="title">Los avisos están bloqueados</h2>
+      <p class="lead">{{ benefit() }}</p>
+      <app-pwa-push-settings class="settings" />
+    }
+    @case ('needs-install') {
+      <h2 class="title">Los avisos llegan a la app instalada</h2>
+      <p class="lead">
+        {{ benefit() }} En el {{ install.deviceName }} se activan desde la app: instálala, ábrela desde tu pantalla
+        de inicio y toca «Activar avisos».
+      </p>
+      <div class="actions">
+        <a class="btn" routerLink="." [queryParams]="{ paso: 'app' }">Ver cómo instalarla</a>
+      </div>
+    }
+    @case ('needs-update') {
+      <h2 class="title">Actualiza tu {{ install.deviceName }}</h2>
+      <p class="lead">Para recibir avisos necesita iOS 16.4 o posterior: Ajustes → General → Actualización de software.</p>
+    }
+    @case ('checking') {
+      <h2 class="title">Avisos</h2>
+      <p class="lead" aria-busy="true">Comprobando…</p>
+    }
+    @default {
+      <h2 class="title">Aquí no se pueden activar los avisos</h2>
+      <p class="lead">
+        {{
+          worksInChrome
+            ? 'Este navegador no los recibe. Abre la página en Chrome.'
+            : 'Por ahora este navegador no los recibe.'
+        }}
+      </p>
+    }
+  }
+}

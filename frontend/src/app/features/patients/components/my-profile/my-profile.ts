@@ -13,6 +13,7 @@ import { BRUSHING_FREQUENCY_LABELS } from '../patient-wizard/steps/step-oral-hyg
 import type { BrushingFrequency } from '../../../../shared/validation/clinical-options';
 import { OdontogramChartComponent } from '../../../../shared/ui/odontogram-chart/odontogram-chart';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import { GuideLinkComponent } from '../../../guide/components/guide-link/guide-link';
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
 import { PwaOfferService } from '../../../pwa/services/pwa-offer.service';
 import {
@@ -88,7 +89,7 @@ function ageFrom(birthDate: string, now: Date): number {
   selector: 'app-my-profile',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OdontogramChartComponent, PageHeaderComponent, MyContactComponent, PwaDeviceSectionComponent],
+  imports: [OdontogramChartComponent, PageHeaderComponent, MyContactComponent, PwaDeviceSectionComponent, GuideLinkComponent],
   templateUrl: './my-profile.html',
   styleUrl: './my-profile.scss',
 })

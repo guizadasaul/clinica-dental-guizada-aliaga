@@ -43,6 +43,20 @@ export class FakeSupabaseAdmin {
     return Promise.resolve({ ok: true });
   }
 
+  /** Suelta el número si esa cuenta lo tenía, como el real. */
+  releasePhone(authUserId: string, phoneE164: string): Promise<boolean> {
+    const held = [this.phoneUsers, this.confirmedPhones].filter(
+      (phones) => phones.get(authUserId) === phoneE164,
+    );
+    held.forEach((phones) => phones.delete(authUserId));
+    return Promise.resolve(held.length > 0);
+  }
+
+  /** Solo no tiene correo quien se registró por teléfono. */
+  hasEmailLogin(authUserId: string): Promise<boolean | null> {
+    return Promise.resolve(!this.phoneUsers.has(authUserId));
+  }
+
   /** Igual que generateLink signup: misma cuenta si ya existe sin confirmar, 409 si está confirmada. */
   createEmailUser(
     email: string,

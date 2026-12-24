@@ -11,9 +11,9 @@ export interface CreatePatientRequest {
   address: string;
   zona: string;
   ciudad: string;
-  // Teléfono o correo: hace falta al menos uno de los dos (CLI-181); cada uno
-  // por separado es opcional.
-  phone?: string;
+  // Los dos opcionales: a un niño se le llama por su contacto de emergencia.
+  // null quita el que tenía (al corregir una ficha que ya existe).
+  phone?: string | null;
   email?: string;
   emergencyContactFirstName: string;
   emergencyContactLastName: string;
@@ -39,7 +39,8 @@ export interface UpdatePatientRequest {
   address?: string;
   zona?: string;
   ciudad?: string;
-  phone?: string;
+  /** null lo quita de la ficha. */
+  phone?: string | null;
   emergencyContactFirstName?: string;
   emergencyContactLastName?: string;
   emergencyContactPhone?: string;

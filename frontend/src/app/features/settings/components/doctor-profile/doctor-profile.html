@@ -22,6 +22,8 @@
     <!-- Fuera del estado de carga: instalar la app y los avisos no dependen del perfil. -->
     <app-pwa-device-section [role]="'odontologist'" />
 
+    <app-guide-link />
+
     <!-- En escritorio "Cerrar sesión" ya está en el menú lateral; en el celular va al final del perfil. -->
     <div class="profile__out">
       <button type="button" class="btn profile__logout" (click)="logout()">

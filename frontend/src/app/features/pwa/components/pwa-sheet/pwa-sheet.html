@@ -10,49 +10,7 @@
     </header>
 
     @if (mode() === 'install') {
-      <p class="sheet__lede">{{ guide.lead }}</p>
-      <ol class="steps">
-        @for (step of guide.steps; track $index) {
-          <li class="steps__item">
-            <span class="material-symbols-outlined steps__icon" aria-hidden="true">{{
-              step.icon
-            }}</span>
-            <span>
-              @for (part of step.parts; track $index) {
-                @if (part.strong) {
-                  <strong>{{ part.text }}</strong>
-                } @else {
-                  <span>{{ part.text }}</span>
-                }
-              }
-            </span>
-          </li>
-        }
-      </ol>
-
-      @if (guide.help) {
-        <p class="sheet__help">{{ guide.help }}</p>
-      }
-      @if (guide.copyLink) {
-        <div class="copy" aria-live="polite">
-          <button
-            type="button"
-            [class]="guide.copyLink === 'first' ? 'sheet__primary' : 'sheet__ghost'"
-            (click)="copyLink()"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">{{
-              copyState() === 'copied' ? 'check' : 'content_copy'
-            }}</span>
-            {{ copyState() === 'copied' ? 'Enlace copiado' : 'Copiar enlace' }}
-          </button>
-          @if (copyState() === 'error') {
-            <p class="copy__manual">
-              No se pudo copiar solo. Mantén presionado el enlace y cópialo:
-              <span class="copy__url">{{ appLink }}</span>
-            </p>
-          }
-        </div>
-      }
+      <app-pwa-install-steps />
 
       <div class="sheet__actions">
         <button
@@ -64,92 +22,7 @@
         </button>
       </div>
     } @else {
-      <div class="toggle">
-        <div class="toggle__text">
-          <p class="toggle__label" id="pwa-toggle-label">Avisos en este dispositivo</p>
-          <p class="toggle__hint">
-            @switch (push.status()) {
-              @case ('on') {
-                Te avisamos de tus citas, pagos y novedades aquí.
-              }
-              @case ('blocked') {
-                Están bloqueados en los ajustes de este dispositivo.
-              }
-              @default {
-                Desactivados. Actívalos para enterarte al momento.
-              }
-            }
-          </p>
-        </div>
-        @if (push.status() !== 'blocked') {
-          <button
-            type="button"
-            role="switch"
-            class="switch"
-            [class.switch--on]="isOn()"
-            [attr.aria-checked]="isOn()"
-            aria-labelledby="pwa-toggle-label"
-            [disabled]="push.busy()"
-            (click)="toggle()"
-          >
-            <span class="switch__thumb"></span>
-          </button>
-        }
-      </div>
-
-      @if (failureText(); as text) {
-        <p class="sheet__error" role="alert">{{ text }}</p>
-      }
-
-      @if (push.status() === 'blocked') {
-        <div class="sheet__note">
-          <p class="sheet__note-title">Cómo desbloquearlos</p>
-          @if (install.isIos) {
-            <p>
-              En el {{ install.deviceName }}:
-              <strong>Ajustes → Notificaciones → Guizada Aliaga</strong> y activa «Permitir
-              notificaciones».
-            </p>
-          } @else {
-            <p>
-              En Android: mantén presionado el ícono de la app, toca
-              <strong>Información de la app → Notificaciones</strong> y actívalas. En el navegador:
-              toca el ícono a la izquierda de la dirección →
-              <strong>Notificaciones → Permitir</strong>.
-            </p>
-          }
-          <p>Después vuelve a abrir la app.</p>
-        </div>
-      }
-
-      @if (isOn()) {
-        <div class="sheet__test">
-          <button
-            type="button"
-            class="sheet__ghost"
-            [disabled]="testState() === 'sending'"
-            (click)="sendTest()"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">send</span>
-            {{ testState() === 'sending' ? 'Enviando…' : 'Enviar aviso de prueba' }}
-          </button>
-          <p class="sheet__test-result" aria-live="polite">
-            @switch (testState()) {
-              @case ('sent') {
-                Enviado. Si no llega en unos segundos, revisa en los ajustes del teléfono que
-                {{ permissionOwner() }} tenga permiso de notificaciones y que no esté activado «No
-                molestar».
-              }
-              @case ('none') {
-                No encontramos este dispositivo. Desactiva y vuelve a activar los avisos.
-              }
-              @case ('error') {
-                No se pudo enviar. Prueba de nuevo en un rato.
-              }
-            }
-          </p>
-        </div>
-      }
+      <app-pwa-push-settings />
 
       <div class="sheet__actions">
         <button type="button" class="sheet__ghost" (click)="close()">Cerrar</button>

@@ -1,0 +1,41 @@
+@if (editing()) {
+  <form class="phone__form" novalidate (submit)="$event.preventDefault(); save()">
+    <p class="phone__label">Teléfono (WhatsApp)</p>
+    <app-phone-input [value]="draft()" [disabled]="saving()" (changed)="onChanged($event)" />
+    <p class="phone__hint">
+      Solo si es del paciente. El de un familiar va en su contacto de emergencia.
+    </p>
+    @if (error(); as message) {
+      <p class="phone__error" role="alert">{{ message }}</p>
+    }
+    <div class="phone__actions">
+      <button type="submit" class="phone__btn phone__btn--primary" [disabled]="saving()">
+        {{ saving() ? 'Guardando...' : 'Guardar' }}
+      </button>
+      <button type="button" class="phone__btn" [disabled]="saving()" (click)="cancel()">Cancelar</button>
+      @if (phone()) {
+        <button type="button" class="phone__btn" [disabled]="saving()" (click)="remove()">Quitar teléfono</button>
+      }
+    </div>
+  </form>
+} @else {
+  <div class="phone__row">
+    @if (display(); as number) {
+      <p class="phone__number">{{ number }}</p>
+    } @else {
+      <p class="phone__none">Sin teléfono registrado</p>
+    }
+    <button type="button" class="phone__edit" (click)="edit()">
+      {{ display() ? 'Cambiar' : 'Agregar' }}<span class="visually-hidden"> teléfono</span>
+    </button>
+  </div>
+  @if (shared()) {
+    <p class="phone__shared">
+      <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+      <span>
+        Este número está en más de una ficha, por eso el asistente no reconoce a ninguna. Déjalo solo en la de su
+        dueño.
+      </span>
+    </p>
+  }
+}

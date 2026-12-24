@@ -19,6 +19,7 @@ import {
 } from '../../../../core/guards/unsaved-changes.guard';
 import { DoctorProfileService } from '../../services/doctor-profile.service';
 import type { DoctorProfile, UpdateDoctorProfileRequest } from '../../models/doctor-profile.model';
+import { GuideLinkComponent } from '../../../guide/components/guide-link/guide-link';
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
 import { DoctorCardComponent, type DoctorCardState } from '../doctor-card/doctor-card';
 import { DoctorRowsComponent } from '../doctor-rows/doctor-rows';
@@ -58,7 +59,7 @@ function scrollToStart(element: HTMLElement | null): void {
   selector: 'app-doctor-profile',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DoctorCardComponent, DoctorRowsComponent, PwaDeviceSectionComponent],
+  imports: [DoctorCardComponent, DoctorRowsComponent, PwaDeviceSectionComponent, GuideLinkComponent],
   templateUrl: './doctor-profile.html',
   styleUrl: '../profile-page.scss',
 })
@@ -108,6 +109,7 @@ export class DoctorProfileComponent implements OnInit, HasUnsavedChanges {
   protected onSaved(updated: DoctorProfile): void {
     const renamed = updated.displayName !== this.profile()?.displayName;
     this.profile.set(updated);
+    this.authService.setPhone(updated.phone);
     if (renamed && updated.displayName) {
       // El menú del panel muestra el nombre nuevo sin recargar.
       this.authService.setDisplayName(updated.displayName);

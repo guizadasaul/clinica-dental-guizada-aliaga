@@ -14,6 +14,9 @@ const PATIENT: AuthenticatedUser = {
   email: 'ana@test.com',
   displayName: 'Ana',
   photoURL: null,
+  phone: null,
+  phoneShared: false,
+  loginPhone: null,
   role: 'patient',
 };
 

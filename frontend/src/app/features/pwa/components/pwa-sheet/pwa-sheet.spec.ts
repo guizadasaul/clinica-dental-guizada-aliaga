@@ -107,13 +107,13 @@ describe('PwaSheetComponent', () => {
       expect(steps(root)).toHaveLength(4);
       expect(steps(root)[0]).toBe('Toca Compartir, a la derecha de la dirección.');
       expect(root.querySelector('.steps__item strong')?.textContent).toBe('Compartir');
-      expect(root.querySelector('.sheet__help')?.textContent).toContain('Copia el enlace');
+      expect(root.querySelector('.install__help')?.textContent).toContain('Copia el enlace');
     });
 
     it('en la app de Google, copiar el enlace es la acción principal', () => {
       const { root } = setup('install', 'needs-install', { isIos: true, browser: 'embedded' });
 
-      expect(copyButton(root)?.className).toBe('sheet__primary');
+      expect(copyButton(root)?.className).toBe('copy__primary');
       expect(steps(root)[1]).toContain('Abre Safari');
     });
 
@@ -194,7 +194,7 @@ describe('PwaSheetComponent', () => {
 
     it('el aviso de prueba avisa si salió', async () => {
       const { fixture, root, push } = setup('notifications', 'on');
-      const test = root.querySelector<HTMLButtonElement>('.sheet__test button')!;
+      const test = root.querySelector<HTMLButtonElement>('.push__test button')!;
 
       test.click();
       fixture.detectChanges();
@@ -204,7 +204,7 @@ describe('PwaSheetComponent', () => {
       fixture.detectChanges();
 
       expect(push.sendTest).toHaveBeenCalledTimes(1);
-      expect(root.querySelector('.sheet__test-result')?.textContent).toContain('Enviado');
+      expect(root.querySelector('.push__test-result')?.textContent).toContain('Enviado');
     });
 
     it.each([
@@ -213,11 +213,11 @@ describe('PwaSheetComponent', () => {
     ])('si no llega, dice qué permiso revisar (instalada: %s)', async (standalone, owner) => {
       const { fixture, root } = setup('notifications', 'on', { standalone });
 
-      root.querySelector<HTMLButtonElement>('.sheet__test button')!.click();
+      root.querySelector<HTMLButtonElement>('.push__test button')!.click();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      const text = root.querySelector('.sheet__test-result')?.textContent?.replace(/\s+/g, ' ');
+      const text = root.querySelector('.push__test-result')?.textContent?.replace(/\s+/g, ' ');
       expect(text).toContain(owner);
     });
 
@@ -232,17 +232,17 @@ describe('PwaSheetComponent', () => {
         push.sendTest.mockResolvedValue(result);
       }
 
-      root.querySelector<HTMLButtonElement>('.sheet__test button')!.click();
+      root.querySelector<HTMLButtonElement>('.push__test button')!.click();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      expect(root.querySelector('.sheet__test-result')?.textContent).toContain(message);
+      expect(root.querySelector('.push__test-result')?.textContent).toContain(message);
     });
 
     it('sin avisos activos no ofrece la prueba', () => {
       const { root } = setup('notifications', 'off');
 
-      expect(root.querySelector('.sheet__test')).toBeNull();
+      expect(root.querySelector('.push__test')).toBeNull();
       expect(root.textContent).toContain('Desactivados');
     });
 
@@ -250,7 +250,7 @@ describe('PwaSheetComponent', () => {
       const { root, switchButton } = setup('notifications', 'blocked', { isIos: true });
 
       expect(switchButton()).toBeNull();
-      expect(root.querySelector('.sheet__note')?.textContent).toContain(
+      expect(root.querySelector('.push__note')?.textContent).toContain(
         'Ajustes → Notificaciones → Guizada Aliaga',
       );
     });
@@ -258,7 +258,7 @@ describe('PwaSheetComponent', () => {
     it('bloqueados en Android: los pasos de la app y del navegador', () => {
       const { root } = setup('notifications', 'blocked');
 
-      expect(root.querySelector('.sheet__note')?.textContent).toContain('Información de la app');
+      expect(root.querySelector('.push__note')?.textContent).toContain('Información de la app');
     });
 
     it('Cerrar cierra la hoja', () => {

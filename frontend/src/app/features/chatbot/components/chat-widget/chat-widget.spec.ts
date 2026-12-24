@@ -25,7 +25,17 @@ import { CHAT_MESSAGE_MAX_LENGTH, ChatWidgetComponent, isOwnUrl, toSegments } fr
 const ORIGIN = globalThis.location.origin;
 
 function user(role: UserRole | null): AuthenticatedUser {
-  return { uid: 'uid-1', id: 'user-1', email: null, displayName: null, photoURL: null, role };
+  return {
+    uid: 'uid-1',
+    id: 'user-1',
+    email: null,
+    displayName: null,
+    photoURL: null,
+    phone: null,
+    phoneShared: false,
+    loginPhone: null,
+    role,
+  };
 }
 
 const NO_ACTIONS: ChatActionsState = { enabled: false, pending: [] };

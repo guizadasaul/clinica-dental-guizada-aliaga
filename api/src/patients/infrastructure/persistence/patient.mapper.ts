@@ -47,6 +47,7 @@ type PatientRecordWithUser = patients & {
   users: {
     phone: string | null;
     phone_login_error?: string | null;
+    phone_shared?: boolean;
     email?: string | null;
   };
 };
@@ -84,6 +85,7 @@ export class PatientMapper {
       r.assigned_doctor_id ?? null,
       (r.users.phone_login_error as PhoneLoginError | null | undefined) ?? null,
       r.users.email ?? null,
+      r.users.phone_shared ?? false,
     );
   }
 

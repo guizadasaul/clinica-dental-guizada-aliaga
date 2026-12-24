@@ -1,0 +1,86 @@
+@switch (view()) {
+  @case ('ask') {
+    <h2 class="title">¿Cuál es tu WhatsApp?</h2>
+    <p class="lead">
+      Con ese número el asistente de la clínica te reconoce cuando le escribes{{
+        isPatient() ? ', y la clínica sabe dónde llamarte' : ''
+      }}.
+    </p>
+    <form class="form" novalidate (submit)="$event.preventDefault(); save()">
+      <app-phone-input [value]="draft()" [disabled]="saving()" (changed)="onChanged($event)" />
+      <p class="hint">Pon el tuyo: cada número es de una sola persona.</p>
+      <ng-container [ngTemplateOutlet]="failure" />
+      <div class="actions">
+        <button type="submit" class="btn btn--primary" [disabled]="saving()">
+          {{ saving() ? 'Guardando...' : 'Guardar número' }}
+        </button>
+        @if (number()) {
+          <button type="button" class="btn" [disabled]="saving()" (click)="cancel()">Cancelar</button>
+        }
+      </div>
+    </form>
+  }
+  @case ('confirm') {
+    <h2 class="title">¿Este es tu WhatsApp?</h2>
+    <p class="number">{{ number() }}</p>
+    <p class="lead">
+      Con este número el asistente de la clínica te reconoce cuando le escribes{{
+        isPatient() ? ', y la clínica sabe dónde llamarte' : ''
+      }}.
+    </p>
+    <ng-container [ngTemplateOutlet]="failure" />
+    <div class="actions">
+      <button type="button" class="btn btn--primary" [disabled]="saving()" (click)="confirm()">
+        {{ saving() ? 'Guardando...' : 'Sí, es este' }}
+      </button>
+      @if (!isLogin()) {
+        <button type="button" class="btn" [disabled]="saving()" (click)="change()">Cambiar</button>
+      }
+    </div>
+  }
+  @case ('shared') {
+    <h2 class="title">Tu número está repetido</h2>
+    <p class="number">{{ number() }}</p>
+    <p class="lead">
+      También está en otra ficha, por eso el asistente de la clínica no te reconoce cuando le escribes.
+      {{
+        isPatient()
+          ? 'Si es tuyo, pídele a la clínica que lo corrija.'
+          : 'Si es tuyo, quítalo de la otra ficha en Pacientes o avísale al administrador.'
+      }}
+    </p>
+    <div class="actions">
+      @if (isPatient()) {
+        <ng-container [ngTemplateOutlet]="clinic" />
+      }
+      @if (!isLogin()) {
+        <button type="button" class="btn" (click)="change()">Poner otro número</button>
+      }
+    </div>
+  }
+}
+
+<p class="note">
+  @if (isLogin()) {
+    Entras a tu cuenta con este número. Si lo cambias,
+    {{ isPatient() ? 'avísale a la clínica' : 'avísale al administrador' }} para que lo actualice.
+  } @else {
+    Después lo puedes cambiar en <strong>{{ place() }}</strong>.
+  }
+</p>
+
+<ng-template #failure>
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+    @if (isPatient()) {
+      <ng-container [ngTemplateOutlet]="clinic" />
+    }
+  }
+</ng-template>
+
+<ng-template #clinic>
+  <a class="btn" [href]="clinicHref()" target="_blank" rel="noopener noreferrer">
+    <app-whatsapp-icon />
+    Escribir a la clínica
+  </a>
+</ng-template>

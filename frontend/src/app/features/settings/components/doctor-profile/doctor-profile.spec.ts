@@ -51,6 +51,7 @@ function setup(options: SetupOptions = {}) {
   const auth = {
     currentUser: signal({ displayName: 'Dr. Saul Guizada', role: 'odontologist' }),
     setDisplayName: vi.fn(),
+    setPhone: vi.fn(),
     logout: vi.fn().mockResolvedValue(undefined),
   };
   const canPromptInstall = signal(false);

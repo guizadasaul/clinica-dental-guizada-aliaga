@@ -74,6 +74,10 @@
 
     @if (isDirty()) {
       <p class="invite-panel__dirty-hint">Guarda los cambios antes de enviar.</p>
+    } @else if (!savedPhone() && !savedEmail()) {
+      <p class="invite-panel__dirty-hint">
+        Escribe arriba su teléfono o su correo y guárdalo: ahí le llega el link.
+      </p>
     }
 
     @if (sendError()) {

@@ -1,0 +1,26 @@
+<p class="install__lede">{{ guide.lead }}</p>
+<app-step-list [steps]="guide.steps" />
+
+@if (guide.help) {
+  <p class="install__help">{{ guide.help }}</p>
+}
+@if (guide.copyLink) {
+  <div class="copy" [class.copy--alone]="!guide.help" aria-live="polite">
+    <button
+      type="button"
+      [class]="guide.copyLink === 'first' ? 'copy__primary' : 'copy__ghost'"
+      (click)="copyLink()"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">{{
+        copyState() === 'copied' ? 'check' : 'content_copy'
+      }}</span>
+      {{ copyState() === 'copied' ? 'Enlace copiado' : 'Copiar enlace' }}
+    </button>
+    @if (copyState() === 'error') {
+      <p class="copy__manual">
+        No se pudo copiar solo. Mantén presionado el enlace y cópialo:
+        <span class="copy__url">{{ appLink }}</span>
+      </p>
+    }
+  </div>
+}

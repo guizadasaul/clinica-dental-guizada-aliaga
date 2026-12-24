@@ -1,0 +1,20 @@
+@if (!offer.offered()) {
+  <h2 class="title">Instala la app desde tu celular</h2>
+  <p class="lead">Queda en tu pantalla de inicio, como cualquier otra, y ahí te llegan los avisos.</p>
+  <app-guide-on-phone step="La app" />
+} @else if (install.isStandalone()) {
+  <h2 class="title">Ya tienes la app instalada</h2>
+  <p class="lead">La estás usando ahora. Ábrela siempre desde el ícono de tu pantalla de inicio.</p>
+} @else if (install.canPromptInstall()) {
+  <h2 class="title">Instala la app en este {{ install.deviceName }}</h2>
+  <p class="lead">Queda en tu pantalla de inicio, como cualquier otra. No ocupa casi espacio.</p>
+  <div class="actions">
+    <button type="button" class="btn" (click)="promptInstall()">
+      <span class="material-symbols-outlined" aria-hidden="true">install_mobile</span>
+      Instalar
+    </button>
+  </div>
+} @else {
+  <h2 class="title">Instala la app en este {{ install.deviceName }}</h2>
+  <app-pwa-install-steps class="steps" />
+}
