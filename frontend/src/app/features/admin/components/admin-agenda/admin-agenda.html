@@ -5,7 +5,8 @@
   [allDoctors]="doctorId() === null"
   [doctorId]="doctorId()"
 >
-  <select agendaActions class="admin-agenda__doctor" aria-label="De quién es la agenda" (change)="choose($event)">
+  <label agendaActions class="visually-hidden" for="agenda-doctor">Doctor</label>
+  <select agendaActions id="agenda-doctor" class="admin-agenda__doctor" (change)="choose($event)">
     <option value="" [selected]="doctorId() === null">Todos los doctores</option>
     @for (d of doctors(); track d.id) {
       <option [value]="d.id" [selected]="d.id === doctorId()">{{ optionLabel(d) }}</option>

@@ -2,7 +2,6 @@ import type { EChartsCoreOption } from 'echarts/core';
 import {
   AXIS_BASE,
   CHART_COLORS,
-  CHART_FONT,
   TOOLTIP_BASE,
   VALUE_LABEL,
 } from '../../../shared/ui/chart/chart-theme';

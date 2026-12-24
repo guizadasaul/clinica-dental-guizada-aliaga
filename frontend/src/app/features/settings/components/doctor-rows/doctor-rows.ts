@@ -96,8 +96,18 @@ const CLEAR_MESSAGE: Partial<Record<TextKey, string>> = {
   displayOrder: 'El lugar en la lista no se puede dejar vacío. Escribe otro o cancela.',
 };
 
+function isWebAddress(value: string): boolean {
+  // Con try y no `URL.canParse`: Safari 16 no lo tiene.
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname.includes('.');
+  } catch {
+    return false;
+  }
+}
+
 function photoError(value: string): string | null {
-  return value.trim() && !/^https?:\/\/\S+\.\S+$/i.test(value.trim())
+  return value.trim() && !isWebAddress(value.trim())
     ? 'Pega la dirección completa de la foto; empieza con "https://".'
     : null;
 }

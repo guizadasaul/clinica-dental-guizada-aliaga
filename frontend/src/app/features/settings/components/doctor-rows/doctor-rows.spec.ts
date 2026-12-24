@@ -122,9 +122,11 @@ describe('DoctorRowsComponent, para el administrador', () => {
     await edit('displayOrder', 'uno');
     expect(root.querySelector('#displayOrder-err')?.textContent).toContain('Escribe solo el número');
     await click('[data-action="cancel"]');
-    await edit('photoUrl', 'foto.jpg');
-    expect(root.querySelector('#photoUrl-err')?.textContent).toContain('https://');
-    await click('[data-action="cancel"]');
+    for (const wrong of ['foto.jpg', 'ftp://example.com/foto.jpg', 'https://foto']) {
+      await edit('photoUrl', wrong);
+      expect(root.querySelector('#photoUrl-err')?.textContent).toContain('https://');
+      await click('[data-action="cancel"]');
+    }
     await edit('photoUrl', 'https://example.com/juan.jpg');
     expect(persist).toHaveBeenLastCalledWith({ photoUrl: 'https://example.com/juan.jpg' });
   });
