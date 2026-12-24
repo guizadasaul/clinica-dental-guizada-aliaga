@@ -39,6 +39,14 @@ En la app instalada en el iPhone puede que **Imprimir** no haga nada: usa **Comp
 | No corta el papel | La opción de corte automático del driver |
 | Sale claro o con rayas | Limpia el cabezal o sube la densidad en el driver |
 
+## Seguir la numeración de los recibos en papel
+
+El administrador entra a **Recibos**, toca **Cambiar** y escribe el número que sigue al último recibo en papel. Vale desde el próximo pago, sea de quien sea el doctor o por QR.
+
+- Los recibos ya emitidos conservan su número.
+- No se puede repetir un número: si ya existe, el sistema dice cuál es el siguiente libre.
+- Conviene hacerlo antes de empezar a cobrar con el sistema y dejar de usar el talonario ese mismo día, para que no haya dos recibos con el mismo número.
+
 ## Lo que hay que saber
 
 - El recibo dice **«No es factura»**: no reemplaza a la factura.
