@@ -542,8 +542,15 @@ self-hosted, con tres jobs:
 
 - **api**: `npm ci`, `prisma generate`, `npm run test:cov` y análisis de SonarQube con quality gate.
 - **frontend**: `npm ci`, `npm run test:cov` y análisis de SonarQube con quality gate.
-- **e2e**: levanta una base PostgreSQL efímera (puerto 5434), aplica las migraciones y ejecuta
+- **e2e**: levanta una base PostgreSQL efímera (puerto 5444), aplica las migraciones y ejecuta
   `npm run test:e2e`. Usa una `SUPABASE_URL` de relleno: los e2e actuales no validan JWTs reales.
+
+En un pull request no siempre corren los tres. Un job previo, `changes` (en un runner de GitHub), mira todos
+los archivos del PR, no solo los del último push, y saltea lo que no hace falta: `api` y `e2e` no corren si el
+PR solo toca `frontend/` o documentación, y `frontend` no corre si solo toca `api/` o documentación (`docs/` y
+los `.md` que no están dentro de `api/` ni `frontend/`). Cualquier otro archivo (el propio workflow, `deploy/`,
+`scripts/`, `docker-compose.yml`) hace correr los tres, igual que un push a `develop` o `main`. Un job salteado
+cuenta como aprobado en los checks obligatorios.
 
 El análisis de SonarQube necesita la instancia local y sus tokens (`SONAR_HOST_URL`, `SONAR_TOKEN`), por
 lo que no se puede reproducir en un clon sin esa configuración.
