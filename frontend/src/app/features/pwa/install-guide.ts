@@ -67,11 +67,11 @@ const COPY = step('content_copy', 'Copia el enlace con el botón de abajo.');
  * Opera va con Safari porque no hay confirmación de que ofrezca «Agregar a
  * Inicio» en el iPhone; Chrome, Edge y Firefox sí, desde iOS 16.4.
  */
-const IOS_VIA_SAFARI: readonly MobileBrowser[] = ['embedded', 'opera'];
+const IOS_VIA_SAFARI: ReadonlySet<MobileBrowser> = new Set(['embedded', 'opera']);
 
 function iosGuide(device: GuideDevice): InstallGuide {
   const title = `Instala la app en tu ${device.deviceName}`;
-  if (IOS_VIA_SAFARI.includes(device.browser)) {
+  if (IOS_VIA_SAFARI.has(device.browser)) {
     return {
       title,
       lead: `En el ${device.deviceName}, los avisos llegan solo a la app instalada. Instálala desde Safari:`,
