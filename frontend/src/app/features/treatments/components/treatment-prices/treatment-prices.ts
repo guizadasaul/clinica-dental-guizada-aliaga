@@ -237,7 +237,7 @@ export class TreatmentPricesComponent implements OnInit, HasUnsavedChanges {
     const wrong = changes.find((row) => errorFor(row.value));
     if (wrong) {
       this.touched.set(new Set(changes.map((row) => row.price.id)));
-      // Puede haber quedado fuera de la búsqueda: se muestra todo para verlo.
+      // Puede haber quedado fuera de la búsqueda: se quita para verlo.
       this.query.set('');
       this.focus(`#price-${wrong.price.id}`);
       return;

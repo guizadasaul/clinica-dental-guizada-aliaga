@@ -4,7 +4,7 @@ import type { Observable } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import type { TreatmentPrice, TreatmentPriceChange } from '../models/treatment-price.model';
 
-/** Los precios base de todo el catálogo (solo el administrador). */
+/** Los precios base del catálogo entero (solo el administrador). */
 @Injectable({ providedIn: 'root' })
 export class TreatmentPricesService {
   private readonly http = inject(HttpClient);

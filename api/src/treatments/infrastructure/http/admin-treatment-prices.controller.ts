@@ -7,7 +7,7 @@ import { Roles } from '../../../auth/infrastructure/roles.decorator.js';
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
 import { UpdateTreatmentPricesDto } from './dto/update-treatment-prices.dto.js';
 
-/** Los precios base de todo el catálogo: solo los cambia el administrador. */
+/** Los precios base del catálogo entero: solo los cambia el administrador. */
 @Controller('admin/treatment-prices')
 @UseGuards(SupabaseAuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN)
