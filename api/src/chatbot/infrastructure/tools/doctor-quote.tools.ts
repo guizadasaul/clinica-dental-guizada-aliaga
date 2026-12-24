@@ -117,6 +117,20 @@ function linesNamed(
   );
 }
 
+/** Las líneas que nombró, también si la pieza vino pegada al nombre. */
+function linesAsked(
+  quote: Quote,
+  treatment: string,
+  teeth: readonly number[] | undefined,
+): QuoteLine[] {
+  const direct = linesNamed(quote, treatment, teeth ?? []);
+  if (direct.length > 0) return direct;
+  // «la endodoncia de la pieza 36»: la pieza vino pegada al nombre.
+  const split = splitTeeth(treatment);
+  if (!split) return direct;
+  return linesNamed(quote, split.name, teeth?.length ? teeth : split.teeth);
+}
+
 /**
  * El tratamiento por realizar que el doctor quiere quitar. Lo ya realizado
  * no se quita (se debe); si varios coinciden, se pregunta cuál.
@@ -126,18 +140,11 @@ function lineToRemove(
   treatment: string,
   teeth: readonly number[] | undefined,
 ): Resolved<QuoteLine> {
-  const direct = linesNamed(quote, treatment, teeth ?? []);
-  // «la endodoncia de la pieza 36»: la pieza vino pegada al nombre.
-  const split = direct.length === 0 ? splitTeeth(treatment) : null;
-  const matches = split
-    ? linesNamed(quote, split.name, teeth?.length ? teeth : split.teeth)
-    : direct;
+  const matches = linesAsked(quote, treatment, teeth);
   const removable = matches.filter((item) => item.performedAt === null);
-  if (
-    removable.length === 1 ||
-    (removable.length > 1 && interchangeable(removable))
-  ) {
-    return found(removable[removable.length - 1]);
+  const last = removable.at(-1);
+  if (last && (removable.length === 1 || interchangeable(removable))) {
+    return found(last);
   }
   if (removable.length > 1) {
     return instead({

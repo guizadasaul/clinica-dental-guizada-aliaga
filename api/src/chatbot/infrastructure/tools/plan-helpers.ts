@@ -144,9 +144,8 @@ export function teethOf(
 /** La cantidad: solo los tratamientos que no van sobre piezas admiten más de una. */
 export function quantityOf(
   treatment: ScopedTreatment,
-  requested: number | undefined,
+  quantity = 1,
 ): Resolved<number> {
-  const quantity = requested ?? 1;
   return quantity === 1 || typeAllowsQuantity(treatment.applicationType)
     ? found(quantity)
     : instead(

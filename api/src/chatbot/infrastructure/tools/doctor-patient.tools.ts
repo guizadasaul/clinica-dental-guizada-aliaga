@@ -314,7 +314,7 @@ export class GetPatientSummaryTool
         })),
       },
       // CLI-265: pagado uno, lo siguiente va a otro presupuesto: van todos.
-      quotes: finance.quotes.map(quoteSummary),
+      quotes: finance.quotes.map((quote, index) => quoteSummary(quote, index)),
       note: 'missedAppointments = citas a las que "no asistió" (dilo así, no "no-show").',
     };
     return withLinks(data, context, [
