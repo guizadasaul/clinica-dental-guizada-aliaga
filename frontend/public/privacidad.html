@@ -40,13 +40,13 @@
     .skip:focus { left: 1.5rem; top: 1rem; background: var(--surface); padding: 0.5rem 0.75rem; }
 
     .top { border-bottom: 1px solid var(--line); }
-    .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.5rem; }
-    .top img { display: block; height: 2.25rem; width: auto; }
+    .top .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; min-height: 4.5rem; padding-block: 0.5rem; }
+    .top img { display: block; width: auto; height: auto; max-width: 100%; max-height: 2rem; }
     .top__back { padding-block: 0.625rem; white-space: nowrap; }
 
     .intro { padding-block: 3rem 2.5rem; }
     h1, h2 { font-family: var(--headline); font-weight: 400; text-wrap: balance; margin: 0; }
-    h1 { font-size: clamp(2.25rem, 1.6rem + 2.8vw, 3.25rem); line-height: 1.15; }
+    h1 { font-size: min(clamp(2.25rem, 1.6rem + 2.8vw, 3.25rem), 13vw); line-height: 1.15; }
     .intro__lead { font-size: 1.25rem; line-height: 1.5; max-width: 38rem; margin: 1.25rem 0 0; }
     .intro__date, .toc, .foot { font-size: 0.9375rem; color: var(--muted); }
     .intro__date { margin: 1rem 0 0; }
@@ -54,7 +54,7 @@
     .toc { border-block: 1px solid var(--line); padding-block: 1.25rem; }
     .toc p { margin: 0 0 0.5rem; font-weight: 600; color: var(--ink); }
     .toc ul { list-style: none; margin: 0; padding: 0; }
-    .toc a { display: block; padding-block: 0.5rem; text-decoration: none; }
+    .toc a { display: block; padding-block: 0.625rem; text-decoration: none; }
     .toc a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--orange); text-decoration-thickness: 2px; }
 
     main { max-width: 42rem; padding-bottom: 5rem; }
@@ -73,6 +73,7 @@
     .foot { border-top: 1px solid var(--line); padding-block: 2rem; }
     .foot p { margin: 0; }
 
+    @media (min-width: 24rem) { .top img { max-height: 2.25rem; } }
     @media (min-width: 60rem) {
       .wrap { max-width: 65rem; }
       .intro { padding-block: 5rem 3.5rem; }
