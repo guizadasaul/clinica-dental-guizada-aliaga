@@ -4,7 +4,7 @@ import { PushNotificationsService } from '../../services/push-notifications.serv
 import { PwaInstallService } from '../../services/pwa-install.service';
 import { PwaOfferService } from '../../services/pwa-offer.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
-import { ROLE_BENEFIT, ROLE_SETTINGS_PLACE } from '../../pwa-texts';
+import { FAILURE_TEXT, ROLE_BENEFIT, ROLE_SETTINGS_PLACE } from '../../pwa-texts';
 
 /**
  * «Ahora no» en este dispositivo: la tarjeta no vuelve. Instalar y activar los
@@ -16,8 +16,8 @@ export const PWA_CARD_DISMISSED_KEY = 'cga-pwa-card-dismissed';
 type CardVariant = 'install' | 'enable' | 'enabled' | 'blocked';
 
 /**
- * Tarjeta de Inicio que ofrece el paso que falta: instalar la app (iPhone) o
- * activar los avisos. Nunca se abre sola encima de nada: está en la página y
+ * Tarjeta de Inicio que ofrece el paso que falta: instalar la app (iPhone, en
+ * cualquier navegador) o activar los avisos. Nunca se abre sola encima de nada: está en la página y
  * se cierra con «Ahora no». En el navegador de la computadora no aparece
  * (`PwaOfferService`). El permiso del sistema se pide recién al tocar
  * «Activar avisos».
@@ -44,6 +44,12 @@ export class PwaSetupCardComponent {
   protected readonly benefit = computed(() => ROLE_BENEFIT[this.role()]);
   /** Dónde volver a activarlos si quedaron bloqueados: cada rol tiene su lugar. */
   protected readonly settingsPlace = computed(() => ROLE_SETTINGS_PLACE[this.role()]);
+
+  /** Por qué no se activaron; null si no se intentó o salió bien. */
+  protected readonly failureText = computed(() => {
+    const failure = this.push.failure();
+    return failure ? FAILURE_TEXT[failure] : null;
+  });
 
   protected readonly variant = computed<CardVariant | null>(() => {
     const outcome = this.outcome();

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DOCUMENT,
   DestroyRef,
   ElementRef,
   afterNextRender,
@@ -15,10 +16,13 @@ import { ScrollLockService } from '../../../../shared/services/scroll-lock.servi
 import { PushNotificationsService } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
 import type { PwaSheetMode } from '../../services/pwa-sheet.service';
+import { installGuide } from '../../install-guide';
+import { FAILURE_TEXT } from '../../pwa-texts';
 
 /**
- * Hoja de la app instalable: los pasos para instalarla en el iPhone, o el
- * interruptor de avisos de este dispositivo con su aviso de prueba. En el
+ * Hoja de la app instalable: los pasos para instalarla desde el navegador que
+ * se está usando (`installGuide`), o el interruptor de avisos de este
+ * dispositivo con su aviso de prueba. En el
  * celular sube desde abajo; en escritorio va centrada.
  */
 @Component({
@@ -38,6 +42,22 @@ export class PwaSheetComponent {
   protected readonly isOn = computed(() => this.push.status() === 'on');
   protected readonly testState = signal<'idle' | 'sending' | 'sent' | 'none' | 'error'>('idle');
 
+  protected readonly guide = installGuide(this.install);
+  /** Lo que se copia para seguir en otro navegador: el panel, no esta página. */
+  protected readonly appLink = `${inject(DOCUMENT).location.origin}/dashboard`;
+  protected readonly copyState = signal<'idle' | 'copied' | 'error'>('idle');
+
+  /** Por qué no cambió el interruptor; null si no se intentó o salió bien. */
+  protected readonly failureText = computed(() => {
+    const failure = this.push.failure();
+    return failure ? FAILURE_TEXT[failure] : null;
+  });
+
+  /** De quién es el permiso que hay que revisar si el aviso no llega. */
+  protected readonly permissionOwner = computed(() =>
+    this.install.isStandalone() ? 'Guizada Aliaga' : 'tu navegador',
+  );
+
   private readonly title = viewChild<ElementRef<HTMLElement>>('title');
 
   constructor() {
@@ -54,6 +74,17 @@ export class PwaSheetComponent {
   protected onBackdropClick(event: MouseEvent): void {
     if (event.target === event.currentTarget) {
       this.close();
+    }
+  }
+
+  protected async copyLink(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.appLink);
+      this.copyState.set('copied');
+    } catch {
+      // Algunos navegadores de otras apps no dejan copiar: queda el enlace a
+      // la vista para copiarlo a mano.
+      this.copyState.set('error');
     }
   }
 

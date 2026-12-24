@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { SwPush } from '@angular/service-worker';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { AuthService } from '../../../auth/application/auth.service';
 import type { PushConfig, PushTestResult } from '../models/push-config.model';
@@ -12,15 +12,29 @@ import type {
 import { PwaInstallService } from './pwa-install.service';
 
 /**
+ * - `checking`: todavía no se sabe; dura lo que tarda la API en responder.
  * - `unavailable`: este navegador no tiene avisos, o la API los tiene apagados.
- * - `needs-install`: iPhone en Safari; los avisos llegan solo a la app instalada.
+ * - `needs-install`: iPhone en un navegador, sea cual sea; los avisos llegan
+ *   solo a la app instalada.
+ * - `needs-update`: la app instalada en un iPhone anterior a iOS 16.4.
  * - `off` / `on`: se pueden activar / ya están activos para esta cuenta aquí.
  * - `blocked`: la persona negó el permiso; se cambia en los ajustes del teléfono.
  */
-export type PushStatus = 'unavailable' | 'needs-install' | 'off' | 'on' | 'blocked';
+export type PushStatus =
+  'checking' | 'unavailable' | 'needs-install' | 'needs-update' | 'off' | 'on' | 'blocked';
+
+/** Qué cambio no se pudo hacer, para decirlo en pantalla. */
+export type PushFailure = 'enable' | 'disable';
 
 /** Quién activó los avisos en este dispositivo (users.id). */
 export const PUSH_OWNER_KEY = 'cga-push-owner';
+
+/**
+ * Lo que se espera a que el navegador responda. La suscripción depende del
+ * service worker: si no llega a instalarse (sin conexión, sin espacio), la
+ * promesa no termina nunca y el botón quedaría en «Activando…».
+ */
+export const PUSH_TIMEOUT_MS = 20_000;
 
 /**
  * Avisos push en este dispositivo. El permiso del sistema se pide solo
@@ -39,8 +53,10 @@ export class PushNotificationsService {
   private config: PushConfig | null = null;
   private userId: string | null = null;
 
-  readonly status = signal<PushStatus>('unavailable');
+  readonly status = signal<PushStatus>('checking');
   readonly busy = signal(false);
+  /** Lo último que se intentó y no se pudo; null si salió bien. */
+  readonly failure = signal<PushFailure | null>(null);
 
   constructor() {
     effect(() => {
@@ -56,27 +72,44 @@ export class PushNotificationsService {
       this.status.set('unavailable');
       return;
     }
-    if (!this.swPush.isEnabled) {
-      this.status.set(this.install.needsManualInstall() ? 'needs-install' : 'unavailable');
+    const unsupported = this.unsupportedStatus();
+    if (unsupported) {
+      this.status.set(unsupported);
       return;
     }
     const config = await this.loadConfig();
+    if (this.userId !== userId) {
+      // La sesión cambió mientras respondía la API: ya se está leyendo de nuevo.
+      return;
+    }
     if (!config?.enabled || !config.publicKey) {
       this.status.set('unavailable');
       return;
     }
-    if (this.permission() === 'denied') {
+    const permission = this.permission();
+    if (permission === 'denied') {
       this.status.set('blocked');
       return;
     }
-    const current = await firstValueFrom(this.swPush.subscription);
-    if (current && this.permission() === 'granted' && this.ownerIs(userId)) {
-      // Endpoint rotado, claves nuevas o un alta que no llegó: el upsert lo arregla.
-      await this.save(current).catch(() => undefined);
-      this.status.set('on');
+    // Sin permiso no puede haber suscripción: se sabe sin esperar al service
+    // worker, que en la primera visita tarda en instalarse.
+    if (permission !== 'granted' || !this.ownerIs(userId)) {
+      this.status.set('off');
       return;
     }
-    this.status.set('off');
+    const current = await this.currentSubscription().catch(() => null);
+    if (this.userId !== userId) {
+      return;
+    }
+    if (!current) {
+      this.status.set('off');
+      return;
+    }
+    // Endpoint rotado, claves nuevas o un alta que no llegó: el upsert lo arregla.
+    await this.save(current).catch(() => undefined);
+    if (this.userId === userId) {
+      this.status.set('on');
+    }
   }
 
   /** «Activar avisos». Devuelve el estado final. */
@@ -89,13 +122,22 @@ export class PushNotificationsService {
       return this.status();
     }
     this.busy.set(true);
+    this.failure.set(null);
     try {
-      const subscription = await this.subscribe(config.publicKey);
+      // Antes que nada y en el mismo toque: Safari y Firefox solo muestran la
+      // ventana del permiso si se pide justo después de tocar.
+      const permission = await this.askPermission();
+      if (permission !== 'granted') {
+        this.status.set(permission === 'denied' ? 'blocked' : 'off');
+        return this.status();
+      }
+      const subscription = await withTimeout(this.subscribe(config.publicKey));
       await this.save(subscription);
       localStorage.setItem(PUSH_OWNER_KEY, userId);
       this.status.set('on');
     } catch {
-      this.status.set(this.permission() === 'denied' ? 'blocked' : 'off');
+      this.status.set('off');
+      this.failure.set('enable');
     } finally {
       this.busy.set(false);
     }
@@ -108,11 +150,14 @@ export class PushNotificationsService {
       return;
     }
     this.busy.set(true);
+    this.failure.set(null);
     try {
       await this.forgetOnServer();
-      await this.swPush.unsubscribe().catch(() => undefined);
+      await withTimeout(this.swPush.unsubscribe()).catch(() => undefined);
       localStorage.removeItem(PUSH_OWNER_KEY);
       this.status.set('off');
+    } catch {
+      this.failure.set('disable');
     } finally {
       this.busy.set(false);
     }
@@ -141,16 +186,42 @@ export class PushNotificationsService {
   }
 
   /**
+   * Por qué este navegador no puede tener avisos, o null si puede. No alcanza
+   * con mirar el service worker: en el iPhone, Safari, Chrome y los demás lo
+   * tienen, pero los avisos (`PushManager` y `Notification`) existen solo en
+   * la app instalada.
+   */
+  private unsupportedStatus(): PushStatus | null {
+    if (this.install.needsManualInstall()) {
+      return 'needs-install';
+    }
+    if (!this.swPush.isEnabled) {
+      return 'unavailable';
+    }
+    if (typeof PushManager === 'undefined' || typeof Notification === 'undefined') {
+      return this.install.isIos ? 'needs-update' : 'unavailable';
+    }
+    return null;
+  }
+
+  private async askPermission(): Promise<NotificationPermission> {
+    const permission = this.permission();
+    return permission === 'default' ? Notification.requestPermission() : permission;
+  }
+
+  /** La suscripción de este dispositivo; falla si el navegador no responde. */
+  private currentSubscription(): Promise<PushSubscription | null> {
+    return withTimeout(firstValueFrom(this.swPush.subscription));
+  }
+
+  /**
    * Si el dispositivo ya tenía una suscripción con otra clave (se cambiaron
    * las claves VAPID), el navegador no deja crear otra: se borra y se repite.
    */
   private async subscribe(serverPublicKey: string): Promise<PushSubscription> {
     try {
       return await this.swPush.requestSubscription({ serverPublicKey });
-    } catch (error) {
-      if (this.permission() !== 'granted') {
-        throw error;
-      }
+    } catch {
       await this.swPush.unsubscribe().catch(() => undefined);
       return this.swPush.requestSubscription({ serverPublicKey });
     }
@@ -163,11 +234,13 @@ export class PushNotificationsService {
       expirationTime: json.expirationTime ?? null,
       keys: { p256dh: json.keys?.['p256dh'] ?? '', auth: json.keys?.['auth'] ?? '' },
     };
-    await firstValueFrom(this.http.post<void>(`${this.base}/subscriptions`, body));
+    await firstValueFrom(
+      this.http.post<void>(`${this.base}/subscriptions`, body).pipe(timeout(PUSH_TIMEOUT_MS)),
+    );
   }
 
   private async forgetOnServer(): Promise<void> {
-    const current = await firstValueFrom(this.swPush.subscription);
+    const current = await this.currentSubscription();
     if (!current) {
       return;
     }
@@ -182,4 +255,13 @@ export class PushNotificationsService {
   private permission(): NotificationPermission {
     return typeof Notification === 'undefined' ? 'default' : Notification.permission;
   }
+}
+
+/** Falla si el navegador no responde a tiempo, en vez de esperar para siempre. */
+function withTimeout<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('El navegador no respondió')), PUSH_TIMEOUT_MS);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }

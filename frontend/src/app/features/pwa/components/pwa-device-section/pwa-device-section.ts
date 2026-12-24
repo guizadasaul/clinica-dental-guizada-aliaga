@@ -33,14 +33,7 @@ const CAN_PROMPT: InstallRow = {
   text: 'Ábrela desde tu pantalla de inicio, como cualquier app.',
   action: { label: 'Instalar', about: ' la app' },
 };
-const MANUAL_STEPS: InstallRow = {
-  text: 'En el iPhone se agrega a la pantalla de inicio desde el menú Compartir.',
-  action: { label: 'Cómo instalarla', about: '' },
-};
-const NOT_OFFERED: InstallRow = {
-  text: 'Este navegador no ofrece instalarla. Si ya la tienes instalada, ábrela desde tu pantalla de inicio; en el celular, prueba con Chrome o Safari.',
-  action: null,
-};
+const HOW_TO: RowAction = { label: 'Cómo instalarla', about: '' };
 
 const ABOUT_PUSH = ' las notificaciones';
 const PUSH_ACTION: Partial<Record<PushStatus, RowAction>> = {
@@ -48,8 +41,6 @@ const PUSH_ACTION: Partial<Record<PushStatus, RowAction>> = {
   off: { label: 'Activar', about: ABOUT_PUSH },
   blocked: { label: 'Cómo desbloquearlas', about: '' },
 };
-const PUSH_NEEDS_INSTALL = 'En el iPhone llegan solo a la app instalada.';
-const PUSH_UNAVAILABLE = 'Por ahora no están disponibles en este navegador.';
 
 /**
  * «La app en este dispositivo»: la sección de «Mi perfil» (doctor y
@@ -81,7 +72,13 @@ export class PwaDeviceSectionComponent {
     if (this.install.canPromptInstall()) {
       return CAN_PROMPT;
     }
-    return this.install.needsManualInstall() ? MANUAL_STEPS : NOT_OFFERED;
+    const device = this.install.deviceName;
+    return {
+      text: this.install.isIos
+        ? `En el ${device} se agrega a la pantalla de inicio desde el menú Compartir.`
+        : 'Ábrela desde tu pantalla de inicio. Se agrega desde el menú del navegador.',
+      action: HOW_TO,
+    };
   });
 
   protected readonly pushRow = computed<PushRow>(() => {
@@ -97,7 +94,7 @@ export class PwaDeviceSectionComponent {
 
   protected readonly pushOn = computed(() => this.push.status() === 'on');
 
-  /** Android, Chrome y Edge abren su propia ventana; el iPhone, los pasos de Safari. */
+  /** La ventana del navegador si la ofrece; si no, los pasos de ese navegador. */
   protected async onInstall(): Promise<void> {
     if (this.install.canPromptInstall()) {
       await this.install.promptInstall();
@@ -111,6 +108,20 @@ export class PwaDeviceSectionComponent {
   }
 
   private unavailableText(status: PushStatus): string {
-    return status === 'needs-install' ? PUSH_NEEDS_INSTALL : PUSH_UNAVAILABLE;
+    const device = this.install.deviceName;
+    switch (status) {
+      case 'checking':
+        return 'Comprobando…';
+      case 'needs-install':
+        return `En el ${device} llegan solo a la app instalada.`;
+      case 'needs-update':
+        return `Para recibirlas, actualiza tu ${device} a iOS 16.4 o posterior.`;
+      default:
+        // En el iPhone, la app instalada se presenta igual que el navegador de
+        // otra app: ahí no hay que mandar a nadie a Chrome.
+        return !this.install.isIos && this.install.browser === 'embedded'
+          ? 'Este navegador no las recibe. Abre la página en Chrome.'
+          : 'Por ahora no están disponibles en este navegador.';
+    }
   }
 }
