@@ -127,7 +127,6 @@ describe('DashboardPageComponent', () => {
 
   it.each([
     ['odontologist', ['Inicio', 'Agenda', 'Pacientes', 'Finanzas'], 'Mi perfil'],
-    ['admin', ['Inicio', 'Agenda', 'Doctores', 'Comentarios', 'Recibos'], 'Mi perfil'],
     ['patient', ['Inicio', 'Citas', 'Tratamientos', 'Pagos', 'Mis datos'], 'Paciente'],
   ] as const)('con rol %s, el menú lateral y la barra inferior tienen los mismos destinos', async (role, items, label) => {
     const { root, labels } = await setup({ role });
@@ -137,6 +136,16 @@ describe('DashboardPageComponent', () => {
     expect(root.querySelector('.bottom-nav')?.getAttribute('style')).toContain(`--nav-count: ${items.length}`);
     expect(root.querySelector('.sidebar__user-role')?.textContent?.trim()).toBe(label);
     expect(root.querySelector('.sidebar__user-name')?.textContent).toContain('Ana Pérez');
+  });
+
+  it('el administrador tiene seis destinos: en el celular «Recibos» pasa al menú de la cuenta', async () => {
+    const { root, labels, openAccount } = await setup({ role: 'admin' });
+
+    expect(labels('.sidebar__link')).toEqual(['Inicio', 'Agenda', 'Doctores', 'Precios', 'Comentarios', 'Recibos']);
+    expect(labels('.bottom-nav__item')).toEqual(['Inicio', 'Agenda', 'Doctores', 'Precios', 'Comentarios']);
+    expect(root.querySelector('.bottom-nav')?.getAttribute('style')).toContain('--nav-count: 5');
+    openAccount();
+    expect(root.querySelector('a.account__item[href="/dashboard/recibos"]')).not.toBeNull();
   });
 
   describe('«Mi perfil» del doctor y del administrador', () => {
@@ -288,7 +297,11 @@ describe('DashboardPageComponent', () => {
       openAccount();
 
       expect(root.querySelector('.account__who')?.textContent).toContain('Administrador');
-      expect(labels('.account__item')).toEqual(['person Mi perfil', 'logout Cerrar sesión']);
+      expect(labels('.account__item')).toEqual([
+        'person Mi perfil',
+        'receipt_long Recibos',
+        'logout Cerrar sesión',
+      ]);
       expect(root.querySelector('a.account__item')?.getAttribute('href')).toBe('/dashboard/perfil');
     });
 
