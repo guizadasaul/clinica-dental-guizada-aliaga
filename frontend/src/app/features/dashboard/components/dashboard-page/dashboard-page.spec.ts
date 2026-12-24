@@ -1,4 +1,4 @@
-import { Component, input, output, signal } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -8,7 +8,6 @@ import { AuthService } from '../../../../auth/application/auth.service';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
 import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
-import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
 import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 
 @Component({ selector: 'app-home-stub', standalone: true, template: 'inicio' })
@@ -20,15 +19,6 @@ class ChatWidgetStub {}
 @Component({ selector: 'app-pwa-setup-card', standalone: true, template: 'tarjeta app' })
 class PwaSetupCardStub {
   readonly role = input<string>();
-}
-@Component({
-  selector: 'app-pwa-sidebar-actions',
-  standalone: true,
-  template: '<button type="button" class="pwa-row" (click)="picked.emit()">Notificaciones</button>',
-})
-class PwaSidebarActionsStub {
-  readonly variant = input<'sidebar' | 'menu'>('sidebar');
-  readonly picked = output<void>();
 }
 
 type Role = 'patient' | 'odontologist' | 'admin';
@@ -94,8 +84,8 @@ async function setup(options: SetupOptions = {}) {
     ],
   });
   TestBed.overrideComponent(DashboardPageComponent, {
-    remove: { imports: [ChatWidgetComponent, PwaSetupCardComponent, PwaSidebarActionsComponent] },
-    add: { imports: [ChatWidgetStub, PwaSetupCardStub, PwaSidebarActionsStub] },
+    remove: { imports: [ChatWidgetComponent, PwaSetupCardComponent] },
+    add: { imports: [ChatWidgetStub, PwaSetupCardStub] },
   });
   const harness = await RouterTestingHarness.create(options.url ?? '/dashboard');
   await Promise.resolve();
@@ -137,7 +127,7 @@ describe('DashboardPageComponent', () => {
 
   it.each([
     ['odontologist', ['Inicio', 'Agenda', 'Pacientes', 'Finanzas'], 'Mi perfil'],
-    ['admin', ['Inicio', 'Agenda', 'Doctores', 'Comentarios', 'Recibos'], 'Administrador'],
+    ['admin', ['Inicio', 'Agenda', 'Doctores', 'Comentarios', 'Recibos'], 'Mi perfil'],
     ['patient', ['Inicio', 'Citas', 'Tratamientos', 'Pagos', 'Mis datos'], 'Paciente'],
   ] as const)('con rol %s, el menú lateral y la barra inferior tienen los mismos destinos', async (role, items, label) => {
     const { root, labels } = await setup({ role });
@@ -149,7 +139,7 @@ describe('DashboardPageComponent', () => {
     expect(root.querySelector('.sidebar__user-name')?.textContent).toContain('Ana Pérez');
   });
 
-  describe('«Mi perfil» del doctor', () => {
+  describe('«Mi perfil» del doctor y del administrador', () => {
     it('ya no hay «Configuración» en ningún menú', async () => {
       const { root, openAccount } = await setup();
       openAccount();
@@ -182,8 +172,14 @@ describe('DashboardPageComponent', () => {
       expect(root.querySelector('.bottom-nav__item[aria-current="page"]')).toBeNull();
     });
 
-    it.each(['admin', 'patient'] as const)('con rol %s el nombre no es un enlace', async (role) => {
-      const { root } = await setup({ role });
+    it('el nombre del administrador también lleva a su perfil', async () => {
+      const { root } = await setup({ role: 'admin' });
+
+      expect(root.querySelector('.sidebar__footer a.sidebar__user')?.getAttribute('href')).toBe('/dashboard/perfil');
+    });
+
+    it('el nombre del paciente no es un enlace: tiene «Mis datos» en el menú', async () => {
+      const { root } = await setup({ role: 'patient' });
 
       expect(root.querySelector('a.sidebar__user')).toBeNull();
       expect(root.querySelector('div.sidebar__user .sidebar__user-name')?.textContent).toContain('Ana Pérez');
@@ -286,14 +282,14 @@ describe('DashboardPageComponent', () => {
       expect(labels('.account__item')).toEqual(['logout Cerrar sesión']);
     });
 
-    it('el administrador conserva su menú, con las filas de la app y «Cerrar sesión»', async () => {
+    it('al administrador también le abre «Mi perfil», sin filas sueltas de la app', async () => {
       const { root, labels, openAccount } = await setup({ role: 'admin' });
 
       openAccount();
 
       expect(root.querySelector('.account__who')?.textContent).toContain('Administrador');
-      expect(labels('.account__item')).toEqual(['logout Cerrar sesión']);
-      expect(root.querySelector('.account__menu app-pwa-sidebar-actions')).not.toBeNull();
+      expect(labels('.account__item')).toEqual(['person Mi perfil', 'logout Cerrar sesión']);
+      expect(root.querySelector('a.account__item')?.getAttribute('href')).toBe('/dashboard/perfil');
     });
 
     it('se cierra con Escape, tocando afuera o al navegar', async () => {
@@ -344,42 +340,6 @@ describe('DashboardPageComponent', () => {
       harness.detectChanges();
 
       expect(root.querySelector('app-pwa-setup-card')).not.toBeNull();
-    });
-
-    it('el administrador tiene Notificaciones e Instalar app al pie del menú lateral, justo antes de Cerrar sesión', async () => {
-      const { root } = await setup({ role: 'admin' });
-
-      const actions = root.querySelector('.sidebar__footer app-pwa-sidebar-actions');
-      expect(actions).not.toBeNull();
-      expect(actions?.nextElementSibling?.classList.contains('sidebar__logout')).toBe(true);
-    });
-
-    it.each(['odontologist', 'patient'] as const)(
-      'con rol %s esas filas no están ni al pie del menú lateral ni en el menú de la cuenta',
-      async (role) => {
-        const { root, openAccount } = await setup({ role });
-        openAccount();
-
-        expect(root.querySelector('.account__menu')).not.toBeNull();
-        expect(root.querySelector('app-pwa-sidebar-actions')).toBeNull();
-        expect(root.querySelector('.pwa-row')).toBeNull();
-      },
-    );
-
-    it('al administrador, en el menú de la cuenta del celular le van como ítems de menú, y tocarlos lo cierra', async () => {
-      const { root, harness } = await setup({ role: 'admin' });
-      root.querySelector<HTMLButtonElement>('.account__trigger')!.click();
-      harness.detectChanges();
-
-      const inMenu = harness.fixture.debugElement
-        .queryAll(By.directive(PwaSidebarActionsStub))
-        .find((el) => (el.componentInstance as PwaSidebarActionsStub).variant() === 'menu');
-      expect(inMenu?.nativeElement.closest('.account__menu')).not.toBeNull();
-
-      (inMenu!.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.pwa-row')!.click();
-      harness.detectChanges();
-
-      expect(root.querySelector('.account__menu')).toBeNull();
     });
   });
 

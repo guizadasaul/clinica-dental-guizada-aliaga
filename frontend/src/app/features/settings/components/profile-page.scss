@@ -1,7 +1,7 @@
 @use 'breakpoints' as bp;
-@use '../settings-rows';
+@use './settings-rows';
 
-// ─── «Mi perfil» del doctor ──────────────────────────────────────────────────
+// ─── «Mi perfil» del doctor y del administrador ──────────────────────────────
 // Desde 1280 px: la tarjeta de identidad a la izquierda (queda a la vista al
 // bajar) y las secciones a la derecha. Más angosto, con el menú lateral de
 // por medio, las filas no entran al lado de la tarjeta: una sola columna.

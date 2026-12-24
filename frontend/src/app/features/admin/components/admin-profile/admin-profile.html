@@ -1,0 +1,30 @@
+<div class="profile">
+  <app-doctor-card screen="Mi perfil" [name]="name()" specialty="Administrador" />
+
+  <div class="profile__sections">
+    @if (email(); as address) {
+      <section aria-labelledby="admin-account-title">
+        <h2 id="admin-account-title" class="account__title">Tu cuenta</h2>
+        <dl class="account__rows">
+          <div class="account__row">
+            <dt class="account__label">Correo</dt>
+            <dd class="account__value">
+              {{ address }}
+              <span class="account__note">Con este correo entras.</span>
+            </dd>
+          </div>
+        </dl>
+      </section>
+    }
+
+    <app-pwa-device-section [role]="'admin'" />
+
+    <!-- En escritorio "Cerrar sesión" ya está en el menú lateral; en el celular va al final del perfil. -->
+    <div class="profile__out">
+      <button type="button" class="btn profile__logout" (click)="logout()">
+        <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+        Cerrar sesión
+      </button>
+    </div>
+  </div>
+</div>

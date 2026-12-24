@@ -2,9 +2,9 @@ import type { UserRole } from '../../auth/models/authenticated-user.model';
 import type { PushStatus } from './services/push-notifications.service';
 
 /**
- * Textos que comparten las piezas de la app instalable (la tarjeta de Inicio,
- * las filas del menú del administrador y la sección "La app en este
- * dispositivo"), para que digan lo mismo en cada lugar.
+ * Textos que comparten las piezas de la app instalable (la tarjeta de Inicio
+ * y la sección "La app en este dispositivo"), para que digan lo mismo en cada
+ * lugar.
  */
 
 /** El estado de los avisos en una palabra. Sin entrada: aquí no hay avisos que configurar. */
@@ -25,5 +25,5 @@ export const ROLE_BENEFIT: Record<UserRole, string> = {
 export const ROLE_SETTINGS_PLACE: Record<UserRole, string> = {
   odontologist: 'en Mi perfil',
   patient: 'en Mis datos',
-  admin: 'en el menú de tu cuenta',
+  admin: 'en Mi perfil',
 };

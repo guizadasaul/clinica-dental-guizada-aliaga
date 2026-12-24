@@ -86,7 +86,7 @@ describe('PwaSetupCardComponent', () => {
   it.each([
     ['odontologist', 'Puedes activarlos en Mi perfil, en Notificaciones.'],
     ['patient', 'Puedes activarlos en Mis datos, en Notificaciones.'],
-    ['admin', 'Puedes activarlos en el menú de tu cuenta, en Notificaciones.'],
+    ['admin', 'Puedes activarlos en Mi perfil, en Notificaciones.'],
   ] as const)(
     'si la persona bloquea el permiso, a %s le dice dónde volver a activarlos',
     async (role, place) => {

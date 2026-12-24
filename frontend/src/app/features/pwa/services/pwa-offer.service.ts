@@ -5,8 +5,8 @@ import { PwaInstallService } from './pwa-install.service';
 /**
  * Dónde se habla de la app: en el celular o la tablet y dentro de la app ya
  * instalada. En el navegador de la computadora el panel no ofrece instalarla
- * ni activar los avisos. Una sola regla para el inicio, el menú, «Mi perfil» y
- * «Mis datos».
+ * ni activar los avisos. Una sola regla para el inicio, «Mi perfil» y «Mis
+ * datos».
  */
 @Injectable({ providedIn: 'root' })
 export class PwaOfferService {

@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
 
-/** Panel del administrador: Inicio (con los reportes) · Agenda · Doctores · Comentarios · Recibos. */
+/** Panel del administrador: Inicio (con los reportes) · Agenda · Doctores · Comentarios · Recibos, y Mi perfil desde su nombre (o la cuenta, en el celular). */
 export const adminRoutes: Routes = [
   {
     path: '',
@@ -46,6 +46,13 @@ export const adminRoutes: Routes = [
       import('../../receipts/components/receipt-numbering/receipt-numbering').then(
         (c) => c.ReceiptNumberingComponent,
       ),
+  },
+  {
+    path: 'perfil',
+    title: 'Mi perfil',
+    data: { page: true },
+    loadComponent: () =>
+      import('../../admin/components/admin-profile/admin-profile').then((c) => c.AdminProfileComponent),
   },
   { path: '**', redirectTo: '' },
 ];

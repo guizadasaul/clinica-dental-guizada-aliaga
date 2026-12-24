@@ -60,7 +60,7 @@ function scrollToStart(element: HTMLElement | null): void {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DoctorCardComponent, DoctorRowsComponent, PwaDeviceSectionComponent],
   templateUrl: './doctor-profile.html',
-  styleUrl: './doctor-profile.scss',
+  styleUrl: '../profile-page.scss',
 })
 export class DoctorProfileComponent implements OnInit, HasUnsavedChanges {
   private readonly profileService = inject(DoctorProfileService);

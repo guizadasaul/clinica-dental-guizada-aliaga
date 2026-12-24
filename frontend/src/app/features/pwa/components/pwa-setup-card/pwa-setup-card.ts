@@ -8,8 +8,8 @@ import { ROLE_BENEFIT, ROLE_SETTINGS_PLACE } from '../../pwa-texts';
 
 /**
  * «Ahora no» en este dispositivo: la tarjeta no vuelve. Instalar y activar los
- * avisos siguen a mano en «Mi perfil» (doctor), «Mis datos» (paciente) o el
- * menú de la cuenta (administrador).
+ * avisos siguen a mano en «Mi perfil» (doctor y administrador) o «Mis datos»
+ * (paciente).
  */
 export const PWA_CARD_DISMISSED_KEY = 'cga-pwa-card-dismissed';
 

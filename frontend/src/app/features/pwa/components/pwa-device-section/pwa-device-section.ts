@@ -52,8 +52,8 @@ const PUSH_NEEDS_INSTALL = 'En el iPhone llegan solo a la app instalada.';
 const PUSH_UNAVAILABLE = 'Por ahora no están disponibles en este navegador.';
 
 /**
- * «La app en este dispositivo»: la sección de «Mi perfil» (doctor) y de «Mis
- * datos» (paciente) con las filas «Instalar la app» y «Notificaciones». En el
+ * «La app en este dispositivo»: la sección de «Mi perfil» (doctor y
+ * administrador) y de «Mis datos» (paciente) con las filas «Instalar la app» y «Notificaciones». En el
  * navegador de la computadora no aparece (`PwaOfferService`). Donde aparece,
  * nunca queda vacía: si no hay nada que hacer, la fila lo dice en texto. Los
  * avisos se cambian en la hoja (interruptor, prueba y ayuda), que se abre con
