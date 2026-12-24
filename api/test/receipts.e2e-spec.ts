@@ -85,7 +85,7 @@ describe('Recibos (e2e)', () => {
 
   async function createUser(
     key: string,
-    role: 'patient' | 'odontologist',
+    role: 'patient' | 'odontologist' | 'admin',
     displayName: string,
   ): Promise<string> {
     const authUserId = randomUUID();
@@ -174,6 +174,7 @@ describe('Recibos (e2e)', () => {
     await cleanup();
 
     await createUser('doctor', 'odontologist', 'Dra. Prueba Recibos');
+    await createUser('admin', 'admin', 'Admin');
     const category = await prisma.treatment_categories.create({
       data: {
         code: CATEGORY_CODE,
@@ -402,6 +403,122 @@ describe('Recibos (e2e)', () => {
       ],
       balanceAfter: null,
       collectedByName: null,
+    });
+  });
+
+  describe('desde qué número siguen', () => {
+    interface NumberingBody {
+      nextNumber: number;
+      last: { number: string; issuedAt: string } | null;
+    }
+    const numberOf = (label: string) => Number(label.replace('REC-', ''));
+
+    async function numbering(): Promise<NumberingBody> {
+      const res = await http()
+        .get('/admin/receipt-numbering')
+        .set(as('admin'))
+        .expect(200);
+      return res.body as NumberingBody;
+    }
+    const setNext = (nextNumber: unknown) =>
+      http()
+        .put('/admin/receipt-numbering')
+        .set(as('admin'))
+        .send({ nextNumber });
+
+    it('el próximo pago de cualquier doctor sale con el número elegido', async () => {
+      const before = await receiptOf(cashPaymentId);
+      const chosen = (await numbering()).nextNumber + 500;
+      await setNext(chosen).expect(200);
+
+      const quote = await createQuote(patientId, 60, new Date());
+      const res = await http().get(`/quotes/${quote}`).set(as('doctor'));
+      const payment = await pay(quote, [(res.body as QuoteBody).lines[0].key]);
+
+      // Otras suites pagan a la vez sobre la misma base: puede no ser el primero.
+      const given = numberOf(payment.receiptNumber);
+      expect(given).toBeGreaterThanOrEqual(chosen);
+      expect(given).toBeLessThan(chosen + 500);
+      expect((await receiptOf(payment.id)).number).toBe(payment.receiptNumber);
+      expect((await numbering()).nextNumber).toBeGreaterThan(given);
+      expect(await receiptOf(cashPaymentId)).toEqual(before);
+    });
+
+    it('no deja repetir un número: dice cuál es el siguiente libre', async () => {
+      const { number } = await receiptOf(cashPaymentId);
+      const before = (await numbering()).nextNumber;
+
+      const res = await setNext(numberOf(number)).expect(409);
+
+      expect((res.body as { message: string }).message).toMatch(
+        new RegExp(
+          `^El recibo ${number} ya existe\\. El siguiente número libre es \\d+\\.$`,
+        ),
+      );
+      expect((await numbering()).nextNumber).toBeGreaterThanOrEqual(before);
+    });
+
+    it('salta los ya usados, y un pago que falla no gasta su número', async () => {
+      const start = 700_000;
+      const create = (
+        tx: Pick<PrismaService, 'payments'>,
+        receiptNumber?: string,
+      ) =>
+        tx.payments.create({
+          data: {
+            quote_id: quoteId,
+            amount: 1,
+            receipt_number: receiptNumber,
+          },
+        });
+      const given: string[] = [];
+      const counterBefore = (await numbering()).nextNumber;
+
+      // Dentro de una transacción que se deshace: el contador queda como estaba
+      // y ninguna otra suite puede tomar un número en el medio.
+      await expect(
+        prisma.transaction(async (tx) => {
+          await tx.receipt_numbering.update({
+            where: { id: 1 },
+            data: { next_number: start },
+          });
+          await create(tx, `REC-${start + 1}`);
+          for (let i = 0; i < 3; i++) {
+            given.push((await create(tx)).receipt_number);
+          }
+          throw new Error('se deshace');
+        }),
+      ).rejects.toThrow('se deshace');
+
+      expect(given.map(numberOf)).toEqual([start, start + 2, start + 3]);
+      const { nextNumber } = await numbering();
+      expect(nextNumber).toBeGreaterThanOrEqual(counterBefore);
+      expect(nextNumber).toBeLessThan(start);
+    });
+
+    it('dos doctores cobrando a la vez nunca reciben el mismo', async () => {
+      const quote = await createQuote(patientId, 500, null);
+      const payments = await Promise.all(
+        Array.from({ length: 12 }, () =>
+          prisma.payments.create({ data: { quote_id: quote, amount: 1 } }),
+        ),
+      );
+      expect(new Set(payments.map((p) => p.receipt_number)).size).toBe(12);
+    });
+
+    it('es solo del administrador, y pide un número entero de 1 a 999999', async () => {
+      await http().get('/admin/receipt-numbering').expect(401);
+      for (const key of ['doctor', 'ana']) {
+        await http().get('/admin/receipt-numbering').set(as(key)).expect(403);
+        await http()
+          .put('/admin/receipt-numbering')
+          .set(as(key))
+          .send({ nextNumber: 5 })
+          .expect(403);
+      }
+      for (const wrong of [0, -3, 1.5, 1_000_000, 'doce', null, undefined]) {
+        await setNext(wrong).expect(400);
+      }
     });
   });
 });

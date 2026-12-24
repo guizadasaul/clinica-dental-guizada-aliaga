@@ -461,7 +461,7 @@ model payments {
   quote_id       String            @db.Uuid
   amount         Decimal           @db.Decimal(10, 2)
   payment_method String?           @db.VarChar(50)
-  receipt_number String            @unique @default(dbgenerated("('REC-'::text || lpad((nextval('receipt_number_seq'::regclass))::text, 6, '0'::text))")) @db.VarChar(20)
+  receipt_number String            @unique @default(dbgenerated("next_receipt_number()")) @db.VarChar(20)
   payment_date   DateTime          @default(now()) @db.Timestamptz(6)
   notes          String?
   created_at     DateTime          @default(now()) @db.Timestamptz(6)
@@ -503,6 +503,16 @@ model receipts {
 
   @@index([issued_at(sort: Desc)], map: "idx_receipts_issued_at")
   @@index([patient_id], map: "idx_receipts_patient")
+}
+
+/// El número del próximo recibo de la clínica: una sola fila (id = 1). La
+/// avanza la función next_receipt_number(), default de payments.receipt_number;
+/// el administrador puede cambiarla para seguir la numeración en papel.
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model receipt_numbering {
+  id          Int      @id @default(1) @db.SmallInt
+  next_number Int
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
 }
 
 /// CLI-261: qué tratamientos (fila suelta o grupo multi-diente) cubre un pago

@@ -1,5 +1,7 @@
+import { AdminReceiptNumberingController } from './admin-receipt-numbering.controller';
 import { ReceiptsController } from './receipts.controller';
 import { MyReceiptsController } from './my-receipts.controller';
+import type { ReceiptNumberingService } from '../../application/receipt-numbering.service';
 import type { ReceiptsService } from '../../application/receipts.service';
 import type { PatientsService } from '../../../patients/application/patients.service';
 import type { AuthenticatedUser } from '../../../auth/domain/AuthenticatedUser';
@@ -28,6 +30,18 @@ describe('controllers de recibos', () => {
       page: 2,
     });
     expect(service.findOne).toHaveBeenCalledWith('pay-1');
+  });
+
+  it('el administrador ve y cambia el próximo número', async () => {
+    const numbering = { get: jest.fn(), setNext: jest.fn() };
+    const controller = new AdminReceiptNumberingController(
+      numbering as unknown as ReceiptNumberingService,
+    );
+    await controller.get();
+    await controller.setNext({ nextNumber: 12501 });
+
+    expect(numbering.get).toHaveBeenCalled();
+    expect(numbering.setNext).toHaveBeenCalledWith(12501);
   });
 
   it('el paciente sale de la sesión, nunca de un parámetro', async () => {
