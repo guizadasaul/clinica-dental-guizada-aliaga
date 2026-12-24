@@ -381,7 +381,7 @@ Por cada ambiente, en Cloudflare → R2:
    ]
    ```
 3. Manage API tokens → token *Object Read & Write* limitado a ese bucket. No reusar el de los backups.
-4. Cargar `R2_ENDPOINT` (`https://<id de la cuenta>.r2.cloudflarestorage.com`), `R2_XRAYS_BUCKET`,
+4. Cargar `R2_ENDPOINT` (la dirección **S3 API** que muestra el bucket en Settings, copiada tal cual), `R2_XRAYS_BUCKET`,
    `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` en el `.env` del servidor y en el gestor de contraseñas. La API las
    lee en el próximo deploy, o ya mismo volviendo a desplegar la versión actual:
    `/opt/clinic/deploy.sh staging "$(sed -n 's/^API_TAG=//p' /opt/clinic/staging/current.env)"`.
@@ -396,8 +396,15 @@ Por cada ambiente, en Cloudflare → R2:
   los archivos que no eran lo que decían ser, al momento, y las subidas que nunca se terminaron, cada noche a las
   03:45 (La Paz), pasadas 24 horas.
 - **El backup nocturno no incluye los archivos**, solo la base. Perder el bucket es perder las radiografías.
-- **Si una subida falla en el navegador** pero la API responde bien, casi siempre es CORS: el origen tiene que
-  estar escrito exacto, sin barra final.
+- **La dirección cambia si el bucket tiene jurisdicción:** el de staging es `<cuenta>.us.r2.cloudflarestorage.com`.
+  Sin el `.us`, R2 no encuentra el bucket y no lo dice: la sección aparece igual, la subida falla y al CORS
+  contesta «CORS not configured for this bucket», aunque esté bien configurado.
+- **Si una subida falla en el navegador**, revisar primero que `R2_ENDPOINT` sea la dirección S3 API del bucket y
+  después el CORS: el origen tiene que estar escrito exacto, sin barra final. Se comprueba sin claves, y tiene que dar 204:
+  ```bash
+  curl -i -X OPTIONS "<dirección S3 API>/prueba" -H "Origin: https://staging.guizadaaliaga.com" \
+    -H "Access-Control-Request-Method: PUT" -H "Access-Control-Request-Headers: content-type"
+  ```
 
 ## Cloudflare
 
