@@ -301,7 +301,7 @@ function generalLink(
 export class GetPanelLinkTool implements ChatTool<PanelLinkArgsDto> {
   readonly name = 'get_panel_link';
   readonly description =
-    'Botón a la pantalla del panel donde se hace lo que aquí no se puede: cobrar en efectivo o con QR (patient_payments), registrar un tratamiento (patient_treatment), presupuesto (patient_quote), diagnóstico y odontograma (patient_diagnosis), ficha e historia clínica (patient_file), enviar su registro (patient_invite), paciente nuevo (new_patient), agenda, finanzas, recibos y perfil. Las pantallas patient_* piden el nombre del paciente.';
+    'Botón a una pantalla del panel: los pagos de un paciente, donde se cobra en efectivo (patient_payments), registrar un tratamiento (patient_treatment), su presupuesto (patient_quote), diagnóstico y odontograma (patient_diagnosis), ficha e historia clínica (patient_file), enviar su registro (patient_invite), paciente nuevo (new_patient), agenda, finanzas, recibos y perfil. Las pantallas patient_* piden el nombre del paciente.';
   readonly parameters: JsonSchema = {
     type: 'object',
     properties: {

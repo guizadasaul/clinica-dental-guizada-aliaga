@@ -2,8 +2,9 @@ import { Component, input, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { PatientFinancePanelComponent } from './patient-finance-panel';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import { RegisterPaymentComponent } from '../register-payment/register-payment';
 import { FinancesService } from '../../services/finances.service';
 import { ReceiptDialogComponent } from '../../../receipts/components/receipt-dialog/receipt-dialog';
@@ -331,6 +332,173 @@ describe('PatientFinancePanelComponent', () => {
       fixture.componentInstance.startPaying();
       fixture.detectChanges();
       expect(panel()).toBeUndefined();
+    });
+  });
+
+  describe('cuando el asistente cambia algo desde el chat', () => {
+    /** Lo mismo, después de que el asistente cobró Bs. 200 con QR. */
+    const AFTER: PatientFinanceDetail = {
+      ...DETAIL,
+      quotes: [quote({ totalPaid: 400, balance: 300 })],
+    };
+    const assistant = (kind: string) => TestBed.inject(ChatActionEvents).notifySettled(kind);
+    const balanceCard = (root: HTMLElement) =>
+      root.querySelector('.fin__card--balance')?.textContent?.replace(/\s+/g, ' ');
+
+    it.each(['qr_charge_paid', 'qr_charge_create', 'treatment_record', 'quote_item_add'])(
+      '%s: trae lo de ahora sin pasar por «cargando»',
+      (kind) => {
+        const { fixture, root, finances, balances } = setup();
+        const reading = new Subject<PatientFinanceDetail>();
+        finances.getPatientDetail.mockReturnValue(reading);
+
+        assistant(kind);
+        fixture.detectChanges();
+
+        // Mientras llega la respuesta sigue a la vista lo que había.
+        expect(finances.getPatientDetail).toHaveBeenCalledTimes(2);
+        expect(balanceCard(root)).toContain('Bs. 500.00');
+
+        reading.next(AFTER);
+        fixture.detectChanges();
+
+        expect(balanceCard(root)).toContain('Bs. 300.00');
+        expect(balances).toEqual([500, 300]);
+      },
+    );
+
+    it('lo que no cambia la cuenta (una cita) no vuelve a pedir nada', () => {
+      const { finances } = setup();
+
+      assistant('appointment_create');
+
+      expect(finances.getPatientDetail).toHaveBeenCalledTimes(1);
+    });
+
+    it('el recibo abierto sigue abierto', () => {
+      const { fixture, root, finances, receipt } = setup();
+      root.querySelector<HTMLButtonElement>('[aria-label="Ver recibo REC-000001"]')!.click();
+      fixture.detectChanges();
+      const open = receipt()!.paymentId();
+      finances.getPatientDetail.mockReturnValue(of(AFTER));
+
+      assistant('qr_charge_paid');
+      fixture.detectChanges();
+
+      expect(receipt()?.paymentId()).toBe(open);
+    });
+
+    it('si la actualización falla, queda lo que se veía', () => {
+      const { fixture, root, finances } = setup();
+      finances.getPatientDetail.mockReturnValue(throwError(() => new Error('500')));
+
+      assistant('treatment_record');
+      fixture.detectChanges();
+
+      expect(balanceCard(root)).toContain('Bs. 500.00');
+      expect(root.querySelector('.fin__retry')).toBeNull();
+    });
+
+    it('con el registro de pago abierto no le cambia la lista a quien está cobrando; se actualiza al cerrarlo', () => {
+      const { fixture, root, finances, panel } = setup();
+      root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
+      fixture.detectChanges();
+      const lines = panel()!.lines();
+      finances.getPatientDetail.mockReturnValue(of(AFTER));
+
+      assistant('quote_item_add');
+      assistant('treatment_record');
+      fixture.detectChanges();
+
+      expect(finances.getPatientDetail).toHaveBeenCalledTimes(1);
+      expect(panel()!.lines()).toBe(lines);
+
+      panel()!.closed.emit();
+      fixture.detectChanges();
+
+      expect(finances.getPatientDetail).toHaveBeenCalledTimes(2);
+      expect(balanceCard(root)).toContain('Bs. 300.00');
+    });
+
+    it('si el pago se registra con una actualización pendiente, después trae lo de ahora y el aviso sigue', () => {
+      const { fixture, root, finances, panel, notice } = setup();
+      root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
+      fixture.detectChanges();
+      assistant('quote_item_add');
+      const settled: PatientFinanceDetail = {
+        ...DETAIL,
+        quotes: [
+          quote({
+            totalAmount: 900,
+            totalPaid: 700,
+            balance: 200,
+            payments: [...quote().payments, newPayment(500)],
+          }),
+        ],
+      };
+      finances.getPatientDetail.mockReturnValue(of(settled));
+
+      panel()!.paid.emit(
+        quote({
+          totalPaid: 700,
+          balance: 0,
+          status: 'paid',
+          payments: [...quote().payments, newPayment(500)],
+        }),
+      );
+      fixture.detectChanges();
+
+      expect(finances.getPatientDetail).toHaveBeenCalledTimes(2);
+      expect(notice()).toContain('Pago de Bs. 500.00 registrado.');
+      // Lo que el asistente agregó mientras tanto ya se ve: quedan Bs. 200.
+      expect(balanceCard(root)).toContain('Bs. 200.00');
+    });
+
+    it('sin nada pendiente, cerrar el registro no vuelve a pedir nada', () => {
+      const { fixture, root, finances, panel } = setup();
+      root.querySelector<HTMLButtonElement>('.fin__pay-btn')!.click();
+      fixture.detectChanges();
+
+      panel()!.closed.emit();
+      fixture.detectChanges();
+
+      expect(finances.getPatientDetail).toHaveBeenCalledTimes(1);
+      expect(root.querySelector('app-register-payment')).toBeNull();
+    });
+
+    it('solo vale la última lectura: una respuesta vieja que llega tarde no pisa a la nueva', () => {
+      const first = new Subject<PatientFinanceDetail>();
+      const { fixture, root, finances } = setup(first);
+      const second = new Subject<PatientFinanceDetail>();
+      finances.getPatientDetail.mockReturnValue(second);
+
+      assistant('qr_charge_paid');
+      second.next(AFTER);
+      first.next(DETAIL);
+      fixture.detectChanges();
+
+      expect(balanceCard(root)).toContain('Bs. 300.00');
+    });
+
+    it('si falla una actualización pedida mientras todavía cargaba, lo dice y deja reintentar', () => {
+      const first = new Subject<PatientFinanceDetail>();
+      const { fixture, root, finances } = setup(first);
+      finances.getPatientDetail.mockReturnValue(throwError(() => new Error('500')));
+
+      assistant('qr_charge_paid');
+      first.next(DETAIL);
+      fixture.detectChanges();
+
+      expect(root.querySelector('.fin__retry')).not.toBeNull();
+    });
+
+    it('al salir de la pantalla deja de escuchar', () => {
+      const { fixture, finances } = setup();
+
+      fixture.destroy();
+      assistant('qr_charge_paid');
+
+      expect(finances.getPatientDetail).toHaveBeenCalledTimes(1);
     });
   });
 });

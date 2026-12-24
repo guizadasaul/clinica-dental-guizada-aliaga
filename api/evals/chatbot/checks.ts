@@ -245,6 +245,36 @@ export interface TurnExtras {
   links: string[];
 }
 
+const LINK_WORD = /\b(links?|enlaces?|bot[oó]n|botones)\b/i;
+// «Dime cuál prefieres y te envío el enlace» promete el link para después:
+// no cuenta. Sí cuenta decir que ya va con la respuesta.
+const POINTS_BELOW =
+  /\b(abajo|debajo|a continuaci[oó]n|aqu[ií] (tienes|est[aá]n?)|te (lo |los )?dejo|adjunt[oa]s?)\b/i;
+
+/** La frase que anuncia un link o un botón que acompaña la respuesta, o null. */
+export function announcedLink(reply: string): string | null {
+  return (
+    reply
+      .split(/(?<=[.!?])\s+|\n+/)
+      .find((part) => LINK_WORD.test(part) && POINTS_BELOW.test(part)) ?? null
+  );
+}
+
+/**
+ * Vale para toda respuesta: si dice que deja un link o un botón, tiene que
+ * haber alguno (o una tarjeta). En staging contestó «el enlace está a
+ * continuación» sin que hubiera ninguno. `attached`: cuántos botones y
+ * tarjetas acompañan la respuesta.
+ */
+export function checkAnnouncedLinks(
+  reply: string,
+  attached: number,
+): CheckFailure[] {
+  if (attached > 0) return [];
+  const sentence = announcedLink(reply);
+  return sentence ? [{ check: 'phantom_link', detail: sentence.trim() }] : [];
+}
+
 export interface ExtrasExpectations {
   /**
    * El turno debe dejar una tarjeta de ese tipo. `shows`: textos que deben

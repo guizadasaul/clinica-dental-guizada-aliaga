@@ -40,10 +40,9 @@
           [class.chat-msg--card]="!!entry.action"
         >
           @if (entry.qr; as card) {
+            @let texts = qrTexts(card);
             <div class="chat-qr" [attr.data-state]="card.state">
-              <p class="chat-qr__title">
-                {{ 'chatbot.qr.title' | translate: { amount: card.payment.amountBob } }}
-              </p>
+              <p class="chat-qr__title">{{ texts.title | translate: qrParams(card) }}</p>
               @if (card.state === 'paid') {
                 <p class="chat-qr__status chat-qr__status--paid">
                   <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
@@ -55,21 +54,25 @@
                 <img
                   class="chat-qr__image"
                   [src]="qrImage(card)"
-                  [alt]="'chatbot.qr.alt' | translate: { amount: card.payment.amountBob }"
+                  [alt]="'chatbot.qr.alt' | translate: qrParams(card)"
                   width="200"
                   height="200"
                 />
                 @if (card.payment.lines.length > 0) {
                   <ul class="chat-qr__lines">
                     @for (line of card.payment.lines; track $index) {
-                      <li>{{ line.treatment }}: Bs. {{ line.amountBob }}</li>
+                      <li>{{ line.treatment }}: Bs. {{ amount(line.amountBob) }}</li>
                     }
                   </ul>
                 }
-                <p class="chat-qr__hint">{{ 'chatbot.qr.expires' | translate }}</p>
+                <p class="chat-qr__hint">{{ texts.hint | translate }}</p>
+                @if (texts.rule; as rule) {
+                  <!-- La misma regla que acompaña al QR en el panel, a la vista de quien paga. -->
+                  <p class="chat-qr__hint">{{ rule | translate }}</p>
+                }
                 @if (card.state === 'waiting') {
                   <output class="chat-qr__status">
-                    {{ 'chatbot.qr.stillPending' | translate }}
+                    {{ texts.stillPending | translate }}
                   </output>
                 }
                 @if (card.state === 'error') {
@@ -84,7 +87,7 @@
                     [disabled]="card.state === 'busy'"
                     (click)="checkQr(entry.id)"
                   >
-                    {{ 'chatbot.qr.check' | translate }}
+                    {{ texts.check | translate }}
                   </button>
                   <a
                     class="chat-qr__btn"
@@ -98,7 +101,7 @@
                     [disabled]="card.state === 'busy'"
                     (click)="cancelQr(entry.id)"
                   >
-                    {{ 'chatbot.qr.cancel' | translate }}
+                    {{ texts.cancel | translate }}
                   </button>
                 </div>
               }

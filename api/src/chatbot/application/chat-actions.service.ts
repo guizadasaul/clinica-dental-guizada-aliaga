@@ -31,7 +31,7 @@ import { ToolOutputWithLinks } from '../domain/ChatLink';
 import type { ChatLink } from '../domain/ChatLink';
 import type { ChatLocale } from '../domain/ChatLocale';
 import type { ToolContext } from '../domain/ToolContext';
-import { OUTCOME, tr } from './action-texts';
+import { KIND_TEXTS, OUTCOME, tr } from './action-texts';
 import { ChatAuditLogger } from './chat-audit.logger';
 import { PROPOSAL_NOTE_PREFIX } from './reply-links';
 import { isFeatureEnabled } from './tool-features';
@@ -348,6 +348,7 @@ export class ChatActionsService {
         status: 'done',
         message: action.summary.doneMessage,
         links: result.links,
+        ...(result.attachments?.length && { attachments: result.attachments }),
       };
     } catch (error) {
       const failure = this.failureOf(error, action);
@@ -425,7 +426,10 @@ export class ChatActionsService {
   private statusNote(action: ChatAction, now: Date): string {
     switch (action.status) {
       case 'done':
-        return 'confirmada por el doctor y guardada';
+        return (
+          KIND_TEXTS[action.kind].history ??
+          'confirmada por el doctor y guardada'
+        );
       case 'discarded':
         return 'descartada por el doctor, no se guardó';
       case 'expired':

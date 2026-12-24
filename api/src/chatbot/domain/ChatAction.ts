@@ -1,6 +1,7 @@
 import type {
   ActionProposalAttachment,
   ActionProposalLine,
+  ChatAttachment,
 } from './ChatAttachment';
 import type { ChatChannel } from './ChatChannel';
 import type { ChatLink } from './ChatLink';
@@ -15,6 +16,11 @@ export const CHAT_ACTION_KINDS = [
   'appointment_undo_no_show',
   'time_block_create',
   'time_block_delete',
+  'qr_charge_create',
+  'treatment_record',
+  'quote_item_add',
+  'quote_item_remove',
+  'quote_share',
 ] as const;
 export type ChatActionKind = (typeof CHAT_ACTION_KINDS)[number];
 
@@ -93,6 +99,11 @@ export interface ChatActionOutcome {
   status: ChatActionStatus;
   message: string;
   links: ChatLink[];
+  /**
+   * Lo que la acción dejó para mostrar (el QR recién generado). Solo en la
+   * respuesta de la confirmación que la ejecutó: no se guarda.
+   */
+  attachments?: ChatAttachment[];
 }
 
 export function toProposalAttachment(

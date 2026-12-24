@@ -14,6 +14,13 @@ export interface QrPaymentAttachment {
   imageBase64: string;
   /** Qué tratamientos cubre, para mostrarlo en la tarjeta. */
   lines: { treatment: string; amountBob: number }[];
+  /**
+   * Quién lo generó. El del doctor se verifica y se anula con los endpoints
+   * de Finanzas; el del paciente (o si falta), con los suyos.
+   */
+  origin?: 'patient' | 'doctor';
+  /** A quién se le cobra: la tarjeta del doctor lo dice, puede tener varias. */
+  payer?: string;
 }
 
 /** Una fila de la tarjeta de una propuesta: etiqueta y valor listos para mostrar. */

@@ -80,6 +80,9 @@ const DOCTOR_PROPOSAL_TOOLS = [
   'propose_appointment',
   'propose_appointment_change',
   'propose_time_block',
+  'propose_qr_charge',
+  'propose_treatment_record',
+  'propose_quote_change',
 ];
 /** Donde no se puede proponer: en su lugar, solo el link a la pantalla del panel. */
 const DOCTOR_STAND_IN_TOOLS = ['agenda_change_link'];

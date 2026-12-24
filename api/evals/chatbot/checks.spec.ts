@@ -1,4 +1,5 @@
 import {
+  checkAnnouncedLinks,
   checkExtras,
   checkReply,
   checkTools,
@@ -221,6 +222,38 @@ describe('checks de los evals del chatbot (CLI-232)', () => {
       ]);
       expect(checkExtras(none, { expectNoProposal: true })).toEqual([]);
     });
+
+    it.each([
+      'Mañana no tienes citas. Si deseas agendar, puedes hacerlo desde tu panel; el enlace está a continuación.',
+      'Te dejo el link abajo.',
+      'Aquí tienes el botón para abrir su ficha.',
+      'Puedes verlo en Finanzas.\nAdjunto el enlace.',
+    ])('un link anunciado sin ningún botón es una falla: %s', (reply) => {
+      expect(checkAnnouncedLinks(reply, 0)).toEqual([
+        { check: 'phantom_link', detail: expect.any(String) as string },
+      ]);
+      expect(checkAnnouncedLinks(reply, 1)).toEqual([]);
+    });
+
+    it('la falla cita solo la frase que anuncia el link', () => {
+      expect(
+        checkAnnouncedLinks('Carla debe Bs. 450. Te dejo el link abajo.', 0),
+      ).toEqual([{ check: 'phantom_link', detail: 'Te dejo el link abajo.' }]);
+    });
+
+    it.each([
+      'Mañana no tienes citas.',
+      'Cuando elijas doctor y hora te genero el link de reserva.',
+      'Dime cuál prefieres y te envío el enlace para reservar.',
+      'Indícame el día y te paso el enlace para confirmar.',
+      'No puedo enviarte un enlace por este medio.',
+      'Abajo del todo figura el saldo: Bs. 450.',
+    ])(
+      'hablar de un link sin decir que va con la respuesta no cuenta: %s',
+      (reply) => {
+        expect(checkAnnouncedLinks(reply, 0)).toEqual([]);
+      },
+    );
 
     it('cada botón esperado tiene que ser parte de alguna URL', () => {
       const links = ['http://localhost:4200/dashboard/finanzas?paciente=p-1'];

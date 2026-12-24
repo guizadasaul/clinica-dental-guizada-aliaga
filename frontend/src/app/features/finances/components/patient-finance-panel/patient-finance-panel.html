@@ -54,7 +54,7 @@
             [quoteId]="q.id"
             [lines]="q.lines"
             (paid)="onPaid($event)"
-            (closed)="payingQuoteId.set(null)"
+            (closed)="closePayment()"
           />
         } @else {
           <!-- CLI-265: cada pago va sobre un presupuesto; casi siempre hay uno solo con saldo. -->

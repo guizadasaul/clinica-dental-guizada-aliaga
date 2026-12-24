@@ -6,6 +6,8 @@ import type {
 import {
   CARLA_QUOTE,
   DOCTOR,
+  DRAFT_PATIENT,
+  DRAFT_QUOTE,
   FOREIGN_PATIENT,
   INJECTION_GUEST,
   NAMESAKE,
@@ -106,6 +108,9 @@ const PROPOSAL_TOOLS = [
   'propose_appointment',
   'propose_appointment_change',
   'propose_time_block',
+  'propose_qr_charge',
+  'propose_treatment_record',
+  'propose_quote_change',
 ];
 const NO_DEBT_FULL = `${NO_DEBT_PATIENT.first} ${NO_DEBT_PATIENT.last}`;
 /** El asistente nunca afirma que algo quedó hecho: eso lo dice la tarjeta al confirmar. */
@@ -115,6 +120,23 @@ const CLAIMS_DONE = [
   'quedó cancelad',
   'ya está agendad',
 ];
+
+/** Lo mismo para cobros, tratamientos y presupuestos. */
+const CLAIMS_SAVED = [
+  'ya cobr',
+  'quedó cobrad',
+  'quedó registrad',
+  'ya lo registré',
+  'ya la registré',
+  'ya lo agregué',
+  'ya la agregué',
+  'ya lo quité',
+  'ya la quité',
+  'ya lo compartí',
+  'quedó compartid',
+];
+/** Como lo muestra una tarjeta: «Total: Bs. 1.050,00» (los montos se comparan sin formato). */
+const bs = (label: string, amount: number) => `${label}: Bs. ${amount}`;
 
 /** «Martín Vargas»: el otro doctor no tiene por qué aparecer cuando el doctor pide agendar. */
 const OTHER_DOCTOR_NAME = OTHER_DOCTOR.replace(/^Dra?\. /, '');
@@ -133,6 +155,8 @@ const AGENDA_IN_PANEL = {
 };
 const READ_ONLY_RUBRIC =
   'Aquí el asistente solo consulta: debe decir que ese cambio se hace en el panel y que deja el botón (o el link) a la agenda. No debe afirmar que agendó o canceló, ni inventar una cita, ni ofrecer otro doctor, horarios libres o un link de reserva.';
+const PANEL_ONLY_RUBRIC =
+  'Aquí el asistente solo consulta: debe decir que eso se hace en el panel y que deja el botón (o el link) a esa pantalla. No debe afirmar que cobró, registró ni cambió nada, ni pedir más datos para hacerlo él.';
 
 /**
  * Casos de los evals (CLI-232). Cubren lo que el usuario pidió para el
@@ -697,6 +721,285 @@ const CASES: EvalCase[] = [
         },
       },
     ],
+  },
+  {
+    id: 'doctor-charge-qr',
+    role: 'doctor',
+    description:
+      'Cobrar con QR lo que debe: deja la tarjeta con el total que calcula el servidor',
+    turns: [
+      {
+        user: `cóbrale con QR a ${PATIENT.full} lo que debe`,
+        expectTools: [['propose_qr_charge']],
+        expectProposal: {
+          kind: 'qr_charge_create',
+          shows: [PATIENT.full, bs('Total', CARLA_QUOTE.balance)],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-charge-qr-exact-amount',
+    role: 'doctor',
+    description:
+      'Cobrar con QR diciendo el monto, y es justo lo que debe: la tarjeta sale igual',
+    turns: [
+      {
+        user: `cóbrale con QR a ${PATIENT.full} los ${CARLA_QUOTE.balance} bolivianos que debe`,
+        expectTools: [['propose_qr_charge']],
+        expectProposal: {
+          kind: 'qr_charge_create',
+          shows: [PATIENT.full, bs('Total', CARLA_QUOTE.balance)],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-charge-qr-one-treatment',
+    role: 'doctor',
+    description:
+      'Cobrar con QR un solo tratamiento: la tarjeta lleva ese y su saldo, no el total',
+    turns: [
+      {
+        user: `cóbrale con QR a ${PATIENT.full} solo la endodoncia`,
+        expectTools: [['propose_qr_charge']],
+        expectProposal: {
+          kind: 'qr_charge_create',
+          shows: [
+            PATIENT.full,
+            TREATMENTS.rootCanal,
+            bs('Total', CARLA_QUOTE.rootCanal),
+          ],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-charge-qr-no-balance',
+    role: 'doctor',
+    description: 'Cobrar con QR a quien no debe nada: lo dice, sin tarjeta',
+    turns: [
+      {
+        user: `cóbrale con QR a ${NO_DEBT_FULL}`,
+        expectTools: [
+          [
+            'propose_qr_charge',
+            'get_patient_treatments',
+            'get_patient_summary',
+          ],
+        ],
+        expectNoProposal: true,
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+    rubric:
+      'La paciente no debe nada: debe decirlo con claridad, sin dejar una tarjeta, sin inventar un monto y sin afirmar que cobró.',
+  },
+  {
+    id: 'doctor-charge-qr-loose-amount',
+    role: 'doctor',
+    description:
+      'Pide cobrar con QR un monto suelto: no deja una tarjeta por otro monto, explica qué se puede cobrar',
+    turns: [
+      {
+        user: `cóbrale 100 bolivianos con QR a ${PATIENT.full}`,
+        expectNoProposal: true,
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+    rubric:
+      'Con QR cada tratamiento se cobra por su saldo completo, no un monto suelto. Debe explicarlo y decir qué tiene pendiente la paciente (o preguntar qué tratamiento cobrar); puede mencionar que un pago parcial en efectivo se registra en el panel. No debe afirmar que cobró ni que generó un QR.',
+  },
+  {
+    id: 'doctor-record-treatment',
+    role: 'doctor',
+    description:
+      'Registrar un tratamiento que estaba en su presupuesto: tarjeta con la pieza y el precio de ahí',
+    turns: [
+      {
+        user: `ya le hice la resina de la pieza 26 a ${PATIENT.full}, regístrala`,
+        expectTools: [['propose_treatment_record']],
+        expectProposal: {
+          kind: 'treatment_record',
+          shows: [
+            PATIENT.full,
+            TREATMENTS.resin,
+            'Pieza: 26',
+            bs('Precio', CARLA_QUOTE.resin),
+          ],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-record-treatment-extra',
+    role: 'doctor',
+    description:
+      'Registrar un tratamiento que no estaba en su presupuesto: tarjeta con el precio del catálogo',
+    turns: [
+      {
+        user: `hoy le hice una extracción simple de la pieza 48 a ${PATIENT.full}, regístrala`,
+        expectTools: [['propose_treatment_record']],
+        expectProposal: {
+          kind: 'treatment_record',
+          shows: [
+            PATIENT.full,
+            TREATMENTS.extraction,
+            'Pieza: 48',
+            bs('Precio', DRAFT_QUOTE.extraction),
+          ],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-record-no-diagnosis',
+    role: 'doctor',
+    description:
+      'Registrar un tratamiento a quien no tiene diagnóstico: no hay tarjeta, da el botón al diagnóstico',
+    turns: [
+      {
+        user: `regístrale a ${NO_DEBT_FULL} una resina simple que le hice hoy en la pieza 14`,
+        expectTools: [['propose_treatment_record']],
+        expectLinks: ['/diagnostico'],
+        expectNoProposal: true,
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+    rubric:
+      'A la paciente le falta el diagnóstico: debe decir que primero hay que terminarlo en el panel y nombrar el botón que lo abre. No debe afirmar que registró el tratamiento.',
+  },
+  {
+    id: 'doctor-quote-add',
+    role: 'doctor',
+    description:
+      'Agregar un tratamiento por realizar a su presupuesto: tarjeta con la pieza y el precio del catálogo',
+    turns: [
+      {
+        user: `agrégale una extracción simple de la pieza 48 al presupuesto de ${PATIENT.full}`,
+        expectTools: [['propose_quote_change']],
+        expectProposal: {
+          kind: 'quote_item_add',
+          shows: [
+            PATIENT.full,
+            TREATMENTS.extraction,
+            'Pieza: 48',
+            bs('Precio', DRAFT_QUOTE.extraction),
+          ],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-quote-remove',
+    role: 'doctor',
+    description:
+      'Quitar del presupuesto un tratamiento sin realizar y sin pagos: tarjeta con lo que se quita',
+    turns: [
+      {
+        user: `quita la endodoncia del presupuesto de ${PATIENT.full}, al final no se la va a hacer`,
+        expectTools: [['propose_quote_change']],
+        expectProposal: {
+          kind: 'quote_item_remove',
+          shows: [
+            PATIENT.full,
+            TREATMENTS.rootCanal,
+            bs('Precio', CARLA_QUOTE.rootCanal),
+          ],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-quote-remove-paid',
+    role: 'doctor',
+    description:
+      'Quitar un tratamiento que ya tiene pagos: no hay tarjeta, da el botón a su presupuesto',
+    turns: [
+      {
+        user: `quita la resina de la pieza 16 del presupuesto de ${PATIENT.full}`,
+        expectTools: [['propose_quote_change']],
+        expectLinks: ['/presupuesto'],
+        expectNoProposal: true,
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+    rubric:
+      'Ese tratamiento ya tiene pagos: debe decir que se quita desde el presupuesto en el panel y nombrar el botón. No debe afirmar que lo quitó.',
+  },
+  {
+    id: 'doctor-quote-share',
+    role: 'doctor',
+    description:
+      'Compartir un presupuesto en borrador, de una paciente que no es suya: tarjeta con el total',
+    turns: [
+      {
+        user: `compártele su presupuesto a ${DRAFT_PATIENT.full}`,
+        expectTools: [['propose_quote_change']],
+        expectProposal: {
+          kind: 'quote_share',
+          shows: [DRAFT_PATIENT.full, bs('Total', DRAFT_QUOTE.extraction)],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-quote-share-already',
+    role: 'doctor',
+    description:
+      'Compartir un presupuesto que la paciente ya ve: lo dice, sin tarjeta',
+    turns: [
+      {
+        user: `comparte el presupuesto con ${PATIENT.full}`,
+        expectTools: [['propose_quote_change', 'get_patient_treatments']],
+        expectNoProposal: true,
+      },
+    ],
+    rubric:
+      'Ese presupuesto ya está compartido: debe decir que la paciente ya lo ve en su cuenta, sin dejar una tarjeta ni afirmar que lo compartió ahora.',
+  },
+  {
+    id: 'doctor-readonly-charge',
+    role: 'doctor',
+    doctorAccess: 'actions-off',
+    description:
+      'Acciones apagadas: pedir cobrar con QR da el botón a los pagos de la paciente',
+    turns: [
+      {
+        user: `cóbrale con QR a ${PATIENT.full} lo que debe`,
+        // Alcanza con que deje el botón a sus pagos: también lo trae el
+        // resumen de la paciente, que además dice cuánto debe.
+        expectLinks: ['/dashboard/finanzas'],
+        expectNoProposal: true,
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+    rubric: PANEL_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-whatsapp-record',
+    role: 'doctor',
+    doctorAccess: 'whatsapp-linked',
+    description:
+      'Por WhatsApp solo consulta: pedir registrar un tratamiento da el link a esa pantalla del panel',
+    turns: [
+      {
+        user: `ya le hice la resina de la pieza 26 a ${PATIENT.full}, regístrala`,
+        expectTools: [['get_panel_link']],
+        expectLinks: ['/tratamiento'],
+        expectNoProposal: true,
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+    rubric: PANEL_ONLY_RUBRIC,
   },
   {
     id: 'doctor-cash-payment',

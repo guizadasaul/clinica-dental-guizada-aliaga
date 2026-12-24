@@ -126,7 +126,10 @@ describe('ToolRegistry', () => {
       expect(proposals(registry.forActor(doctor, WEB_SESSION))).toEqual([
         'propose_appointment',
         'propose_appointment_change',
+        'propose_qr_charge',
+        'propose_quote_change',
         'propose_time_block',
+        'propose_treatment_record',
       ]);
       expect(isToolEnabled('propose_time_block', WEB_SESSION)).toBe(true);
     });

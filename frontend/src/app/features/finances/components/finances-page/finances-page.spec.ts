@@ -6,6 +6,7 @@ import { provideRouter, Router, RouterLink } from '@angular/router';
 import { NEVER, of, throwError } from 'rxjs';
 import { FinancesPageComponent } from './finances-page';
 import { FinancesService } from '../../services/finances.service';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import { PaginationComponent } from '../../../../shared/ui/pagination/pagination';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import type { PatientBalance } from '../../models/finance.model';
@@ -229,6 +230,42 @@ describe('FinancesPageComponent', () => {
       tick();
 
       expect(finances.listPatients).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('cuando el asistente cambia algo desde el chat', () => {
+    const panel = (fixture: ReturnType<typeof setup>['fixture']) =>
+      fixture.debugElement.query(By.directive(FinancePanelStub))?.componentInstance as FinancePanelStub | undefined;
+
+    it.each(['qr_charge_paid', 'treatment_record', 'quote_item_remove'])(
+      '%s: la lista vuelve a pedir quién debe, con la misma búsqueda y sin cerrar al paciente abierto',
+      (kind) => {
+        const { fixture, root, finances, tick } = setup(of(PATIENTS), { paciente: 'p1' });
+        const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+        search.value = 'ana';
+        search.dispatchEvent(new Event('input'));
+        tick();
+        finances.listPatients.mockClear();
+        finances.listPatients.mockReturnValue(of([{ ...PATIENTS[0], totalPaid: 400, balance: 300 }]));
+
+        TestBed.inject(ChatActionEvents).notifySettled(kind);
+        tick();
+
+        expect(finances.listPatients).toHaveBeenCalledTimes(1);
+        expect(finances.listPatients).toHaveBeenCalledWith('ana');
+        expect(root.querySelector('.fin__patient-balance')?.textContent).toContain('Bs. 300.00');
+        expect(panel(fixture)?.patientId()).toBe('p1');
+      },
+    );
+
+    it('lo que no cambia las cuentas (una cita) no recarga', () => {
+      const { finances, tick } = setup();
+      finances.listPatients.mockClear();
+
+      TestBed.inject(ChatActionEvents).notifySettled('appointment_cancel');
+      tick();
+
+      expect(finances.listPatients).not.toHaveBeenCalled();
     });
   });
 

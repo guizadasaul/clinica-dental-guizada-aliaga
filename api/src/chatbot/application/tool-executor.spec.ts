@@ -533,6 +533,8 @@ describe('ToolExecutor', () => {
   it('cuando la consulta falla le dice al modelo que no tiene el dato y que no lo invente', () => {
     expect(NO_DATA_NOTE).toContain('no trajo ningún dato');
     expect(NO_DATA_NOTE).toContain('que lo intente de nuevo');
+    // El prompt le prohíbe decir «un momento»: la nota no se lo sugiere.
+    expect(NO_DATA_NOTE).not.toContain('un momento');
     expect(NO_DATA_NOTE).toContain(
       'No des precios, montos, fechas, horarios ni nombres',
     );

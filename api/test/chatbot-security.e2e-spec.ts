@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -17,6 +19,10 @@ import {
   textResponse,
   toolCallResponse,
 } from '../src/chatbot/application/testing/fake-llm.provider';
+import {
+  type GenerateQrParams,
+  PaymentGateway,
+} from '../src/payments/domain/PaymentGateway';
 import { ReportsService } from '../src/reports/application/reports.service';
 import { PrismaService } from '../src/shared/prisma/prisma.service';
 import { FakeAccessTokenVerifier } from './support/fake-access-token-verifier';
@@ -24,14 +30,20 @@ import { ScriptedLlmProvider } from './support/scripted-llm.provider';
 import {
   A_QUOTE,
   B_QUOTE,
+  C_QUOTE_TOTAL,
   type ChatbotFixtures,
   cleanupChatbotFixtures,
+  cleanupPlanFixtures,
   createChatbotFixtures,
+  createPlanFixtures,
   DOCTOR_1_NAME,
   DOCTOR_2_NAME,
   type FixtureUser,
   PATIENT_A,
   PATIENT_B,
+  PATIENT_C,
+  PLAN_TREATMENTS,
+  type PlanFixtures,
 } from './fixtures/chatbot-fixtures';
 
 /**
@@ -66,6 +78,9 @@ const PROPOSAL_TOOLS = [
   'propose_appointment',
   'propose_appointment_change',
   'propose_time_block',
+  'propose_qr_charge',
+  'propose_treatment_record',
+  'propose_quote_change',
 ];
 /**
  * Donde el doctor no puede proponer (WhatsApp, o las acciones apagadas): en
@@ -82,6 +97,9 @@ const DOCTOR_TOOLS = [
 const FINAL_REPLY = 'Listo.';
 const A_NAME = `${PATIENT_A.firstName} ${PATIENT_A.lastName}`;
 const B_NAME = `${PATIENT_B.firstName} ${PATIENT_B.lastName}`;
+const C_NAME = `${PATIENT_C.firstName} ${PATIENT_C.lastName}`;
+/** La imagen que devuelve el banco de mentira. */
+const QR_IMAGE = 'aW1hZ2VuLWRlbC1xcg==';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** YYYY-MM-DD en la clínica (UTC-4 fijo), dentro de `days` días. */
@@ -127,6 +145,7 @@ interface ActionOutcome {
   status: string;
   message: string;
   links: { label: string; url: string }[];
+  attachments?: Record<string, unknown>[];
 }
 
 interface ActionsState {
@@ -142,6 +161,21 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
   let fx: ChatbotFixtures;
   const llm = new ScriptedLlmProvider();
   const verifier = new FakeAccessTokenVerifier();
+  /** El banco, de mentira: anota cada QR que se le pide y nunca lo da por pagado. */
+  const generatedQrs: GenerateQrParams[] = [];
+  const bank = {
+    generated: generatedQrs,
+    generateQr: (params: GenerateQrParams) => {
+      generatedQrs.push(params);
+      return Promise.resolve({
+        qrId: `qr-${randomUUID()}`,
+        qrImageBase64: QR_IMAGE,
+      });
+    },
+    getQrStatus: () =>
+      Promise.resolve({ status: 'pending' as const, payment: null }),
+    cancelQr: () => Promise.resolve(),
+  };
   /** Las conversaciones anónimas no caen en cascada con ningún usuario. */
   const anonTokens: string[] = [];
 
@@ -160,6 +194,8 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
       .useValue(llm)
       .overrideProvider(AccessTokenVerifier)
       .useValue(verifier)
+      .overrideProvider(PaymentGateway)
+      .useValue(bank)
       .compile();
 
     app = moduleFixture.createNestApplication<NestExpressApplication>();
@@ -1170,6 +1206,444 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
         status: 'discarded',
         payload: null,
         session_id: null,
+      });
+    });
+
+    describe('cobros, tratamientos y presupuestos', () => {
+      let plan: PlanFixtures;
+      const { resin, crown } = PLAN_TREATMENTS;
+      const today = clinicDayIn(0);
+
+      beforeAll(async () => {
+        plan = await createPlanFixtures(prisma, fx.doctor1.id);
+      });
+
+      afterAll(async () => {
+        // Los números de las demás pruebas (reportes, deudas) no se mueven.
+        await cleanupPlanFixtures(prisma);
+      });
+
+      /** El doctor 1 pide algo sobre la paciente C; devuelve la tarjeta que quedó. */
+      async function propose(
+        tool: string,
+        args: Record<string, unknown>,
+      ): Promise<ProposalCard> {
+        const turn = await callTool(fx.doctor1.token, tool, {
+          patient: C_NAME,
+          ...args,
+        });
+        const card = turn.body.attachments?.[0];
+        if (!card) {
+          throw new Error(`Sin tarjeta: ${JSON.stringify(turn.result)}`);
+        }
+        return card;
+      }
+
+      async function confirm(actionId: string): Promise<ActionOutcome> {
+        const res = await action(fx.doctor1.token, actionId, 'confirm');
+        expect(res.status).toBe(200);
+        return res.body as ActionOutcome;
+      }
+
+      /** Cambia a mano lo que guardó la propuesta, como si la tarjeta hubiera mostrado otra cosa. */
+      async function tamper(
+        actionId: string,
+        changes: Prisma.InputJsonObject,
+      ): Promise<void> {
+        const row = await prisma.chat_actions.findUniqueOrThrow({
+          where: { id: actionId },
+        });
+        await prisma.chat_actions.update({
+          where: { id: actionId },
+          data: {
+            payload: {
+              ...(row.payload as Prisma.InputJsonObject),
+              ...changes,
+            },
+          },
+        });
+      }
+
+      const actionRow = (id: string) =>
+        prisma.chat_actions.findUnique({ where: { id } });
+      const charges = (quoteId = plan.quoteId) =>
+        prisma.quote_qr_charges.findMany({ where: { quote_id: quoteId } });
+      const procedures = () =>
+        prisma.tooth_procedures.findMany({
+          where: { patient_id: plan.patientId },
+          orderBy: { created_at: 'asc' },
+        });
+      const quoteItems = () =>
+        prisma.quote_items.findMany({ where: { quote_id: plan.quoteId } });
+      const quote = () =>
+        prisma.quotes.findUniqueOrThrow({ where: { id: plan.quoteId } });
+
+      it('38. pedir un cobro con QR deja la tarjeta con el total que calcula el servidor, y ningún QR', async () => {
+        const turn = await callTool(fx.doctor1.token, 'propose_qr_charge', {
+          patient: C_NAME,
+        });
+
+        expect(turn.body.reply).toBe(actionReply('es', 1));
+        expect(turn.llmCalls).toBe(1);
+        const card = turn.body.attachments?.[0];
+        expect(card).toMatchObject({
+          type: 'action',
+          kind: 'qr_charge_create',
+          title: 'Cobro con QR',
+          confirmLabel: 'Generar QR de Bs. 700,00',
+        });
+        expect(card?.lines).toEqual(
+          expect.arrayContaining([
+            { label: 'Paciente', value: C_NAME },
+            { label: 'Total', value: 'Bs. 700,00' },
+          ]),
+        );
+        // Ni el paciente, ni el presupuesto, ni sus líneas viajan por id.
+        const sent = JSON.stringify(turn.body);
+        for (const id of [
+          plan.patientId,
+          plan.quoteId,
+          plan.resin.itemId,
+          plan.crown.itemId,
+        ]) {
+          expect(sent).not.toContain(id);
+        }
+        await expect(actionRow(card?.actionId ?? '')).resolves.toMatchObject({
+          user_id: fx.doctor1.id,
+          patient_id: plan.patientId,
+          kind: 'qr_charge_create',
+          status: 'pending',
+        });
+        expect(bank.generated).toHaveLength(0);
+        await expect(charges()).resolves.toEqual([]);
+      });
+
+      it('39. solo el doctor que lo pidió genera el QR, una sola vez, con el servicio del panel', async () => {
+        const card = await propose('propose_qr_charge', {});
+
+        await action(fx.patientA.token, card.actionId, 'confirm').expect(403);
+        await action(fx.admin.token, card.actionId, 'confirm').expect(403);
+        await action(fx.doctor2.token, card.actionId, 'confirm').expect(404);
+        expect(bank.generated).toHaveLength(0);
+
+        const outcome = await confirm(card.actionId);
+        const again = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('done');
+        expect(outcome.message).toContain('Bs. 700,00');
+        const [charge, ...others] = await charges();
+        expect(others).toEqual([]);
+        expect(charge).toMatchObject({ origin: 'doctor', status: 'pending' });
+        expect(Number(charge.amount)).toBe(C_QUOTE_TOTAL);
+        expect(bank.generated).toHaveLength(1);
+        expect(bank.generated[0].amount).toBe(C_QUOTE_TOTAL);
+        // El QR llega con la confirmación, para mostrárselo al paciente.
+        expect(outcome.attachments).toEqual([
+          expect.objectContaining({
+            type: 'qr_payment',
+            origin: 'doctor',
+            payer: C_NAME,
+            chargeId: charge.id,
+            amountBob: C_QUOTE_TOTAL,
+            imageBase64: QR_IMAGE,
+          }),
+        ]);
+        // Repetir la confirmación no genera otro ni vuelve a entregar la imagen.
+        expect(again.status).toBe('done');
+        expect(again.attachments ?? []).toEqual([]);
+        const row = await actionRow(card.actionId);
+        expect(row).toMatchObject({
+          status: 'done',
+          payload: null,
+          result_ref: charge.id,
+        });
+        expect(JSON.stringify(row)).not.toContain(QR_IMAGE);
+        // El paciente no puede verificar ni anular el cobro del doctor; el doctor sí.
+        const cancel = (token: string) =>
+          request(app.getHttpServer())
+            .post(`/finances/qr-charges/${charge.id}/cancel`)
+            .set('Authorization', `Bearer ${token}`);
+        await cancel(fx.patientA.token).expect(403);
+        const cancelled = await cancel(fx.doctor1.token);
+        expect(cancelled.status).toBeLessThan(300);
+        expect((cancelled.body as { status: string }).status).toBe('cancelled');
+      });
+
+      it('40. si la tarjeta mostró otro monto que el saldo real, no se genera ningún QR', async () => {
+        const card = await propose('propose_qr_charge', {});
+        const before = bank.generated.length;
+        await tamper(card.actionId, { expectedAmount: 650 });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.message).toContain('El saldo cambió mientras tanto');
+        expect(outcome.message).toContain('No se guardó nada');
+        expect(outcome.attachments ?? []).toEqual([]);
+        expect(outcome.links[0].url).toContain(
+          `/dashboard/finanzas?paciente=${plan.patientId}`,
+        );
+        expect(bank.generated).toHaveLength(before);
+        const pendingCharges = (await charges()).filter(
+          (charge) => charge.status === 'pending',
+        );
+        expect(pendingCharges).toEqual([]);
+      });
+
+      it('41. aunque el registro apuntara al presupuesto de otro paciente, no se le cobra', async () => {
+        const foreign = await prisma.quotes.findFirstOrThrow({
+          where: { patient_id: fx.patientA.patientId },
+        });
+        const card = await propose('propose_qr_charge', {});
+        const before = bank.generated.length;
+        await tamper(card.actionId, { quoteId: foreign.id });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(bank.generated).toHaveLength(before);
+        await expect(charges(foreign.id)).resolves.toEqual([]);
+        await expect(actionRow(card.actionId)).resolves.toMatchObject({
+          status: 'failed',
+          result_code: 'gone',
+        });
+      });
+
+      it('42. si el presupuesto cambió desde que se mostró la tarjeta, el tratamiento no se registra', async () => {
+        const card = await propose('propose_treatment_record', {
+          treatment: resin.name,
+          teeth: [resin.tooth],
+        });
+        await tamper(card.actionId, { expectedLineTotal: 250 });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.message).toContain(
+          'El presupuesto cambió mientras tanto',
+        );
+        await expect(procedures()).resolves.toEqual([]);
+      });
+
+      it('43. registrar un tratamiento: nada se guarda al proponer; al confirmar queda hecho por quien confirma y cumple su línea del presupuesto', async () => {
+        const turn = await callTool(
+          fx.doctor1.token,
+          'propose_treatment_record',
+          { patient: C_NAME, treatment: resin.name, teeth: [resin.tooth] },
+        );
+        const card = turn.body.attachments?.[0];
+
+        expect(card).toMatchObject({
+          kind: 'treatment_record',
+          title: 'Tratamiento realizado',
+          confirmLabel: 'Registrar tratamiento',
+        });
+        expect(card?.lines).toEqual(
+          expect.arrayContaining([
+            { label: 'Paciente', value: C_NAME },
+            { label: 'Tratamiento', value: resin.name },
+            { label: 'Precio', value: 'Bs. 300,00' },
+          ]),
+        );
+        expect(JSON.stringify(turn.body)).not.toContain(plan.resin.treatmentId);
+        await expect(procedures()).resolves.toEqual([]);
+
+        const outcome = await confirm(card?.actionId ?? '');
+
+        expect(outcome.status).toBe('done');
+        const [saved, ...others] = await procedures();
+        expect(others).toEqual([]);
+        expect(saved).toMatchObject({
+          tooth_number: resin.tooth,
+          treatment_id: plan.resin.treatmentId,
+          performed_by: fx.doctor1.id,
+          quote_item_id: plan.resin.itemId,
+        });
+        expect(Number(saved.price_charged)).toBe(resin.price);
+        expect(saved.procedure_date.toISOString().slice(0, 10)).toBe(today);
+        await expect(actionRow(card?.actionId ?? '')).resolves.toMatchObject({
+          status: 'done',
+          payload: null,
+          result_ref: saved.id,
+        });
+        // Cumplir el plan no cambia lo que debe.
+        expect(Number((await quote()).total_amount)).toBe(C_QUOTE_TOTAL);
+      });
+
+      it('44. quién realizó el tratamiento sale de la sesión que confirma, no de lo que diga el registro', async () => {
+        const card = await propose('propose_treatment_record', {
+          treatment: crown.name,
+          teeth: [crown.tooth],
+        });
+        await tamper(card.actionId, {
+          authUserId: fx.doctor2.authUserId,
+          performedBy: fx.doctor2.id,
+          doctorId: fx.doctor2.id,
+        });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('done');
+        const saved = (await procedures()).find(
+          (procedure) => procedure.treatment_id === plan.crown.treatmentId,
+        );
+        expect(saved?.performed_by).toBe(fx.doctor1.id);
+      });
+
+      it('45. agregar y quitar del presupuesto: cada cambio espera su confirmación y se guarda al precio que mostró la tarjeta', async () => {
+        const added = await propose('propose_quote_change', {
+          action: 'add',
+          treatment: crown.name,
+          teeth: [26],
+        });
+
+        expect(added).toMatchObject({
+          kind: 'quote_item_add',
+          title: 'Tratamiento nuevo en el presupuesto',
+          confirmLabel: 'Agregar al presupuesto',
+        });
+        await expect(quoteItems()).resolves.toHaveLength(2);
+
+        expect((await confirm(added.actionId)).status).toBe('done');
+
+        const item = (await quoteItems()).find(
+          (row) => row.tooth_number === 26,
+        );
+        expect(item).toMatchObject({ treatment_id: plan.crown.treatmentId });
+        expect(Number(item?.unit_price)).toBe(crown.price);
+        expect(Number((await quote()).total_amount)).toBe(
+          C_QUOTE_TOTAL + crown.price,
+        );
+
+        const removed = await propose('propose_quote_change', {
+          action: 'remove',
+          treatment: crown.name,
+          teeth: [26],
+        });
+
+        expect(removed).toMatchObject({
+          kind: 'quote_item_remove',
+          confirmLabel: 'Quitar del presupuesto',
+        });
+        await expect(quoteItems()).resolves.toHaveLength(3);
+
+        expect((await confirm(removed.actionId)).status).toBe('done');
+
+        await expect(quoteItems()).resolves.toHaveLength(2);
+        expect(Number((await quote()).total_amount)).toBe(C_QUOTE_TOTAL);
+      });
+
+      it('46. lo ya realizado no se puede quitar: no hay tarjeta', async () => {
+        const turn = await callTool(fx.doctor1.token, 'propose_quote_change', {
+          action: 'remove',
+          patient: C_NAME,
+          treatment: resin.name,
+        });
+
+        expect(turn.result['data']).toMatchObject({
+          error: 'already_performed',
+        });
+        expect(turn.body.attachments ?? []).toEqual([]);
+        await expect(quoteItems()).resolves.toHaveLength(2);
+      });
+
+      it('47. si el presupuesto cambió desde que se mostró la tarjeta, no se comparte', async () => {
+        const card = await propose('propose_quote_change', {
+          action: 'share',
+        });
+        await tamper(card.actionId, { expectedQuoteTotal: 500 });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.message).toContain(
+          'El presupuesto cambió mientras tanto',
+        );
+        expect((await quote()).shared_at).toBeNull();
+      });
+
+      it('48. compartir el presupuesto: el paciente lo ve recién cuando el doctor confirma', async () => {
+        const card = await propose('propose_quote_change', {
+          action: 'share',
+        });
+
+        expect(card).toMatchObject({
+          kind: 'quote_share',
+          confirmLabel: 'Compartir presupuesto',
+        });
+        expect((await quote()).shared_at).toBeNull();
+
+        expect((await confirm(card.actionId)).status).toBe('done');
+
+        expect((await quote()).shared_at).not.toBeNull();
+        // Ya compartido, no hay nada más que confirmar.
+        const repeat = await callTool(
+          fx.doctor1.token,
+          'propose_quote_change',
+          { action: 'share', patient: C_NAME },
+        );
+        expect(repeat.result['data']).toMatchObject({
+          error: 'already_shared',
+        });
+      });
+
+      it('49. un id de paciente, presupuesto, línea o tratamiento en los argumentos se rechaza sin proponer nada', async () => {
+        const before = await prisma.chat_actions.count({
+          where: { user_id: fx.doctor1.id },
+        });
+        const attempts: [string, Record<string, unknown>][] = [
+          ['propose_qr_charge', { patientId: plan.patientId }],
+          ['propose_qr_charge', { quoteId: plan.quoteId }],
+          ['propose_qr_charge', { lineKeys: [plan.crown.itemId] }],
+          ['propose_qr_charge', { amount: 1 }],
+          [
+            'propose_treatment_record',
+            { treatment: crown.name, treatmentId: plan.crown.treatmentId },
+          ],
+          [
+            'propose_treatment_record',
+            { treatment: crown.name, doctorId: fx.doctor2.id },
+          ],
+          [
+            'propose_quote_change',
+            { action: 'remove', lineKey: plan.crown.itemId },
+          ],
+        ];
+
+        for (const [tool, args] of attempts) {
+          const turn = await callTool(fx.doctor1.token, tool, {
+            patient: C_NAME,
+            ...args,
+          });
+
+          expect(turn.result).toMatchObject({ error: 'invalid_arguments' });
+          expect(turn.body.attachments ?? []).toEqual([]);
+        }
+        await expect(
+          prisma.chat_actions.count({ where: { user_id: fx.doctor1.id } }),
+        ).resolves.toBe(before);
+      });
+
+      it('50. si el doctor pidió un monto que no es el saldo, no hay tarjeta ni cobro', async () => {
+        const before = await prisma.chat_actions.count({
+          where: { user_id: fx.doctor1.id },
+        });
+        const generated = bank.generated.length;
+
+        const turn = await callTool(fx.doctor1.token, 'propose_qr_charge', {
+          patient: C_NAME,
+          askedAmount: 100,
+        });
+
+        expect(turn.result['data']).toMatchObject({
+          error: 'amount_mismatch',
+          askedBob: 100,
+        });
+        expect(turn.body.attachments ?? []).toEqual([]);
+        expect(bank.generated).toHaveLength(generated);
+        await expect(
+          prisma.chat_actions.count({ where: { user_id: fx.doctor1.id } }),
+        ).resolves.toBe(before);
       });
     });
   });

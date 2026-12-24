@@ -287,6 +287,69 @@ describe('consultas del doctor sobre un paciente', () => {
       ]);
     });
 
+    describe('cuando lo buscó entre los suyos y no está', () => {
+      beforeEach(() => {
+        // Jorge es de otro doctor: no viene entre los asignados.
+        patientsService.findAll.mockImplementation((doctorId?: string) =>
+          Promise.resolve(doctorId ? [CARLA, SOFIA] : [CARLA, JORGE, SOFIA]),
+        );
+      });
+
+      it('no sale de sus asignados, y avisa que puede buscar en toda la clínica', async () => {
+        const result = await find().execute(
+          doctorActor,
+          { query: 'jorge', onlyMine: true },
+          WEB_SESSION,
+        );
+
+        expect(patientsService.findAll.mock.calls).toEqual([[DOCTOR_ID]]);
+        expect(result).toEqual({
+          scope: 'sus pacientes asignados',
+          matching: 0,
+          note: expect.stringContaining(
+            'busca otra vez sin onlyMine',
+          ) as unknown,
+          patients: [],
+        });
+      });
+
+      it('con solo el número del perfil no hay dónde más buscar: no lo sugiere', async () => {
+        const result = await find().execute(
+          doctorActor,
+          { query: 'jorge' },
+          WHATSAPP_PHONE,
+        );
+
+        expect(result).toEqual({
+          scope: 'sus pacientes asignados',
+          matching: 0,
+          patients: [],
+        });
+      });
+
+      it('si tampoco está en la clínica, no sugiere nada', async () => {
+        await expect(
+          find().execute(doctorActor, { query: 'zulema' }, WEB_SESSION),
+        ).resolves.toEqual({
+          scope: 'toda la clínica',
+          matching: 0,
+          patients: [],
+        });
+      });
+
+      it('sin búsqueda, un doctor sin pacientes ve su lista vacía y nada más', async () => {
+        patientsService.findAll.mockResolvedValue([]);
+
+        await expect(
+          find().execute(doctorActor, {}, WEB_SESSION),
+        ).resolves.toEqual({
+          scope: 'sus pacientes asignados',
+          total: 0,
+          patients: [],
+        });
+      });
+    });
+
     it('respeta el límite y por defecto muestra 15', async () => {
       patientsService.findAll.mockResolvedValue(
         Array.from({ length: 20 }, (_, i) =>
@@ -415,13 +478,17 @@ describe('consultas del doctor sobre un paciente', () => {
         },
         quotes: [
           {
+            quote: 1,
             status: 'pago parcial',
             sharedWithPatient: true,
             totalBob: 950,
             paidBob: 150,
             balanceBob: 800,
+            // El número de la línea es el del presupuesto entero (la
+            // limpieza, ya hecha y pagada, es la 1): con ese se cobra.
             pendingLines: [
               {
+                line: 2,
                 treatment: 'Endodoncia',
                 teeth: 'pieza 36',
                 pendingBob: 800,

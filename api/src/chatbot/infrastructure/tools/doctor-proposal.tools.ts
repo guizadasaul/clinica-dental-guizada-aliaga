@@ -32,7 +32,10 @@ import {
   PATIENT_PARAMETER,
   TIME_PARAMETER,
 } from './doctor-common.js';
+import { DOCTOR_CHARGE_TOOLS } from './doctor-charge.tools.js';
+import { DOCTOR_QUOTE_TOOLS } from './doctor-quote.tools.js';
 import { DOCTOR_TIME_BLOCK_TOOLS } from './doctor-time-block.tools.js';
+import { DOCTOR_TREATMENT_TOOLS } from './doctor-treatment.tools.js';
 import {
   APPOINTMENT_CHANGES,
   ProposeAppointmentArgsDto,
@@ -500,4 +503,7 @@ export const DOCTOR_PROPOSAL_TOOLS = [
   ProposeAppointmentTool,
   ProposeAppointmentChangeTool,
   ...DOCTOR_TIME_BLOCK_TOOLS,
+  ...DOCTOR_CHARGE_TOOLS,
+  ...DOCTOR_TREATMENT_TOOLS,
+  ...DOCTOR_QUOTE_TOOLS,
 ];

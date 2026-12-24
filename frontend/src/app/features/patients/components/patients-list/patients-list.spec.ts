@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { FinancesService } from '../../../finances/services/finances.service';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import { signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 import { PatientsListComponent } from './patients-list';
@@ -111,7 +112,7 @@ function setup(
     ],
   });
   const fixture = TestBed.createComponent(PatientsListComponent);
-  return { fixture, patientsService, bookingService, resetLinks };
+  return { fixture, patientsService, bookingService, resetLinks, financesService };
 }
 
 function el<T extends Element>(fixture: ReturnType<typeof setup>['fixture'], selector: string): T {
@@ -204,6 +205,53 @@ describe('PatientsListComponent', () => {
 
     const cells = [...(fixture.nativeElement as HTMLElement).querySelectorAll('[data-label="Saldo"]')].map((c) => c.textContent?.trim());
     expect(cells).toEqual(['Debe Bs. 150.00', 'Al día']);
+  });
+
+  describe('cuando el asistente cambia algo desde el chat', () => {
+    const balanceCells = (fixture: ReturnType<typeof setup>['fixture']) =>
+      [...(fixture.nativeElement as HTMLElement).querySelectorAll('[data-label="Saldo"]')].map((c) =>
+        c.textContent?.trim(),
+      );
+
+    it.each(['qr_charge_paid', 'treatment_record', 'quote_item_add'])(
+      '%s: actualiza lo que debe cada uno sin volver a cargar la lista',
+      async (kind) => {
+        const { fixture, financesService, patientsService } = setup(undefined, undefined, undefined, [
+          { patientId: 'patient-1', balance: 150 },
+        ]);
+        await settle(fixture);
+        patientsService.getAll.mockClear();
+        financesService.listPatients.mockReturnValue(of([{ patientId: 'patient-1', balance: 0 }]));
+
+        TestBed.inject(ChatActionEvents).notifySettled(kind);
+        await settle(fixture);
+
+        expect(financesService.listPatients).toHaveBeenCalledTimes(2);
+        expect(balanceCells(fixture)).toEqual(['Al día']);
+        expect(patientsService.getAll).not.toHaveBeenCalled();
+      },
+    );
+
+    it('lo que no cambia las cuentas (una cita) no vuelve a pedir los saldos', async () => {
+      const { fixture, financesService } = setup();
+      await settle(fixture);
+
+      TestBed.inject(ChatActionEvents).notifySettled('appointment_create');
+      await settle(fixture);
+
+      expect(financesService.listPatients).toHaveBeenCalledTimes(1);
+    });
+
+    it('en modo solo lectura (el administrador viendo a un doctor) no pide saldos', async () => {
+      const { fixture, financesService } = setup();
+      fixture.componentRef.setInput('readOnly', true);
+      await settle(fixture);
+
+      TestBed.inject(ChatActionEvents).notifySettled('qr_charge_paid');
+      await settle(fixture);
+
+      expect(financesService.listPatients).not.toHaveBeenCalled();
+    });
   });
 });
 

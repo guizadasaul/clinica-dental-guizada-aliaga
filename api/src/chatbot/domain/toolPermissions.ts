@@ -57,6 +57,9 @@ export const TOOL_PERMISSIONS = {
   propose_appointment: ODONTOLOGIST_ONLY,
   propose_appointment_change: ODONTOLOGIST_ONLY,
   propose_time_block: ODONTOLOGIST_ONLY,
+  propose_qr_charge: ODONTOLOGIST_ONLY,
+  propose_treatment_record: ODONTOLOGIST_ONLY,
+  propose_quote_change: ODONTOLOGIST_ONLY,
   agenda_change_link: ODONTOLOGIST_ONLY,
 
   get_clinic_operational_report: ADMIN_ONLY,
@@ -169,6 +172,9 @@ export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
   propose_appointment: PROPOSAL,
   propose_appointment_change: PROPOSAL,
   propose_time_block: PROPOSAL,
+  propose_qr_charge: PROPOSAL,
+  propose_treatment_record: PROPOSAL,
+  propose_quote_change: PROPOSAL,
   agenda_change_link: INSTEAD_OF_PROPOSAL,
 
   get_clinic_operational_report: BY_ROLE,

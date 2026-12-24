@@ -11,7 +11,6 @@ import { FinancesService } from '../../../finances/application/finances.service.
 import type { QrChargeView } from '../../../finances/application/finances.service.js';
 import { QrChargeStatus } from '../../../quotes/domain/QrCharge.js';
 import { ToolOutputWithLinks } from '../../domain/ChatLink.js';
-import type { QrPaymentAttachment } from '../../domain/ChatAttachment.js';
 import { clinicDate, clinicTime, clinicWeekday } from './clinic-time.js';
 import {
   CreateMyQrPaymentArgsDto,
@@ -19,6 +18,7 @@ import {
   MyTreatmentsArgsDto,
   MyVisitsArgsDto,
 } from './dto/patient-tool-args.dto.js';
+import { qrAttachment } from './qr-attachment.js';
 
 /**
  * Tools del paciente (CLI-91, ampliadas en CLI-235): solo su propia
@@ -344,24 +344,6 @@ export class GetMyPendingTreatmentsTool implements ChatTool<object> {
     );
     return { treatments, note: `${PAYMENT_NOTE} ${NUMBERS_NOTE}` };
   }
-}
-
-function qrAttachment(
-  view: QrChargeView,
-  quote: Quote | undefined,
-): QrPaymentAttachment {
-  return {
-    type: 'qr_payment',
-    chargeId: view.chargeId,
-    amountBob: round2(view.amount),
-    imageBase64: view.qrImageBase64,
-    lines: view.lines.map((allocation) => ({
-      treatment:
-        quote?.lines.find((l) => l.key === allocation.lineKey)?.treatmentName ??
-        'Tratamiento',
-      amountBob: round2(allocation.amount),
-    })),
-  };
 }
 
 /** Lo que ve el modelo (monto y qué cubre) y, aparte, la tarjeta con el QR. */

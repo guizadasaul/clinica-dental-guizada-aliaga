@@ -26,6 +26,11 @@ interface KindTexts {
   confirm: Localized;
   /** Lo que dice la tarjeta cuando quedó hecho. */
   done: Localized;
+  /**
+   * Cómo se le cuenta al modelo que quedó hecha, si «guardada» puede leerse
+   * de más (un QR generado no es un pago recibido). Solo lo lee el modelo.
+   */
+  history?: string;
 }
 
 export const KIND_TEXTS: Record<ChatActionKind, KindTexts> = {
@@ -88,6 +93,82 @@ export const KIND_TEXTS: Record<ChatActionKind, KindTexts> = {
     confirm: l('Quitar reserva', 'Remove block', 'Remover reserva'),
     done: l('Reserva quitada', 'Block removed', 'Reserva removida'),
   },
+  qr_charge_create: {
+    title: l('Cobro con QR', 'QR charge', 'Cobrança com QR'),
+    // El botón lleva además el monto: «Generar QR de Bs. 450,00».
+    confirm: l('Generar QR de', 'Generate QR for', 'Gerar QR de'),
+    done: l('QR generado', 'QR generated', 'QR gerado'),
+    history:
+      'el doctor generó el QR; el pago NO está confirmado todavía (se registra cuando el banco lo confirme)',
+  },
+  treatment_record: {
+    title: l(
+      'Tratamiento realizado',
+      'Treatment performed',
+      'Tratamento realizado',
+    ),
+    confirm: l(
+      'Registrar tratamiento',
+      'Record treatment',
+      'Registrar tratamento',
+    ),
+    done: l(
+      'Tratamiento registrado',
+      'Treatment recorded',
+      'Tratamento registrado',
+    ),
+  },
+  quote_item_add: {
+    title: l(
+      'Tratamiento nuevo en el presupuesto',
+      'New treatment in the quote',
+      'Tratamento novo no orçamento',
+    ),
+    confirm: l(
+      'Agregar al presupuesto',
+      'Add to the quote',
+      'Adicionar ao orçamento',
+    ),
+    done: l(
+      'Agregado al presupuesto',
+      'Added to the quote',
+      'Adicionado ao orçamento',
+    ),
+  },
+  quote_item_remove: {
+    title: l(
+      'Quitar un tratamiento del presupuesto',
+      'Remove a treatment from the quote',
+      'Remover um tratamento do orçamento',
+    ),
+    confirm: l(
+      'Quitar del presupuesto',
+      'Remove from the quote',
+      'Remover do orçamento',
+    ),
+    done: l(
+      'Quitado del presupuesto',
+      'Removed from the quote',
+      'Removido do orçamento',
+    ),
+  },
+  quote_share: {
+    title: l(
+      'Compartir el presupuesto con el paciente',
+      'Share the quote with the patient',
+      'Compartilhar o orçamento com o paciente',
+    ),
+    confirm: l(
+      'Compartir presupuesto',
+      'Share quote',
+      'Compartilhar orçamento',
+    ),
+    done: l(
+      'Presupuesto compartido',
+      'Quote shared',
+      'Orçamento compartilhado',
+    ),
+  },
 };
 
 /** Etiquetas de las filas de la tarjeta. */
@@ -102,6 +183,15 @@ export const FIELD = {
   reason: l('Motivo', 'Reason', 'Motivo'),
   from: l('Desde', 'From', 'De'),
   until: l('Hasta', 'Until', 'Até'),
+  quote: l('Presupuesto', 'Quote', 'Orçamento'),
+  tooth: l('Pieza', 'Tooth', 'Dente'),
+  teeth: l('Piezas', 'Teeth', 'Dentes'),
+  surfaces: l('Caras', 'Surfaces', 'Faces'),
+  quantity: l('Cantidad', 'Quantity', 'Quantidade'),
+  price: l('Precio', 'Price', 'Preço'),
+  total: l('Total', 'Total', 'Total'),
+  date: l('Fecha', 'Date', 'Data'),
+  more: l('Otros tratamientos', 'Other treatments', 'Outros tratamentos'),
 };
 
 /** La consecuencia de confirmar, en una línea. */
@@ -151,6 +241,71 @@ export const NOTE = {
     'The time becomes available again.',
     'O horário volta a ficar disponível.',
   ),
+  qrCharge: l(
+    'Cada tratamiento se cobra por su saldo completo. El pago queda registrado cuando el banco lo confirma.',
+    'Each treatment is charged for its full balance. The payment is recorded once the bank confirms it.',
+    'Cada tratamento é cobrado pelo saldo completo. O pagamento fica registrado quando o banco confirma.',
+  ),
+  fulfillsPlan: l(
+    'Cumple un tratamiento de su presupuesto.',
+    'It fulfils a treatment in their quote.',
+    'Cumpre um tratamento do orçamento.',
+  ),
+  addsToDebt: l(
+    'No estaba en su presupuesto: se suma a lo que debe y el paciente lo ve en su cuenta.',
+    'It was not in their quote: it is added to what they owe and the patient sees it in their account.',
+    'Não estava no orçamento: é somado ao que deve e o paciente vê na conta dele.',
+  ),
+  quoteDraft: l(
+    'El presupuesto queda en borrador: el paciente no lo ve hasta que lo compartas.',
+    'The quote stays as a draft: the patient does not see it until you share it.',
+    'O orçamento fica em rascunho: o paciente não vê até você compartilhar.',
+  ),
+  quoteVisible: l(
+    'El paciente ya ve este presupuesto: verá también este cambio.',
+    'The patient already sees this quote: they will see this change too.',
+    'O paciente já vê este orçamento: verá também esta mudança.',
+  ),
+  newQuote: l(
+    'No tiene un presupuesto abierto: se crea uno nuevo.',
+    'They have no open quote: a new one is created.',
+    'Não tem orçamento aberto: é criado um novo.',
+  ),
+  shareQuote: l(
+    'El paciente lo verá en su cuenta. Se le avisa si tiene activados los avisos.',
+    'The patient will see it in their account. They are notified if they have alerts turned on.',
+    'O paciente verá na conta dele. É avisado se tiver os avisos ativados.',
+  ),
+};
+
+/** Las caras de una pieza, como las dice el doctor. */
+export const SURFACE: Record<string, Localized> = {
+  vestibular: l('vestibular', 'buccal', 'vestibular'),
+  palatal: l('palatina', 'palatal', 'palatina'),
+  lingual: l('lingual', 'lingual', 'lingual'),
+  mesial: l('mesial', 'mesial', 'mesial'),
+  distal: l('distal', 'distal', 'distal'),
+  occlusal: l('oclusal', 'occlusal', 'oclusal'),
+  incisal: l('incisal', 'incisal', 'incisal'),
+};
+
+/** Textos con datos adentro: cada uno en sus tres idiomas. */
+export const PHRASE = {
+  today: l('hoy', 'today', 'hoje'),
+  quoteOf: (date: string): Localized =>
+    l(`el del ${date}`, `the one from ${date}`, `o de ${date}`),
+  planPriceChanges: (from: string, to: string): Localized =>
+    l(
+      `El presupuesto decía ${from}: pasa a ${to}.`,
+      `The quote said ${from}: it becomes ${to}.`,
+      `O orçamento dizia ${from}: passa a ${to}.`,
+    ),
+  quoteTotalChanges: (from: string, to: string): Localized =>
+    l(
+      `El total del presupuesto pasa de ${from} a ${to}.`,
+      `The quote total goes from ${from} to ${to}.`,
+      `O total do orçamento passa de ${from} para ${to}.`,
+    ),
 };
 
 /**
@@ -281,4 +436,47 @@ export function shortDateTime(
 
 export function minutesLabel(minutes: number): string {
   return `${minutes} min`;
+}
+
+// El mismo formato de montos que el resto del sistema (formatBs del
+// frontend): «1.250,00», en cualquier idioma de la interfaz.
+const AMOUNT_FORMATTER = new Intl.NumberFormat('es-BO', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/** Un monto en bolivianos: «Bs. 1.250,00». */
+export function bobLabel(amount: number): string {
+  return `Bs. ${AMOUNT_FORMATTER.format(amount)}`;
+}
+
+/** Un monto en dólares: «USD 50,00». */
+export function usdLabel(amount: number): string {
+  return `USD ${AMOUNT_FORMATTER.format(amount)}`;
+}
+
+/** Un día sin hora, en el huso de la clínica («sábado, 20 de diciembre»). */
+export function longDate(
+  instant: Date,
+  locale: ChatLocale = 'es',
+  now: Date = new Date(),
+): string {
+  const year = clinicYear(instant) === clinicYear(now) ? undefined : 'numeric';
+  return new Intl.DateTimeFormat(LOCALE_TAG[locale] ?? LOCALE_TAG.es, {
+    timeZone: CLINIC_TIMEZONE,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year,
+  }).format(instant);
+}
+
+/** Un día corto, para nombrar un presupuesto («12 dic 2026»). */
+export function shortDate(instant: Date, locale: ChatLocale = 'es'): string {
+  return new Intl.DateTimeFormat(LOCALE_TAG[locale] ?? LOCALE_TAG.es, {
+    timeZone: CLINIC_TIMEZONE,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(instant);
 }

@@ -9,6 +9,7 @@ import {
   PROPOSAL_NOTE_PREFIX,
   qrOnlyReply,
   removeUrls,
+  withoutLinkAnnouncements,
 } from './reply-links';
 
 describe('reply-links', () => {
@@ -55,6 +56,77 @@ describe('reply-links', () => {
       const text =
         'Escribí a clinicadentalguizadaaliaga@gmail.com. Pagado el 24/09/2026: 1/2 del total, Bs. 1.500.';
       expect(removeUrls(text)).toBe(text);
+    });
+  });
+
+  describe('withoutLinkAnnouncements: un link anunciado que no existe', () => {
+    it.each([
+      // Lo que contestó en staging a «¿qué citas tengo mañana?».
+      [
+        'Mañana no tienes citas programadas. Si deseas agendar, reprogramar o cancelar alguna, puedes hacerlo desde tu panel; el enlace está a continuación.',
+        'Mañana no tienes citas programadas. Si deseas agendar, reprogramar o cancelar alguna, puedes hacerlo desde tu panel.',
+      ],
+      // Las dos que dio en los evals después de consultar la agenda.
+      [
+        'Tienes dos citas.\n\nSi deseas cancelar alguna, lo puedes hacer en tu agenda del panel. Te dejo el link.',
+        'Tienes dos citas.\n\nSi deseas cancelar alguna, lo puedes hacer en tu agenda del panel.',
+      ],
+      [
+        '- 10:00 – Carla Mendoza\n- 11:00 – Jorge Mendoza\n\nPara cancelar la cita de Carla Mendoza, abre el panel de agenda con el enlace que te dejo a continuación.',
+        '- 10:00 – Carla Mendoza\n- 11:00 – Jorge Mendoza',
+      ],
+      [
+        'Carla debe Bs. 450. Aquí tienes el botón para cobrarle.',
+        'Carla debe Bs. 450.',
+      ],
+      ['Te dejo el link abajo. ¿Algo más?', '¿Algo más?'],
+      ['Here is the link below. Anything else?', 'Anything else?'],
+      ['Deixo o link abaixo. Mais alguma coisa?', 'Mais alguma coisa?'],
+    ])('saca solo la frase que lo anuncia: %s', (reply, expected) => {
+      expect(withoutLinkAnnouncements(reply)).toBe(expected);
+    });
+
+    it.each([
+      'Mañana no tienes citas programadas.',
+      // Promete el link para después: es lo que hace al elegir doctor y hora.
+      'Elige día y hora y te envío el enlace para confirmar la reserva.',
+      'Cuando elijas doctor y hora te genero el link de reserva.',
+      'No puedo enviarte un enlace por este medio.',
+      // «abajo» sin hablar de un link, y «trabajo», que lo contiene.
+      'Abajo del todo figura el saldo: Bs. 450.',
+      'El botón de pago no reemplaza el trabajo del doctor.',
+      'Inicia sesión en la web con tu cuenta.',
+    ])(
+      'no toca lo que no anuncia un link junto a la respuesta: %s',
+      (reply) => {
+        expect(withoutLinkAnnouncements(reply)).toBe(reply);
+      },
+    );
+
+    it('un punto después de una abreviatura o antes de un número no corta la frase', () => {
+      expect(
+        withoutLinkAnnouncements(
+          'La Dra. Lucía te atiende el lunes y cuesta Bs. 150. Te dejo el link abajo.',
+        ),
+      ).toBe('La Dra. Lucía te atiende el lunes y cuesta Bs. 150.');
+      // Entera es una sola frase: se va completa, no queda «Lucía lo vea.» suelto.
+      expect(
+        withoutLinkAnnouncements(
+          'Hay cupo el lunes. Te dejo el link abajo para que la Dra. Lucía lo vea.',
+        ),
+      ).toBe('Hay cupo el lunes.');
+    });
+
+    it('si la respuesta era solo el anuncio, queda vacía', () => {
+      expect(withoutLinkAnnouncements('Te dejo el link abajo.')).toBe('');
+      expect(withoutLinkAnnouncements('')).toBe('');
+    });
+
+    it('conserva el renglón en blanco entre párrafos, sin duplicarlo', () => {
+      expect(
+        withoutLinkAnnouncements('Uno.\n\nTe dejo el botón debajo.\n\nDos.'),
+      ).toBe('Uno.\n\nDos.');
+      expect(withoutLinkAnnouncements('Uno.\n\nDos.')).toBe('Uno.\n\nDos.');
     });
   });
 

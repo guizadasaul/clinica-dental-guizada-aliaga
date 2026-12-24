@@ -11,6 +11,7 @@ import {
   ChatActionEvents,
   type ChatActionSettled,
 } from '../../services/chat-action-events.service';
+import { FinancesService } from '../../../finances/services/finances.service';
 import { QuotesService } from '../../../quotes/services/quotes.service';
 import type {
   ChatActionOutcome,
@@ -46,6 +47,10 @@ function setup(
     verifyMyQrCharge: vi.fn(),
     cancelMyQrCharge: vi.fn(),
   };
+  const finances = {
+    verifyQrCharge: vi.fn(),
+    cancelQrCharge: vi.fn(),
+  };
   TestBed.configureTestingModule({
     imports: [ChatWidgetComponent],
     providers: [
@@ -53,6 +58,7 @@ function setup(
       provideTranslateService({ defaultLanguage: 'es' }),
       { provide: ChatbotService, useValue: chatbot },
       { provide: QuotesService, useValue: quotes },
+      { provide: FinancesService, useValue: finances },
       { provide: AuthService, useValue: { currentUser: signal(currentUser) } },
     ],
   });
@@ -84,7 +90,19 @@ function setup(
     await render();
   };
   const bubbles = () => [...root.querySelectorAll<HTMLElement>('.chat-msg')];
-  return { fixture, root, q, chatbot, quotes, render, openPanel, type, sendMessage, bubbles };
+  return {
+    fixture,
+    root,
+    q,
+    chatbot,
+    quotes,
+    finances,
+    render,
+    openPanel,
+    type,
+    sendMessage,
+    bubbles,
+  };
 }
 
 describe('isOwnUrl / toSegments', () => {
@@ -380,10 +398,66 @@ describe('ChatWidgetComponent: QR de pago (CLI-237)', () => {
     const image = q<HTMLImageElement>('.chat-qr__image')!;
     expect(image.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgoQR');
     expect(image.getAttribute('alt')).toBeTruthy();
-    expect(q('.chat-qr__lines')?.textContent).toContain('Endodoncia: Bs. 800');
+    expect(
+      [...root.querySelectorAll('.chat-qr__lines li')].map((line) => line.textContent?.trim()),
+    ).toEqual(['Resina simple: Bs. 250,00', 'Endodoncia: Bs. 800,00']);
     expect(q<HTMLAnchorElement>('.chat-qr a[download]')?.getAttribute('href')).toBe(
       'data:image/png;base64,iVBORw0KGgoQR',
     );
+  });
+
+  it('usa los textos del paciente, con el monto como en el resto del sistema', async () => {
+    const ctx = setup(user('patient'));
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('es', {
+      chatbot: {
+        qr: {
+          title: 'QR de pago por Bs. {{amount}}',
+          alt: 'Código QR para pagar Bs. {{amount}}',
+          paidMessage: '¡Listo! Recibimos tu pago de Bs. {{amount}}. Gracias.',
+        },
+      },
+    });
+    translate.use('es');
+    ctx.chatbot.send.mockReturnValue(
+      of({ reply: 'Aquí tienes tu QR.', links: [], attachments: [QR] } satisfies ChatbotReply),
+    );
+    ctx.quotes.verifyMyQrCharge.mockReturnValue(of({ status: 'paid', quote: {} }));
+    await ctx.openPanel();
+    await ctx.sendMessage('quiero pagar');
+
+    expect(ctx.q('.chat-qr__title')?.textContent?.trim()).toBe('QR de pago por Bs. 1.050,00');
+    expect(ctx.q('.chat-qr__image')?.getAttribute('alt')).toBe('Código QR para pagar Bs. 1.050,00');
+    // Solo la indicación de cómo pagar: la regla de no reembolso es del QR del doctor.
+    expect(
+      [...ctx.root.querySelectorAll('.chat-qr__hint')].map((hint) => hint.textContent?.trim()),
+    ).toEqual(['chatbot.qr.expires']);
+    expect(ctx.q('.chat-qr__btn--primary')?.textContent?.trim()).toBe('chatbot.qr.check');
+    expect(ctx.q('.chat-qr__btn--ghost')?.textContent?.trim()).toBe('chatbot.qr.cancel');
+
+    ctx.q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+    await ctx.render();
+
+    expect(ctx.bubbles().at(-1)?.textContent?.trim()).toBe(
+      '¡Listo! Recibimos tu pago de Bs. 1.050,00. Gracias.',
+    );
+  });
+
+  it('el QR del paciente nunca pasa por los endpoints del doctor ni avisa al panel', async () => {
+    const { q, quotes, finances, render } = await withQr();
+    const settled: ChatActionSettled[] = [];
+    const subscription = TestBed.inject(ChatActionEvents).settled$.subscribe((event) =>
+      settled.push(event),
+    );
+    onTestFinished(() => subscription.unsubscribe());
+    quotes.verifyMyQrCharge.mockReturnValue(of({ status: 'paid', quote: {} }));
+
+    q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+    await render();
+
+    expect(finances.verifyQrCharge).not.toHaveBeenCalled();
+    expect(finances.cancelQrCharge).not.toHaveBeenCalled();
+    expect(settled).toEqual([]);
   });
 
   it('"Ya pagué" verifica ese cobro y, si se pagó, lo marca pagado y agradece', async () => {
@@ -595,7 +669,7 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
     const labels = (root: HTMLElement) =>
       [...root.querySelectorAll('.chat-suggestion')].map((b) => b.textContent?.trim());
 
-    it('con acciones: lo que más pide y «Agendar una cita»', async () => {
+    it('con acciones: lo que más pide y lo que puede dejar listo para confirmar', async () => {
       const { openPanel, root, q } = setup(DOCTOR, false, enabled());
       await openPanel();
 
@@ -604,11 +678,13 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
         'chatbot.suggestions.debts',
         'chatbot.suggestions.payments',
         'chatbot.suggestions.schedule',
+        'chatbot.suggestions.charge',
+        'chatbot.suggestions.record',
       ]);
       expect(q('.chat-suggestions')?.getAttribute('aria-label')).toBe('chatbot.suggestions.label');
     });
 
-    it('sin acciones no ofrece agendar', async () => {
+    it('sin acciones no ofrece agendar, cobrar ni registrar', async () => {
       const { openPanel, root } = setup(DOCTOR);
       await openPanel();
 
@@ -636,21 +712,30 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
       expect(labels(root)).toEqual([]);
     });
 
-    it('«Agendar una cita» deja la frase empezada y el cursor en el campo, sin enviar nada', async () => {
-      const { chatbot, openPanel, root, q, render } = setup(DOCTOR, false, enabled());
-      await openPanel();
+    it.each([
+      ['chatbot.suggestions.schedule', 'chatbot.suggestions.scheduleDraft'],
+      ['chatbot.suggestions.charge', 'chatbot.suggestions.chargeDraft'],
+      ['chatbot.suggestions.record', 'chatbot.suggestions.recordDraft'],
+    ])(
+      '«%s» deja la frase empezada y el cursor en el campo, sin enviar nada',
+      async (label, draft) => {
+        const { chatbot, openPanel, root, q, render } = setup(DOCTOR, false, enabled());
+        await openPanel();
 
-      [...root.querySelectorAll<HTMLButtonElement>('.chat-suggestion')].at(-1)!.click();
-      await render();
+        [...root.querySelectorAll<HTMLButtonElement>('.chat-suggestion')]
+          .find((chip) => chip.textContent?.trim() === label)!
+          .click();
+        await render();
 
-      const field = q<HTMLTextAreaElement>('.chat-panel__input')!;
-      expect(chatbot.send).not.toHaveBeenCalled();
-      expect(field.value).toBe('chatbot.suggestions.scheduleDraft');
-      expect(document.activeElement).toBe(field);
-      expect(field.selectionStart).toBe(field.value.length);
-      // Sigue sin haber escrito nada: los atajos no se van.
-      expect(labels(root)).toHaveLength(4);
-    });
+        const field = q<HTMLTextAreaElement>('.chat-panel__input')!;
+        expect(chatbot.send).not.toHaveBeenCalled();
+        expect(field.value).toBe(draft);
+        expect(document.activeElement).toBe(field);
+        expect(field.selectionStart).toBe(field.value.length);
+        // Sigue sin haber escrito nada: los atajos no se van.
+        expect(labels(root)).toHaveLength(6);
+      },
+    );
 
     it('mientras el asistente responde, un atajo no manda otro mensaje', async () => {
       const { chatbot, openPanel, root, sendMessage } = setup(DOCTOR, false, enabled([proposal()]));
@@ -864,6 +949,216 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
     });
   });
 
+  describe('cobrar con QR', () => {
+    const CHARGE_QR: ChatQrPayment = {
+      type: 'qr_payment',
+      chargeId: 'charge-9',
+      amountBob: 1250,
+      imageBase64: 'iVBORw0KGgoQR',
+      lines: [
+        { treatment: 'Endodoncia (pieza 16)', amountBob: 800 },
+        { treatment: 'Resina simple (pieza 24)', amountBob: 450 },
+      ],
+      origin: 'doctor',
+      payer: 'Ana Rojas',
+    };
+    const CHARGED: ChatActionOutcome = {
+      status: 'done',
+      message: 'QR generado: Bs. 1.250,00 · Ana Rojas',
+      links: [],
+      attachments: [CHARGE_QR],
+    };
+    const QR_TEXTS = {
+      chatbot: {
+        qr: {
+          doctor: {
+            title: 'Cobro a {{payer}}: Bs. {{amount}}',
+            paidMessage: 'Pago registrado: Bs. {{amount}} de {{payer}}.',
+          },
+        },
+      },
+    };
+
+    /** El doctor pidió cobrar, confirmó la tarjeta y el QR quedó a la vista. */
+    async function withChargeQr() {
+      const ctx = await withProposal(
+        proposal({
+          kind: 'qr_charge_create',
+          title: 'Cobro con QR',
+          confirmLabel: 'Generar QR de Bs. 1.250,00',
+        }),
+      );
+      ctx.chatbot.confirmAction.mockReturnValue(of(CHARGED));
+      await ctx.confirm();
+      const qrState = () => ctx.q<HTMLElement>('.chat-qr')?.dataset['state'];
+      const texts = (selector: string) =>
+        [...ctx.root.querySelectorAll(selector)].map((node) => node.textContent?.trim());
+      return { ...ctx, qrState, texts };
+    }
+
+    it('al confirmar, el QR queda como lo último del chat, debajo de la tarjeta ya resuelta', async () => {
+      const { bubbles, status, q, qrState, settled } = await withChargeQr();
+
+      expect(status()).toBe('done');
+      expect(bubbles().at(-1)?.querySelector('.chat-qr')).not.toBeNull();
+      expect(bubbles().at(-2)?.classList.contains('chat-msg--card')).toBe(true);
+      expect(qrState()).toBe('pending');
+      expect(q<HTMLImageElement>('.chat-qr__image')?.getAttribute('src')).toBe(
+        'data:image/png;base64,iVBORw0KGgoQR',
+      );
+      expect(settled).toEqual([{ kind: 'qr_charge_create' }]);
+    });
+
+    it('dice a quién se le cobra y cuánto, qué cubre y que no hay reembolsos', async () => {
+      const { q, texts, render } = await withChargeQr();
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('es', QR_TEXTS);
+      translate.use('es');
+      await render();
+
+      expect(q('.chat-qr__title')?.textContent?.trim()).toBe('Cobro a Ana Rojas: Bs. 1.250,00');
+      expect(texts('.chat-qr__lines li')).toEqual([
+        'Endodoncia (pieza 16): Bs. 800,00',
+        'Resina simple (pieza 24): Bs. 450,00',
+      ]);
+      expect(texts('.chat-qr__hint')).toEqual([
+        'chatbot.qr.doctor.expires',
+        'chatbot.qr.doctor.noRefund',
+      ]);
+      expect(q('.chat-qr__btn--primary')?.textContent?.trim()).toBe('chatbot.qr.doctor.check');
+      expect(q('.chat-qr__btn--ghost')?.textContent?.trim()).toBe('chatbot.qr.doctor.cancel');
+      expect(q('.chat-qr a[download]')).not.toBeNull();
+    });
+
+    it('«Verificar pago» pregunta por ese cobro con el endpoint del doctor; pagado, lo dice y avisa al panel', async () => {
+      const { q, finances, quotes, render, qrState, bubbles, settled } = await withChargeQr();
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('es', QR_TEXTS);
+      translate.use('es');
+      finances.verifyQrCharge.mockReturnValue(of({ status: 'paid', quote: {} }));
+
+      q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+      await render();
+
+      expect(finances.verifyQrCharge).toHaveBeenCalledTimes(1);
+      expect(finances.verifyQrCharge).toHaveBeenCalledWith('charge-9');
+      expect(quotes.verifyMyQrCharge).not.toHaveBeenCalled();
+      expect(qrState()).toBe('paid');
+      expect(q('.chat-qr__image')).toBeNull();
+      expect(bubbles().at(-1)?.textContent?.trim()).toBe(
+        'Pago registrado: Bs. 1.250,00 de Ana Rojas.',
+      );
+      expect(settled).toEqual([{ kind: 'qr_charge_create' }, { kind: 'qr_charge_paid' }]);
+    });
+
+    it('si el pago todavía no llegó, el QR sigue a la vista con el aviso del doctor y el panel no se recarga', async () => {
+      const { q, finances, render, qrState, settled } = await withChargeQr();
+      finances.verifyQrCharge.mockReturnValue(of({ status: 'pending' }));
+
+      q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+      await render();
+
+      expect(qrState()).toBe('waiting');
+      expect(q('.chat-qr__image')).not.toBeNull();
+      expect(q('.chat-qr output')?.textContent?.trim()).toBe('chatbot.qr.doctor.stillPending');
+      expect(settled).toEqual([{ kind: 'qr_charge_create' }]);
+    });
+
+    it('si al verificar el banco ya lo anuló (venció), lo dice', async () => {
+      const { q, finances, render, qrState } = await withChargeQr();
+      finances.verifyQrCharge.mockReturnValue(of({ status: 'cancelled' }));
+
+      q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+      await render();
+
+      expect(qrState()).toBe('cancelled');
+      expect(q('.chat-qr__image')).toBeNull();
+    });
+
+    it('«Anular QR» lo anula con el endpoint del doctor y saca el QR', async () => {
+      const { q, finances, quotes, render, qrState, settled } = await withChargeQr();
+      finances.cancelQrCharge.mockReturnValue(of({ status: 'cancelled' }));
+
+      q<HTMLButtonElement>('.chat-qr__btn--ghost')!.click();
+      await render();
+
+      expect(finances.cancelQrCharge).toHaveBeenCalledWith('charge-9');
+      expect(quotes.cancelMyQrCharge).not.toHaveBeenCalled();
+      expect(qrState()).toBe('cancelled');
+      expect(q('.chat-qr__image')).toBeNull();
+      expect(settled).toEqual([{ kind: 'qr_charge_create' }]);
+    });
+
+    it('si al anular el banco dice que ya estaba pagado, queda pagado y el panel se entera', async () => {
+      const { q, finances, render, qrState, settled } = await withChargeQr();
+      finances.cancelQrCharge.mockReturnValue(of({ status: 'paid', quote: {} }));
+
+      q<HTMLButtonElement>('.chat-qr__btn--ghost')!.click();
+      await render();
+
+      expect(qrState()).toBe('paid');
+      expect(settled).toEqual([{ kind: 'qr_charge_create' }, { kind: 'qr_charge_paid' }]);
+    });
+
+    it('un error al verificar se avisa y deja reintentar', async () => {
+      const { q, finances, render, qrState } = await withChargeQr();
+      finances.verifyQrCharge.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 500 })),
+      );
+
+      q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+      await render();
+
+      expect(qrState()).toBe('error');
+      expect(q('.chat-qr [role="alert"]')).not.toBeNull();
+      expect(q<HTMLButtonElement>('.chat-qr__btn--primary')!.disabled).toBe(false);
+    });
+
+    it('mientras verifica no deja apretar dos veces', async () => {
+      const { q, finances, render } = await withChargeQr();
+      const checking = new Subject<{ status: 'pending' }>();
+      finances.verifyQrCharge.mockReturnValue(checking);
+
+      q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+      await render();
+      q<HTMLButtonElement>('.chat-qr__btn--primary')!.click();
+      q<HTMLButtonElement>('.chat-qr__btn--ghost')!.click();
+
+      expect(finances.verifyQrCharge).toHaveBeenCalledTimes(1);
+      expect(finances.cancelQrCharge).not.toHaveBeenCalled();
+      checking.next({ status: 'pending' });
+      checking.complete();
+    });
+
+    it('si el cobro no se pudo generar, no aparece ningún QR', async () => {
+      const { chatbot, confirm, status, q } = await withProposal(
+        proposal({ kind: 'qr_charge_create', title: 'Cobro con QR' }),
+      );
+      chatbot.confirmAction.mockReturnValue(
+        of({
+          status: 'failed',
+          message: 'El saldo cambió mientras tanto. Pídemelo otra vez. No se guardó nada.',
+          links: [],
+        } satisfies ChatActionOutcome),
+      );
+
+      await confirm();
+
+      expect(status()).toBe('failed');
+      expect(q('.chat-qr')).toBeNull();
+    });
+
+    it('una acción que no deja adjuntos no agrega burbujas', async () => {
+      const { chatbot, confirm, bubbles } = await withProposal();
+      const before = bubbles().length;
+      chatbot.confirmAction.mockReturnValue(of({ ...DONE, attachments: [] }));
+
+      await confirm();
+
+      expect(bubbles()).toHaveLength(before);
+    });
+  });
+
   describe('cuando confirmar o descartar no llega a tener respuesta', () => {
     it('un corte al confirmar deja la tarjeta con el aviso y reintentar funciona', async () => {
       const { chatbot, confirm, status, cardText, settled } = await withProposal();
@@ -1044,7 +1339,7 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
 
       expect(chatbot.clear).toHaveBeenCalledWith('account');
       expect(q('app-chat-action-card')).toBeNull();
-      expect(root.querySelectorAll('.chat-suggestion')).toHaveLength(4);
+      expect(root.querySelectorAll('.chat-suggestion')).toHaveLength(6);
     });
   });
 });

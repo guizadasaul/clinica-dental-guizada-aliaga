@@ -132,7 +132,7 @@ describe('SystemPromptBuilder', () => {
       expect(prompt).toContain(PROPOSES);
       expect(prompt).toContain('nada queda guardado hasta que él lo toca');
       expect(prompt).toContain(
-        'Nunca digas que algo quedó agendado, cancelado ni guardado',
+        'Nunca digas que algo quedó agendado, cancelado, cobrado, registrado ni guardado',
       );
       // El modelo lee esas líneas en el historial, pero no las escribe.
       expect(prompt).toContain('"[Propuesta: ...]"');
@@ -141,6 +141,43 @@ describe('SystemPromptBuilder', () => {
       expect(prompt).not.toContain(NO_CHANGES);
       expect(prompt).not.toContain('Aquí solo consultas');
     });
+
+    it('en su panel cobra con QR, registra tratamientos y cambia el presupuesto con tarjeta; el efectivo sigue en el panel', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const prompt = build(doctor);
+
+      for (const tool of [
+        'propose_qr_charge',
+        'propose_treatment_record',
+        'propose_quote_change',
+      ]) {
+        expect(prompt).toContain(tool);
+      }
+      expect(prompt).toContain('cada tratamiento va por su saldo completo');
+      expect(prompt).toContain(
+        'Solo en el panel, no aquí: cobrar en efectivo, paciente nuevo y la historia clínica',
+      );
+      expect(prompt).not.toContain('registrar un tratamiento, presupuestos');
+    });
+
+    it.each([
+      ['su panel con las acciones apagadas', WEB_SESSION, undefined],
+      ['WhatsApp con el número vinculado', WHATSAPP_LINKED, 'true'],
+      ['WhatsApp con el número del perfil', WHATSAPP_PHONE, 'true'],
+    ] as const)(
+      'donde solo consulta (%s), cobrar, registrar y los presupuestos siguen en el panel',
+      (_where, context, actions) => {
+        if (actions) process.env['CHAT_ACTIONS_ENABLED'] = actions;
+
+        const prompt = builder.build(doctor, NOW, context);
+
+        expect(prompt).toContain(
+          'También solo en el panel: cobrar, registrar un tratamiento, presupuestos, paciente nuevo y la historia clínica',
+        );
+        expect(prompt).not.toContain('propose_qr_charge');
+      },
+    );
 
     // Lo que falló en los evals con el modelo real antes de estas reglas.
     it('en su panel sabe qué pedir y qué no negar', () => {
@@ -339,6 +376,9 @@ describe('SystemPromptBuilder', () => {
   // perfil. Medido 1244 y 1206: la regla que manda los cambios de agenda a
   // agenda_change_link (en staging improvisaba la respuesta) y, aparte, lo
   // que solo se hace en el panel.
+  //
+  // Parte 2: cuando propone, la guía suma cobrar con QR, registrar un
+  // tratamiento y cambiar el presupuesto. Medido 1450 → tope 1500.
   it('la guía del doctor se mantiene compacta en cada canal', () => {
     const tokens = (context: typeof WEB_SESSION) =>
       builder.build(doctor, NOW, context).length / 4;
@@ -348,7 +388,7 @@ describe('SystemPromptBuilder', () => {
     expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1225);
 
     process.env['CHAT_ACTIONS_ENABLED'] = 'true';
-    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1375);
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1500);
     expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1275);
   });
 });

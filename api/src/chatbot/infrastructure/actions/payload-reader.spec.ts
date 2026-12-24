@@ -58,4 +58,78 @@ describe('PayloadReader', () => {
     expect(reader({ walkIn: 'true' }).flag('walkIn')).toBe(false);
     expect(reader({ walkIn: 1 }).flag('walkIn')).toBe(false);
   });
+
+  describe('montos, listas y datos que pueden no existir', () => {
+    it('devuelve cada uno con el tipo que el servicio espera', () => {
+      const r = reader({
+        priceCharged: 250.5,
+        expectedBob: 3480,
+        expectedLineTotal: 0,
+        quoteId: null,
+        lineKey: 'i-1',
+        lineKeys: ['i-1', 'i-2'],
+        teeth: [16, 26],
+        surfaces: ['occlusal'],
+        none: [],
+      });
+
+      expect(r.amount('priceCharged')).toBe(250.5);
+      expect(r.optionalAmount('expectedBob')).toBe(3480);
+      expect(r.optionalAmount('missing')).toBeUndefined();
+      expect(r.nonNegative('expectedLineTotal')).toBe(0);
+      expect(r.nullableString('quoteId')).toBeNull();
+      expect(r.nullableString('lineKey')).toBe('i-1');
+      expect(r.strings('lineKeys')).toEqual(['i-1', 'i-2']);
+      expect(r.integers('teeth')).toEqual([16, 26]);
+      expect(r.optionalStrings('surfaces')).toEqual(['occlusal']);
+      expect(r.optionalStrings('missing')).toBeUndefined();
+      expect(r.integers('none')).toEqual([]);
+    });
+
+    it.each([
+      ['un monto cero', (r: PayloadReader) => r.amount('zero')],
+      ['un monto negativo', (r: PayloadReader) => r.amount('negative')],
+      ['un monto que es texto', (r: PayloadReader) => r.amount('text')],
+      ['un monto infinito', (r: PayloadReader) => r.amount('infinite')],
+      ['un monto que falta', (r: PayloadReader) => r.amount('missing')],
+      [
+        'un monto opcional con otro tipo',
+        (r: PayloadReader) => r.optionalAmount('text'),
+      ],
+      ['un total negativo', (r: PayloadReader) => r.nonNegative('negative')],
+      ['un total que falta', (r: PayloadReader) => r.nonNegative('missing')],
+      ['un total que no es número', (r: PayloadReader) => r.nonNegative('nan')],
+      [
+        'un dato que falta donde se esperaba texto o null',
+        (r: PayloadReader) => r.nullableString('missing'),
+      ],
+      [
+        'un número donde se esperaba texto o null',
+        (r: PayloadReader) => r.nullableString('zero'),
+      ],
+      ['una lista que es texto', (r: PayloadReader) => r.strings('text')],
+      ['una lista con un vacío', (r: PayloadReader) => r.strings('withEmpty')],
+      ['una lista con un número', (r: PayloadReader) => r.strings('mixed')],
+      [
+        'una lista opcional con otro tipo',
+        (r: PayloadReader) => r.optionalStrings('zero'),
+      ],
+      ['piezas que no son una lista', (r: PayloadReader) => r.integers('zero')],
+      ['piezas como texto', (r: PayloadReader) => r.integers('mixed')],
+      ['una pieza con decimales', (r: PayloadReader) => r.integers('decimals')],
+    ])('corta la ejecución ante %s', (_case, read) => {
+      const r = reader({
+        zero: 0,
+        negative: -1,
+        text: '250',
+        infinite: Number.POSITIVE_INFINITY,
+        nan: Number.NaN,
+        withEmpty: ['i-1', ''],
+        mixed: ['16', 26],
+        decimals: [16.5],
+      });
+
+      expect(() => read(r)).toThrow(InvalidActionPayloadError);
+    });
+  });
 });

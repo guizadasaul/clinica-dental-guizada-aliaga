@@ -29,6 +29,7 @@ import {
   noProposalReply,
   qrOnlyReply,
   removeUrls,
+  withoutLinkAnnouncements,
 } from './reply-links';
 import { guardOutput } from './output-guard';
 import type { OutputGuardAction } from './output-guard';
@@ -39,6 +40,12 @@ import type { ChatLocale } from './fallback-reply';
 import type { ToolCallAudit } from './chat-audit.logger';
 
 export const DEFAULT_MAX_TOOL_ITERATIONS = 4;
+/**
+ * Lo que recibe el modelo cuando anuncia una tarjeta que no existe. No viene
+ * del doctor ni se guarda en la conversación: vale solo dentro del turno.
+ */
+export const NO_CARD_YET =
+  '[Sistema] No hay ninguna tarjeta: no llamaste a la herramienta. Si ya tienes los datos, llama ahora a la herramienta propose_ que corresponde; si falta alguno, pregúntalo. No escribas tú "[Propuesta: ...]" ni que hay algo para confirmar.';
 /** Tool calls que se ejecutan por iteración; el resto recibe un error sin ejecutarse. */
 export const MAX_TOOL_CALLS_PER_ITERATION = 3;
 
@@ -95,6 +102,8 @@ interface RunState {
   canPropose: boolean;
   /** La respuesta que dejó escrita una herramienta: con ella termina el turno. */
   finalReply: string | null;
+  /** true si ya se le avisó al modelo que anunció una tarjeta que no existe. */
+  askedForTheCard: boolean;
 }
 
 function errorCodeFor(error: unknown): AgentErrorCode {
@@ -148,6 +157,7 @@ export class AgentRunner {
       iterations: 0,
       canPropose: toolDefinitions.some((tool) => isProposalTool(tool.name)),
       finalReply: null,
+      askedForTheCard: false,
     };
 
     try {
@@ -158,7 +168,17 @@ export class AgentRunner {
           tools: toolDefinitions,
         });
         if (response.toolCalls.length === 0) {
-          return this.finish(response.content, state, input.locale);
+          if (!this.announcesMissingCard(response.content, state)) {
+            return this.finish(response.content, state, input.locale);
+          }
+          // Anunció una tarjeta sin llamar a la herramienta: se le avisa y
+          // tiene una oportunidad más de llamarla (una sola por turno).
+          state.askedForTheCard = true;
+          messages.push(
+            { role: 'assistant', content: response.content },
+            { role: 'user', content: NO_CARD_YET },
+          );
+          continue;
         }
         state.iterations++;
         messages.push({
@@ -242,6 +262,25 @@ export class AgentRunner {
     return result.content;
   }
 
+  /**
+   * true si el modelo escribió que hay una tarjeta para confirmar sin haber
+   * dejado ninguna, y todavía no se le avisó. Visto en los evals: después de
+   * consultar al paciente, escribía la nota de la propuesta en vez de llamar
+   * a la herramienta, y el doctor tenía que pedirlo otra vez.
+   */
+  private announcesMissingCard(
+    content: string | null,
+    state: RunState,
+  ): boolean {
+    return (
+      state.canPropose &&
+      !state.askedForTheCard &&
+      !state.attachments.some(isActionProposal) &&
+      content !== null &&
+      claimsProposal(content)
+    );
+  }
+
   private finish(
     content: string | null,
     state: RunState,
@@ -259,7 +298,7 @@ export class AgentRunner {
     if (state.canPropose && content && claimsProposal(content)) {
       return this.result(noProposalReply(locale), state, null);
     }
-    const reply = content ? removeUrls(content) : '';
+    const reply = this.cleanReply(content, state);
     if (!reply && state.attachments.length > 0) {
       return this.result(qrOnlyReply(locale), state, null);
     }
@@ -277,6 +316,18 @@ export class AgentRunner {
       state.attachments = [];
     }
     return this.result(guarded.reply, state, null, guarded.action);
+  }
+
+  /**
+   * El texto del modelo sin lo que no puede prometer: URLs (los links los
+   * pone el backend) y, si el turno no dejó ningún botón ni tarjeta, las
+   * frases que anuncian uno.
+   */
+  private cleanReply(content: string | null, state: RunState): string {
+    const reply = content ? removeUrls(content) : '';
+    return state.links.length === 0 && state.attachments.length === 0
+      ? withoutLinkAnnouncements(reply)
+      : reply;
   }
 
   private result(

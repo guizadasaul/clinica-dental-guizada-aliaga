@@ -356,7 +356,7 @@
       "guest": "¡Hola! Soy el asistente de la clínica. Puedo contarte horarios, servicios y precios, y ayudarte a reservar una cita.",
       "patient": "¡Hola! Puedes preguntarme por tus citas, tus tratamientos y tu saldo, y pagar con QR aquí mismo.",
       "doctor": "¡Hola! Pregúntame por tu agenda, por un paciente (sus tratamientos y sus pagos), quién te debe o los cobros del día.",
-      "doctorActions": "¡Hola! Pregúntame por tu agenda, por un paciente (sus tratamientos y sus pagos), quién te debe o los cobros del día. También puedo agendar, cambiar o cancelar citas y reservar horarios: nada se guarda hasta que lo confirmes.",
+      "doctorActions": "¡Hola! Pregúntame por tu agenda, por un paciente (sus tratamientos y sus pagos), quién te debe o los cobros del día. También puedo agendar o cambiar citas, cobrar con QR, registrar tratamientos y cambiar presupuestos: nada se guarda hasta que lo confirmes.",
       "admin": "¡Hola! Puedo darte los reportes de la clínica, la agenda del día y los tratamientos más realizados."
     },
     "suggestions": {
@@ -365,7 +365,11 @@
       "debts": "¿Quién me debe?",
       "payments": "Cobros de hoy",
       "schedule": "Agendar una cita",
-      "scheduleDraft": "Agenda a "
+      "scheduleDraft": "Agenda a ",
+      "charge": "Cobrar con QR",
+      "chargeDraft": "Cóbrale con QR a ",
+      "record": "Registrar tratamiento",
+      "recordDraft": "Registra a "
     },
     "errors": {
       "limit": "Alcanzaste el límite de mensajes por ahora. Prueba de nuevo más tarde.",
@@ -400,7 +404,16 @@
       "error": "No pude consultar el pago. Prueba de nuevo.",
       "statusPaid": "Pago recibido",
       "statusCancelled": "Este QR ya no está vigente.",
-      "paidMessage": "¡Listo! Recibimos tu pago de Bs. {{amount}}. Gracias."
+      "paidMessage": "¡Listo! Recibimos tu pago de Bs. {{amount}}. Gracias.",
+      "doctor": {
+        "title": "Cobro a {{payer}}: Bs. {{amount}}",
+        "expires": "Muéstraselo al paciente para que lo escanee desde la app de su banco. Vence en 30 minutos.",
+        "noRefund": "La clínica no realiza reembolsos.",
+        "check": "Verificar pago",
+        "cancel": "Anular QR",
+        "stillPending": "Todavía no llegó el pago. Cuando el paciente confirme en su app, verifica de nuevo.",
+        "paidMessage": "Pago registrado: Bs. {{amount}} de {{payer}}."
+      }
     }
   }
 }

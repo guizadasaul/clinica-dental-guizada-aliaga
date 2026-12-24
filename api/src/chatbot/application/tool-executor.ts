@@ -61,7 +61,7 @@ const NO_DATA_CODES: ReadonlySet<ToolErrorCode> = new Set([
  * modelo real).
  */
 export const NO_DATA_NOTE =
-  'La consulta falló y no trajo ningún dato. Dile que no pudiste consultarlo ahora y que lo intente de nuevo en un momento. No des precios, montos, fechas, horarios ni nombres: no los tienes.';
+  'La consulta falló y no trajo ningún dato. Dile que no pudiste consultarlo ahora y que lo intente de nuevo en unos minutos. No des precios, montos, fechas, horarios ni nombres: no los tienes.';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
