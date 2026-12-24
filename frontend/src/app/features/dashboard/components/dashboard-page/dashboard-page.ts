@@ -59,6 +59,7 @@ const ADMIN_NAV: NavItem[] = [
   HOME,
   { icon: 'stethoscope', label: 'Doctores', path: '/dashboard/doctores' },
   { icon: 'rate_review', label: 'Comentarios', path: '/dashboard/comentarios', badge: 'testimonials' },
+  { icon: 'receipt_long', label: 'Recibos', path: '/dashboard/recibos' },
 ];
 
 const PATIENT_NAV: NavItem[] = [

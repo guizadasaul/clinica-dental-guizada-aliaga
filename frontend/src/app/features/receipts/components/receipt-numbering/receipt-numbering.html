@@ -1,0 +1,91 @@
+<app-page-header
+  title="Recibos"
+  subtitle="Todos los doctores comparten una sola numeración. Los pagos por QR también la usan."
+/>
+
+@if (numbering(); as current) {
+  <dl class="rows">
+    <div class="row" [class.row--open]="editing()">
+      <dt id="row-next-receipt" class="row__label">Próximo recibo</dt>
+      @if (editing()) {
+        <dd class="row__editor">
+          <input
+            id="next-receipt"
+            class="editor__input"
+            [class.editor__input--invalid]="error()"
+            type="text"
+            inputmode="numeric"
+            maxlength="20"
+            autocomplete="off"
+            [value]="draft()"
+            (input)="write($any($event.target).value)"
+            (keydown.enter)="save()"
+            (keydown.escape)="cancel()"
+            [attr.aria-invalid]="error() ? true : null"
+            aria-labelledby="row-next-receipt"
+            aria-describedby="next-receipt-help"
+          />
+          <div id="next-receipt-help" class="editor__help">
+            @if (error(); as message) {
+              <p class="editor__error" role="alert">{{ message }}</p>
+            } @else if (preview(); as label) {
+              <p>
+                El próximo pago saldrá con el <strong>{{ label }}</strong
+                >.
+              </p>
+              @if (goesBack()) {
+                <p>Es menor que el último: se saltan los ya usados.</p>
+              }
+            } @else {
+              <p>Escribe el número que sigue al último recibo en papel.</p>
+            }
+          </div>
+          <div class="editor__actions">
+            <button type="button" class="btn btn--primary" data-action="save" [disabled]="saving()" (click)="save()">
+              {{ saving() ? 'Guardando...' : 'Guardar' }}
+            </button>
+            <button type="button" class="btn" data-action="cancel" [disabled]="saving()" (click)="cancel()">
+              Cancelar
+            </button>
+          </div>
+        </dd>
+      } @else {
+        <dd class="row__value">
+          <span class="row__number">{{ nextLabel() }}</span>
+          @if (saved()) {
+            <span class="row__saved">
+              <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+              Guardado
+            </span>
+          }
+        </dd>
+        <dd class="row__action">
+          <button type="button" class="btn" data-action="edit" (click)="edit()">
+            Cambiar<span class="visually-hidden"> el número del próximo recibo</span>
+          </button>
+        </dd>
+      }
+    </div>
+
+    <div class="row">
+      <dt class="row__label">Último recibo</dt>
+      <dd class="row__value">
+        @if (current.last; as last) {
+          {{ last.number }}
+          <span class="row__note">{{ dateTime(last.issuedAt) }}</span>
+        } @else {
+          Todavía no hay ninguno
+        }
+      </dd>
+    </div>
+  </dl>
+  <p class="note">Los recibos ya emitidos conservan su número.</p>
+  <output class="visually-hidden">{{ saved() ? 'Guardado: el próximo recibo es ' + nextLabel() : '' }}</output>
+} @else if (loadFailed()) {
+  <div class="failed" role="alert">
+    <p>No pudimos cargar la numeración. Revisa tu conexión e inténtalo de nuevo.</p>
+    <button type="button" class="btn" data-action="retry" (click)="load()">Reintentar</button>
+  </div>
+} @else {
+  <p class="note">Cargando la numeración...</p>
+}

@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
 
-/** Panel del administrador: Inicio (con los reportes) · Doctores · Comentarios. */
+/** Panel del administrador: Inicio (con los reportes) · Doctores · Comentarios · Recibos. */
 export const adminRoutes: Routes = [
   {
     path: '',
@@ -26,6 +26,15 @@ export const adminRoutes: Routes = [
     loadComponent: () =>
       import('../../testimonials/components/testimonial-review/testimonial-review').then(
         (c) => c.TestimonialReviewComponent,
+      ),
+  },
+  {
+    path: 'recibos',
+    title: 'Recibos',
+    data: { page: true },
+    loadComponent: () =>
+      import('../../receipts/components/receipt-numbering/receipt-numbering').then(
+        (c) => c.ReceiptNumberingComponent,
       ),
   },
   { path: '**', redirectTo: '' },
