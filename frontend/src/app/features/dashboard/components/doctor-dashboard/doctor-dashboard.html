@@ -1,6 +1,6 @@
 <div class="home">
   <header class="home__head">
-    <p class="home__hello">{{ greeting() }}, {{ greetingName() }} · {{ dateText() }}</p>
+    <p class="home__hello">{{ hello() }}</p>
     @if (headline(); as title) {
       <h1 #heading class="home__title" tabindex="-1">
         {{ title.lead }}

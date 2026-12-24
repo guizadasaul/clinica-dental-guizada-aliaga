@@ -1,599 +1,192 @@
-@use 'breakpoints' as bp;
+@use 'panel';
 @use 'responsive' as rsp;
 
-.admin-doctors {
+// La lista de doctores: la misma tabla que «Pacientes» del doctor.
+
+:host {
+  display: block;
+  font-family: var(--font-body);
+}
+
+.doctors {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
+}
 
-  &__header-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
+.doctors__new {
+  @extend %panel-button-primary;
+}
 
-  &__loading {
-    font-family: var(--font-body);
-    color: var(--color-text-muted);
-  }
+.doctors__muted {
+  margin: 0;
+  color: var(--color-text-muted);
+}
 
-  &__banner {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-lg);
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
+.doctors__failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-error);
 
-    .material-symbols-outlined {
-      font-size: 1.125rem;
-    }
-
-    &--success {
-      background: var(--color-success-light);
-      color: #16a34a;
-    }
-
-    &--error {
-      background: var(--color-warning-light);
-      color: #b91c1c;
-    }
-  }
-
-  &__table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-xl);
-  }
-
-  &__table {
-    width: 100%;
-    border-collapse: collapse;
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
-
-    thead tr {
-      background: var(--color-surface-dim);
-      border-bottom: 1px solid var(--color-border);
-    }
-
-    th {
-      padding: var(--space-3) var(--space-4);
-      text-align: left;
-      font-weight: 700;
-      font-size: var(--font-size-xs);
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
-      color: var(--color-text-muted);
-      white-space: nowrap;
-    }
-  }
-
-  &__row {
-    border-bottom: 1px solid var(--color-surface-dim);
-    transition: background var(--transition-fast);
-
-    &:last-child {
-      border-bottom: none;
-    }
-
-    &:hover {
-      background: var(--color-surface-dim);
-    }
-  }
-
-  &__cell {
-    padding: var(--space-4);
-    color: var(--color-text);
-    vertical-align: middle;
-
-    &--name {
-      font-weight: 600;
-    }
-
-    &--actions {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      white-space: nowrap;
-    }
-  }
-
-  &__avatar-wrap {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  &__avatar {
-    width: 2rem;
-    height: 2rem;
-    border-radius: 50%;
-    background: var(--color-primary-subtle);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-
-    .material-symbols-outlined {
-      font-size: 1rem;
-      color: var(--color-primary-dark);
-    }
-  }
-
-  &__badge {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-full);
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-
-    &--active {
-      background: var(--color-success-light);
-      color: #16a34a;
-    }
-
-    &--inactive {
-      background: var(--color-gray-100);
-      color: var(--color-gray-500);
-    }
-
-    &--pending {
-      background: #fef3c7;
-      color: #b45309;
-    }
-  }
-
-  &__hint {
+  p {
     margin: 0;
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-  }
-
-  &__confirm {
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    color: var(--color-text-muted);
-  }
-
-  &__btn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    padding: var(--space-2) var(--space-3);
-    border: 1.5px solid var(--color-primary);
-    border-radius: var(--radius-lg);
-    background: var(--color-primary);
-    color: #fff;
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    font-weight: 700;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background var(--transition-fast), border-color var(--transition-fast);
-
-    .material-symbols-outlined {
-      font-size: 1rem;
-    }
-
-    &:hover {
-      background: var(--color-primary-dark);
-      border-color: var(--color-primary-dark);
-    }
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: default;
-    }
-
-    &--ghost {
-      background: #fff;
-      color: var(--color-text-muted);
-      border-color: var(--color-border);
-
-      &:hover {
-        background: var(--color-surface-dim);
-        border-color: var(--color-gray-300);
-        color: var(--color-text);
-      }
-    }
-
-    &--invite {
-      background: #fff;
-      color: #b45309;
-      border-color: #f59e0b;
-
-      &:hover {
-        background: #fef3c7;
-        border-color: #f59e0b;
-      }
-    }
-
-    &--danger {
-      background: #dc2626;
-      border-color: #dc2626;
-
-      &:hover {
-        background: #b91c1c;
-        border-color: #b91c1c;
-      }
-    }
-
-    &--outline {
-      background: #fff;
-      color: var(--color-primary-dark);
-      border-color: var(--color-primary);
-
-      &:hover {
-        background: var(--color-primary-subtle);
-      }
-    }
-  }
-
-  &__icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    flex-shrink: 0;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: #fff;
-    color: var(--color-text-muted);
-    cursor: pointer;
-    transition: background var(--transition-fast), color var(--transition-fast);
-
-    .material-symbols-outlined {
-      font-size: 1.125rem;
-    }
-
-    &:hover {
-      background: var(--color-surface-dim);
-      color: #b91c1c;
-    }
-
-    // Celular: 44 px para tocar sin errar (el ícono queda igual).
-    @include rsp.tap-target;
-  }
-
-  &__empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    padding: var(--space-12);
-    color: var(--color-gray-400);
-    border: 1.5px dashed var(--color-border);
-    border-radius: var(--radius-xl);
-    font-family: var(--font-body);
-  }
-
-  &__empty-icon {
-    font-size: 3rem;
-  }
-
-  // ─── Form panel ────────────────────────────────────────────────────────────
-
-  &__form-panel {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    background: #fff;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-xl);
-    padding: var(--space-6);
-    max-width: 640px;
-  }
-
-  &__form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  &__field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-
-    label,
-    .admin-doctors__label {
-      font-family: var(--font-body);
-      font-size: var(--font-size-xs);
-      font-weight: 700;
-      color: var(--color-text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.02em;
-    }
-
-    input[type='text'],
-    input[type='email'],
-    input[type='number'],
-    textarea {
-      padding: var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-lg);
-      font-family: var(--font-body);
-      font-size: var(--font-size-sm);
-      outline: none;
-      background: #fff;
-      box-sizing: border-box;
-      transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-
-      &:focus {
-        border-color: var(--color-primary);
-        box-shadow: 0 0 0 3px rgb(232 152 88 / 0.15);
-      }
-    }
-
-    textarea {
-      resize: vertical;
-    }
-  }
-
-  &__input--error {
-    border-color: #dc2626 !important;
-  }
-
-  &__field-error {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    color: #dc2626;
-  }
-
-  &__field--schedule {
-    gap: var(--space-3);
-  }
-
-  &__schedule-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  &__schedule-empty {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-
-  &__schedule-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  &__schedule-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-
-    select,
-    input[type='time'] {
-      padding: var(--space-2) var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-lg);
-      font-family: var(--font-body);
-      font-size: var(--font-size-sm);
-      background: #fff;
-    }
-  }
-
-  &__form-actions {
-    display: flex;
-    justify-content: flex-end;
-    padding-top: var(--space-2);
-
-    // En el celular el formulario es largo: "Guardar" queda pegado abajo,
-    // encima de la barra de navegación, sin tener que bajar hasta el final.
-    @media (max-width: 767px) {
-      position: sticky;
-      bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-2));
-      z-index: 2;
-      padding: var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-xl);
-      background: #fff;
-      box-shadow: var(--shadow-md);
-
-      button {
-        flex: 1;
-        min-height: 48px;
-      }
-    }
-  }
-
-  &__titles {
-    display: flex;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0 0 var(--space-2);
-    padding: 0;
-    border: 0;
-  }
-
-  &__title-chip {
-    min-width: 64px;
-    min-height: 40px;
-    padding: 0 var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-full);
-    background: #fff;
-    color: var(--color-text);
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    cursor: pointer;
-
-    &[aria-pressed='true'] {
-      border-color: var(--color-primary);
-      background: var(--color-primary-light);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--color-primary-dark);
-      outline-offset: 2px;
-    }
-  }
-
-  &__switch {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: #fff;
-    cursor: pointer;
-
-    input {
-      flex-shrink: 0;
-      width: 20px;
-      height: 20px;
-      margin-top: 2px;
-      accent-color: var(--color-primary-dark);
-    }
-
-    span {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      font-size: var(--font-size-sm);
-    }
-
-    small {
-      color: var(--color-text-muted);
-    }
-  }
-
-  &__doctor-select {
-    max-width: 24rem;
-  }
-
-  // ─── Vista de detalle (agenda/pacientes de un doctor, CLI-64) ──────────────
-
-  &__detail {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-  }
-
-  &__colors {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  &__color-swatch {
-    width: 28px;
-    height: 28px;
-    border: 2px solid transparent;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 2px #fff;
-    cursor: pointer;
-
-    &--active {
-      border-color: var(--color-text);
-    }
-  }
-
-  &__color-input {
-    width: 36px;
-    height: 28px;
-    padding: 0;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: transparent;
-    cursor: pointer;
-  }
-
-  &__tabs {
-    display: inline-flex;
-    align-self: flex-start;
-    background: var(--color-surface-dim);
-    border-radius: var(--radius-full);
-    padding: var(--space-1);
-    gap: var(--space-1);
-  }
-
-  &__tab {
-    padding: var(--space-2) var(--space-4);
-    border: none;
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--color-text-muted);
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    cursor: pointer;
-    transition: background var(--transition-fast), color var(--transition-fast);
-
-    &--active {
-      background: #fff;
-      color: var(--color-text);
-      box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
-    }
   }
 }
 
-// ─── Celular y tablet (CLI-251) ──────────────────────────────────────────────
-// La tabla medía 1119 px: debajo de 1024 px cada doctor es una tarjeta, con
-// las acciones abajo (mismo patrón que la lista de pacientes).
+.doctors__table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: #fff;
 
-.admin-doctors__table {
+  @media (max-width: 1023px) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+}
+
+.doctors__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+
+  th {
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-dim);
+    text-align: left;
+    font-weight: 700;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+
+  .doctors__head--actions {
+    text-align: right;
+  }
+
+  // Con el menú lateral, en una tablet la tabla tampoco entra.
   @include rsp.table-cards(lg);
 }
 
-@include bp.down(lg) {
-  .admin-doctors__table-wrap {
-    overflow: visible;
-    border: 0;
-    border-radius: 0;
-  }
+.doctors__row + .doctors__row {
+  border-top: 1px solid var(--color-surface-dim);
 
-  .admin-doctors__cell--name {
-    padding-bottom: var(--space-2);
-    font-size: var(--font-size-base);
-    text-align: left;
-  }
-
-  // Un email largo se parte en vez de empujar la tarjeta.
-  .admin-doctors__cell--email {
-    overflow-wrap: anywhere;
-  }
-
-  .admin-doctors__cell--actions {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--color-surface-dim);
-  }
-
-  .admin-doctors__btn {
-    flex: 1 1 auto;
-    justify-content: center;
-    min-height: 44px;
+  @media (max-width: 1023px) {
+    border-top: 1px solid var(--color-border);
   }
 }
 
-// Celular: los círculos de color de "Editar" medían 28 px.
-@include bp.down(md) {
-  .admin-doctors__color-swatch {
-    width: 2.5rem;
-    height: 2.5rem;
+.doctors__cell {
+  padding: var(--space-3) var(--space-4);
+  vertical-align: middle;
+  color: var(--color-text);
+}
+
+.doctors__cell--who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+// El anillo es el color con el que el doctor aparece en la agenda.
+.doctors__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin: 3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--agenda-color, var(--color-primary));
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+}
+
+.doctors__who,
+.doctors__contact {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.doctors__name {
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary);
+  text-underline-offset: 3px;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+}
+
+.doctors__sub {
+  color: var(--color-text-muted);
+}
+
+.doctors__badge {
+  display: inline-flex;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-var);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.doctors__badge--active {
+  background: var(--color-success-light);
+  color: #166534;
+}
+
+.doctors__badge--pending {
+  background: var(--color-warning-light);
+  color: #92400e;
+}
+
+.doctors__cell--actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.doctors__btn {
+  @extend %panel-button;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-3);
+}
+
+.doctors__btn--primary {
+  @extend %panel-button-primary;
+}
+
+// En tarjetas (celular y tablet): quién es arriba, los botones abajo a lo ancho.
+@media (max-width: 1023px) {
+  .doctors__table .doctors__cell--who {
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .doctors__cell--actions {
+    flex-wrap: wrap;
+    padding-top: var(--space-3);
+    white-space: normal;
+  }
+
+  .doctors__btn {
+    flex: 1;
+    margin-left: 0;
+  }
+
+  .doctors__btn--primary {
+    flex-basis: 100%;
   }
 }

@@ -137,7 +137,7 @@ describe('DashboardPageComponent', () => {
 
   it.each([
     ['odontologist', ['Inicio', 'Agenda', 'Pacientes', 'Finanzas'], 'Mi perfil'],
-    ['admin', ['Inicio', 'Doctores', 'Comentarios', 'Recibos'], 'Administrador'],
+    ['admin', ['Inicio', 'Agenda', 'Doctores', 'Comentarios', 'Recibos'], 'Administrador'],
     ['patient', ['Inicio', 'Citas', 'Tratamientos', 'Pagos', 'Mis datos'], 'Paciente'],
   ] as const)('con rol %s, el menú lateral y la barra inferior tienen los mismos destinos', async (role, items, label) => {
     const { root, labels } = await setup({ role });

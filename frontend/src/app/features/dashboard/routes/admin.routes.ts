@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
 
-/** Panel del administrador: Inicio (con los reportes) · Doctores · Comentarios · Recibos. */
+/** Panel del administrador: Inicio (con los reportes) · Agenda · Doctores · Comentarios · Recibos. */
 export const adminRoutes: Routes = [
   {
     path: '',
@@ -12,10 +12,20 @@ export const adminRoutes: Routes = [
   // Reportes se unió con el inicio: los enlaces viejos llevan ahí.
   { path: 'reportes', redirectTo: '' },
   {
+    path: 'agenda',
+    title: 'Agenda',
+    data: { page: true },
+    loadComponent: () =>
+      import('../../admin/components/admin-agenda/admin-agenda').then((c) => c.AdminAgendaComponent),
+  },
+  {
     path: 'doctores',
     title: 'Doctores',
     data: { page: true },
     canDeactivate: [unsavedChangesGuard],
+    // La lista, la ficha y el alta son la misma ruta con otra ?vista=: así el
+    // Atrás del navegador también pregunta antes de perder lo escrito.
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
     loadComponent: () =>
       import('../../admin/components/admin-doctors/admin-doctors').then((c) => c.AdminDoctorsComponent),
   },

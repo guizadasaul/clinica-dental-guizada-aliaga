@@ -1,9 +1,9 @@
 <div class="patients-list">
   <div class="patients-list__header">
-    <app-page-header
-      title="Pacientes"
-      [subtitle]="filtered().length + (filtered().length === 1 ? ' paciente' : ' pacientes')"
-    />
+    <!-- Dentro de la ficha de un doctor el título ya está: solo va la cantidad, junto a la búsqueda. -->
+    @if (!forcedDoctorId()) {
+      <app-page-header title="Pacientes" [subtitle]="countText()" />
+    }
     <div class="patients-list__search-row">
       <div class="patients-list__search-wrap">
         <span class="material-symbols-outlined patients-list__search-icon">search</span>
@@ -17,6 +17,9 @@
           (input)="onFilter($any($event.target).value)"
         />
       </div>
+      @if (forcedDoctorId()) {
+        <p class="patients-list__count">{{ countText() }}</p>
+      }
       @if (!readOnly()) {
         <button type="button" class="patients-list__new-btn" (click)="newPatient.emit()">
           <span class="material-symbols-outlined" aria-hidden="true">person_add</span>

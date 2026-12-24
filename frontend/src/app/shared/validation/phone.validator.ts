@@ -1,7 +1,7 @@
 // Espejo de api/src/shared/validators/phone.validator.ts (E164_RE) — cambiar los dos
 // juntos. La validación de "¿es un número real?" no usa una tabla a mano: se apoya en
 // libphonenumber-js (isValidPhoneNumber / validatePhoneNumberLength), igual que el backend.
-import {
+import parsePhoneNumberFromString, {
   getCountryCallingCode,
   isValidPhoneNumber,
   validatePhoneNumberLength,
@@ -58,4 +58,17 @@ export function validateNationalPhone(national: string, country: CountryCode): N
 /** Indicativo de marcación del país, ej. "591" para BO. */
 export function callingCodeFor(country: CountryCode): string {
   return getCountryCallingCode(country);
+}
+
+/** "" (aún no tocó el campo) o "+591" (solo el indicativo): no hay un número cargado. */
+export function isBareCallingCode(e164: string): boolean {
+  return e164 === '' || /^\+\d{1,3}$/.test(e164);
+}
+
+/** "+59171234567" → "+591 71234567"; si no se puede leer, tal cual llegó. */
+export function formatPhone(phone: string | null): string | null {
+  if (!phone) {
+    return null;
+  }
+  return parsePhoneNumberFromString(phone)?.formatInternational() ?? phone;
 }

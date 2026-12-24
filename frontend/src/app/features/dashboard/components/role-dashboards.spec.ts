@@ -58,9 +58,23 @@ describe('PatientDashboardComponent', () => {
   });
 
   it('en el inicio saluda por el primer nombre, o como "Paciente" si no hay nombre', () => {
-    expect(setup().root.textContent).toContain('Ana');
+    const hello = (root: HTMLElement) => root.querySelector('.patient__hello')?.textContent;
+    expect(hello(setup().root)).toContain(', Ana · ');
     TestBed.resetTestingModule();
-    expect(setup({ name: null }).root.textContent).toContain('Paciente');
+    expect(hello(setup({ name: null }).root)).toContain(', Paciente · ');
+  });
+
+  it('el titular dice cuándo es la próxima cita; mientras carga no dice nada', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-24T13:00:00Z'));
+    const title = (root: HTMLElement) => root.querySelector('h1');
+    const { root } = setup({ upcoming: of([cita('a', '2026-09-29T14:00:00.000Z')]) });
+    expect(title(root)?.textContent).toBe('Tu próxima cita es el martes 29 de septiembre a las 10:00.');
+    TestBed.resetTestingModule();
+    expect(title(setup().root)?.textContent).toBe('No tienes citas programadas.');
+    TestBed.resetTestingModule();
+    expect(title(setup({ upcoming: NEVER }).root)?.getAttribute('aria-busy')).toBe('true');
+    vi.useRealTimers();
   });
 
   // CLI-209: sin accesos rápidos, sin "Tratamientos activos" ni "Solicitar cita".
@@ -110,7 +124,7 @@ describe('PatientDashboardComponent', () => {
     it('sin citas ofrece pedirla por WhatsApp, con su nombre', () => {
       const { root } = setup();
 
-      expect(root.querySelector('.patient-empty')?.textContent).toContain('No tienes citas programadas');
+      expect(root.querySelector('.patient-empty')?.textContent).toContain('Pide tu cita por WhatsApp');
       const request = root.querySelector<HTMLAnchorElement>('.patient-empty .patient__cta')!;
       expect(request.textContent).toContain('Pedir cita');
       expect(new URL(request.href).searchParams.get('text')).toBe('Hola, soy Ana Pérez. Quiero pedir una cita.');
@@ -164,8 +178,7 @@ describe('PatientDashboardComponent', () => {
       });
 
       expect(kpi(root, 1).querySelector('.kpi__value')?.textContent).toContain('Bs. 700,00');
-      // Si debe algo, el saldo se marca y la acción es pagar.
-      expect(kpi(root, 1).classList).toContain('kpi--owes');
+      // Si debe algo, la acción es pagar.
       const pay = root.querySelector<HTMLAnchorElement>('.patient__cta--pay')!;
       expect(pay.textContent).toContain('Pagar');
       expect(pay.getAttribute('href')).toBe('/dashboard/pagos');
@@ -248,7 +261,8 @@ describe('PatientDashboardComponent', () => {
     [21, 'Buenas noches'],
   ])('a las %i h saluda con "%s"', (hour, greeting) => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 8, 24, hour));
+    // En hora de Bolivia (UTC-4), esté donde esté el aparato.
+    vi.setSystemTime(new Date(Date.UTC(2026, 8, 24, hour + 4)));
 
     expect(setup().root.textContent).toContain(greeting);
     vi.useRealTimers();
@@ -270,12 +284,14 @@ describe('AdminDashboardComponent', () => {
     options: {
       name?: string | null;
       pending?: number | null;
+      pendingFailed?: boolean;
       doctors?: Observable<AdminDoctorSummary[]>;
       query?: Record<string, string>;
     } = {},
   ) {
     const testimonials = {
       pendingCount: signal<number | null>(options.pending === undefined ? 2 : options.pending),
+      pendingFailed: signal(options.pendingFailed ?? false),
       refreshPendingCount: vi.fn(),
     };
     TestBed.configureTestingModule({
@@ -312,37 +328,42 @@ describe('AdminDashboardComponent', () => {
     return { fixture, root, testimonials, reports };
   }
 
+  const title = (root: HTMLElement) => root.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim();
+  const links = (root: HTMLElement) =>
+    [...root.querySelectorAll('.admin__link')].map((l) => [l.textContent, l.getAttribute('href')]);
+
   it('saluda por el primer nombre, o como "Administrador"', () => {
-    expect(setup().root.textContent).toContain('Marylu');
+    expect(setup().root.querySelector('.admin__hello')?.textContent).toContain(', Marylu · ');
     TestBed.resetTestingModule();
-    expect(setup({ name: null }).root.textContent).toContain('Administrador');
+    expect(setup({ name: null }).root.querySelector('.admin__hello')?.textContent).toContain(', Administrador · ');
   });
 
-  it('"Para revisar" cuenta los comentarios pendientes y los doctores sin registrarse (sin los dados de baja)', () => {
+  it('el titular dice lo pendiente y lleva a resolverlo (sin contar a los dados de baja)', () => {
     const { root, testimonials } = setup();
 
     expect(testimonials.refreshPendingCount).toHaveBeenCalled();
-    const items = [...root.querySelectorAll<HTMLAnchorElement>('.admin__review-item')];
-    expect(items.map((i) => i.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-      '2 comentarios por revisar chevron_right',
-      '1 doctor sin registrarse chevron_right',
+    expect(title(root)).toBe('Hay dos comentarios por revisar. Un doctor todavía no se registra.');
+    expect(links(root)).toEqual([
+      ['Revisar comentarios', '/dashboard/comentarios'],
+      ['Enviar invitación', '/dashboard/doctores?vista=invitar&doctor=a'],
     ]);
-    expect(items[0].getAttribute('href')).toBe('/dashboard/comentarios');
-    expect(items[1].getAttribute('href')).toBe('/dashboard/doctores');
   });
 
-  it('con todo al día lo dice en una línea', () => {
+  it('con todo al día lo dice, sin enlaces', () => {
     const { root } = setup({ pending: 0, doctors: of([doctor('b', {})]) });
 
-    expect(root.querySelector('.admin__review-list')).toBeNull();
-    expect(root.querySelector('.admin__clear')?.textContent).toContain('Nada pendiente');
+    expect(title(root)).toContain('Estás al día.');
+    expect(links(root)).toEqual([]);
   });
 
-  it('mientras carga, o si falla, muestra un guion en vez de un número', () => {
-    const { root } = setup({ pending: null, doctors: throwError(() => new Error('500')) });
-
-    const counts = [...root.querySelectorAll('.admin__review-count')].map((c) => c.textContent?.trim());
-    expect(counts).toEqual(['—', '—']);
+  it('mientras carga no adelanta nada; si algo falla, no dice que está al día', () => {
+    const loading = setup({ pending: 0, doctors: NEVER });
+    expect(loading.root.querySelector('h1')?.getAttribute('aria-busy')).toBe('true');
+    TestBed.resetTestingModule();
+    expect(setup({ pending: null, doctors: of([]) }).root.querySelector('h1')?.getAttribute('aria-busy')).toBe('true');
+    TestBed.resetTestingModule();
+    const failed = setup({ pending: null, pendingFailed: true, doctors: throwError(() => new Error('500')) });
+    expect(title(failed.root)).toBe('Así va la clínica.');
   });
 
   it('los reportes van incrustados, con los filtros de la URL', () => {
@@ -370,7 +391,8 @@ describe('AdminDashboardComponent', () => {
     [21, 'Buenas noches'],
   ])('a las %i h saluda con "%s"', (hour, greeting) => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 8, 24, hour));
+    // En hora de Bolivia (UTC-4), esté donde esté el aparato.
+    vi.setSystemTime(new Date(Date.UTC(2026, 8, 24, hour + 4)));
 
     expect(setup().root.textContent).toContain(greeting);
     vi.useRealTimers();

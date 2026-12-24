@@ -263,8 +263,8 @@ export class DoctorAgendaComponent implements OnInit {
    * En /dashboard/agenda (data.syncUrl de la ruta) el día y la cita abierta
    * van en la URL: recargar deja el mismo día y Atrás cierra la cita. Desde
    * el inicio o la ficha llegan ?reprogramar= (una cita) o ?agendar= (un
-   * paciente) para elegir el horario directo. Embebida en el panel del admin
-   * no toca la URL.
+   * paciente) para elegir el horario directo. El administrador la usa para
+   * que el día quede en la suya.
    */
   readonly syncUrl = input(false);
   readonly dia = input<string | undefined>(undefined);
@@ -294,10 +294,10 @@ export class DoctorAgendaComponent implements OnInit {
   );
   protected readonly showScopeToggle = computed(() => !this.readOnly() && !this.allDoctors());
   protected readonly title = computed(() => {
-    if (this.effectiveScope() === 'all') {
-      return 'Agenda común';
+    if (this.readOnly()) {
+      return 'Agenda';
     }
-    return this.readOnly() ? 'Agenda' : 'Mi agenda';
+    return this.effectiveScope() === 'all' ? 'Agenda común' : 'Mi agenda';
   });
 
   // Grilla horaria de 24 horas, de 00:00 a 24:00, en franjas de 30 min (igual

@@ -1,4 +1,4 @@
-import { EMAIL_RE, normalizeEmail, isValidEmail } from './email.validator';
+import { EMAIL_RE, emailFormatError, normalizeEmail, isValidEmail } from './email.validator';
 
 describe('EMAIL_RE / isValidEmail', () => {
   it('rechaza un TLD de una sola letra', () => {
@@ -31,5 +31,13 @@ describe('EMAIL_RE / isValidEmail', () => {
 describe('normalizeEmail', () => {
   it('recorta y pasa a minúsculas', () => {
     expect(normalizeEmail('  Maria@Correo.COM  ')).toBe('maria@correo.com');
+  });
+});
+
+describe('emailFormatError', () => {
+  it('solo se queja de lo mal escrito; vacío no es un error', () => {
+    expect(emailFormatError('  ')).toBeNull();
+    expect(emailFormatError('ana@example.com')).toBeNull();
+    expect(emailFormatError('ana')).toContain('Revisa el correo');
   });
 });

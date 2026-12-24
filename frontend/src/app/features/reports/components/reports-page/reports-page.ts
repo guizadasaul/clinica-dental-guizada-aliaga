@@ -40,7 +40,6 @@ import {
   financialByDoctorOption,
   formatMoney,
   occupancyOption,
-  statusDonutOption,
   statusTotals,
   topTreatmentsOption,
   CHART_STATUSES,
@@ -204,7 +203,6 @@ export class ReportsPageComponent implements OnInit {
   protected readonly weekly = computed(() => (this.trends()?.days.length ?? 0) !== this.buckets().length);
 
   protected readonly appointmentsByDay = computed(() => appointmentsByDayOption(this.buckets()));
-  protected readonly statusDonut = computed(() => statusDonutOption(this.totals()));
   protected readonly occupancy = computed(() => occupancyOption(this.doctorRows()));
   protected readonly topTreatmentsChart = computed(() => topTreatmentsOption(this.topTreatments() ?? []));
   protected readonly collectedByDay = computed(() => collectedByDayOption(this.buckets()));
@@ -369,7 +367,7 @@ export class ReportsPageComponent implements OnInit {
       if (requestId !== this.requestId) {
         return;
       }
-      this.error.set('No se pudieron cargar los reportes. Revisa tu conexión e intenta de nuevo.');
+      this.error.set('No se pudieron cargar los reportes. Revisa tu conexión e inténtalo de nuevo.');
       this.operationalReport.set(null);
       this.financialReport.set(null);
     } finally {

@@ -1,87 +1,54 @@
 @use 'panel';
 
+// Inicio del administrador: el mismo encabezado que el del doctor y, debajo,
+// las cifras de la clínica.
+
 .admin {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  max-width: 1200px;
+  max-width: 1120px;
   padding: var(--space-8) var(--space-8) var(--space-12);
 
   @media (max-width: 767px) {
     gap: var(--space-6);
-    padding: var(--space-6) var(--space-4) var(--space-10);
+    padding: var(--space-5) var(--space-4) var(--space-10);
   }
+}
+
+.admin__head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.admin__hello {
+  @extend %home-hello;
 }
 
 .admin__title {
-  @include panel.screen-title;
+  @extend %home-title;
 }
 
-.admin__review {
+.admin__title-rest {
+  @extend %home-title-rest;
+}
+
+.admin__title--loading {
+  @extend %home-title-loading;
+}
+
+.admin__title-bar {
+  @extend %home-title-bar;
+}
+
+.admin__actions {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
 }
 
-.admin__review-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  @media (max-width: 640px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-// Cada pendiente se toca y lleva a su lista.
-.admin__review-item {
-  @include panel.surface;
-  @extend %press;
-
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 64px;
-  padding: var(--space-3) var(--space-4);
-  color: var(--color-text);
-  text-decoration: none;
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
-    outline-offset: 2px;
-  }
-}
-
-.admin__review-count {
-  min-width: 2ch;
-  font-family: var(--font-headline);
-  font-size: var(--font-size-2xl);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text);
-}
-
-.admin__review-label {
-  flex: 1;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-}
-
-.admin__review-go {
-  color: var(--color-text-muted);
-}
-
-.admin__clear {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-
-  .material-symbols-outlined {
-    color: #166534;
-  }
+.admin__link {
+  @extend %action-link;
 }

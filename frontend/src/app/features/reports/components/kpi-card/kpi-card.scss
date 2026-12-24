@@ -5,82 +5,53 @@
 .kpi-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  height: 100%;
-  padding: var(--space-5);
-  background: #fff;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  box-sizing: border-box;
-
-  &__top {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: var(--space-2);
-  }
+  gap: var(--space-1);
+  font-family: var(--font-body);
 
   &__label {
-    // Reserva dos líneas: los valores quedan alineados aunque alguna etiqueta se parta.
-    min-height: 2.6em;
-    line-height: 1.3;
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    font-weight: 700;
+    margin: 0;
+    font-size: var(--font-size-sm);
     color: var(--color-text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
 
-  &__icon {
-    font-size: 20px;
-    color: var(--color-tertiary);
-    background: rgb(0 104 121 / 0.08);
-    border-radius: var(--radius-lg);
-    padding: var(--space-1);
-  }
-
+  // El monto nunca se parte: "Bs." y la cifra van juntos.
   &__value {
     margin: 0;
     font-family: var(--font-headline);
     font-size: var(--font-size-2xl);
-    font-weight: 700;
-    color: var(--color-text);
-    line-height: 1.1;
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--color-text);
+
+    @media (max-width: 767px) {
+      font-size: var(--font-size-xl);
+    }
   }
 
   &__delta,
   &__hint {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
     gap: var(--space-1);
     margin: 0;
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
+    font-size: var(--font-size-sm);
     color: var(--color-text-muted);
+  }
+
+  &__delta {
+    font-weight: 600;
 
     .material-symbols-outlined {
-      font-size: 16px;
+      font-size: 1.125rem;
     }
   }
 
-  &__hint {
-    font-weight: 400;
-  }
-
   &__delta--good {
-    color: #15803d;
+    color: #166534;
   }
 
   &__delta--bad {
     color: var(--color-error);
-  }
-
-  &__delta-hint {
-    font-weight: 400;
-    color: var(--color-text-muted);
   }
 }

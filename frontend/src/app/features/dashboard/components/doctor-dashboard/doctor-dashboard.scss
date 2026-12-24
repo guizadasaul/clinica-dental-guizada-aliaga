@@ -1,3 +1,5 @@
+@use 'panel';
+
 // ─── Inicio del doctor: el día del sillón ────────────────────────────────────
 // Responde "¿con quién estoy y cómo viene mi día?": el titular, la franja de
 // hoy y, debajo, el paciente elegido junto a lo pendiente y la semana. Plano
@@ -30,20 +32,11 @@
 }
 
 .home__hello {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  @extend %home-hello;
 }
 
 .home__title {
-  margin: 0;
-  font-family: var(--font-headline);
-  font-size: var(--font-size-3xl);
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  color: var(--color-text);
-  text-wrap: balance;
+  @extend %home-title;
 
   // Recibe el foco cuando un "Reintentar" carga y su botón desaparece.
   &:focus-visible {
@@ -51,36 +44,18 @@
     outline-offset: 4px;
     border-radius: var(--radius-md);
   }
-
-  @media (max-width: 767px) {
-    font-size: var(--font-size-2xl);
-  }
 }
 
-// La segunda frase del titular, más suave.
 .home__title-rest {
-  color: var(--color-text-muted);
+  @extend %home-title-rest;
 }
 
-// Mientras carga: dos barras del alto de la línea, una por frase. Como el
-// titular, van seguidas en escritorio y una debajo de la otra en el celular,
-// para que la franja no salte cuando llega el texto.
 .home__title--loading {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  width: 100%;
+  @extend %home-title-loading;
 }
 
 .home__title-bar {
-  display: block;
-  width: min(20rem, 100%);
-  height: 1.15em;
-  border-radius: var(--radius-md);
-  background: var(--color-surface-dim);
-  // Deja ver el fondo entre renglones, como el interlineado del texto.
-  background-clip: content-box;
-  padding-block: 0.1em;
+  @extend %home-title-bar;
 }
 
 .home__title-bar--short {
@@ -122,36 +97,7 @@
 }
 
 .home__button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: #fff;
-  font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-text);
-  cursor: pointer;
-  transition: background-color 150ms ease;
-
-  &[aria-disabled='true'] {
-    color: var(--color-text-muted);
-    cursor: default;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-text);
-    outline-offset: 2px;
-  }
-
-  @media (hover: hover) {
-    &:hover:not([aria-disabled='true']) {
-      background: var(--color-surface-dim);
-    }
-  }
+  @extend %panel-button;
 }
 
 // "Reintentar" al lado de un aviso: texto con peso, no un botón más.
@@ -314,12 +260,8 @@
 }
 
 .block__title {
-  margin: 0 0 var(--space-3);
-  font-family: var(--font-headline);
-  font-size: var(--font-size-xl);
-  font-weight: 400;
-  line-height: 1.25;
-  color: var(--color-text);
+  @extend %block-title;
+  margin-bottom: var(--space-3);
 }
 
 // La semana no cargó: el bloque conserva su alto.

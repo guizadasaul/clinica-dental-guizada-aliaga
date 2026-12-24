@@ -33,3 +33,20 @@ export interface UpdateDoctorProfileRequest {
   color?: string;
   scheduleBlocks?: ScheduleBlock[];
 }
+
+/**
+ * Un doctor como lo muestran las filas editables: su perfil y, en el panel del
+ * administrador, su lugar en la lista y si ya se registró.
+ */
+export interface EditableDoctor extends DoctorProfile {
+  displayOrder?: number;
+  registrationStatus?: 'pending' | 'active';
+}
+
+/** Lo que mandan las filas: el doctor solo usa lo de su perfil; el resto es del administrador. */
+export interface UpdateDoctorRowsRequest extends UpdateDoctorProfileRequest {
+  email?: string;
+  photoUrl?: string;
+  displayOrder?: number;
+  isBookable?: boolean;
+}

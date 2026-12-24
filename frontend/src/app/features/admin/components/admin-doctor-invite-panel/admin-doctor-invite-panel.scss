@@ -1,127 +1,94 @@
+@use 'breakpoints' as bp;
+@use 'panel';
+
 .invite-panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  background: #fff;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-6);
-  max-width: 640px;
+  max-width: 44rem;
+  font-family: var(--font-body);
+}
 
-  &__intro {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    line-height: 1.5;
+.invite-panel__intro {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.invite-panel__channels {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  @include panel.surface;
+}
+
+.invite-panel__channel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-4) var(--space-5);
+}
+
+.invite-panel__channel + .invite-panel__channel {
+  border-top: 1px solid var(--color-border);
+}
+
+.invite-panel__contact {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+}
+
+.invite-panel__label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.invite-panel__btn {
+  @extend %panel-button;
+
+  // Los dos botones miden lo mismo: se leen como dos opciones iguales.
+  min-width: 13rem;
+
+  app-whatsapp-icon {
+    font-size: 1.125rem;
   }
 
-  &__contact {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin: 0;
-    padding: var(--space-4);
-    background: var(--color-surface-dim);
-    border-radius: var(--radius-lg);
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
+  @include bp.down(sm) {
+    width: 100%;
   }
+}
 
-  &__contact-row {
-    display: flex;
-    gap: var(--space-3);
+.invite-panel__error {
+  @extend %panel-error;
+}
 
-    dt {
-      min-width: 5rem;
-      font-weight: 600;
-      color: var(--color-text-muted);
-    }
+.invite-panel__hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
 
-    dd {
-      margin: 0;
-      color: var(--color-text);
-      word-break: break-all;
-    }
-  }
+.invite-panel__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-underline-offset: 3px;
+  cursor: pointer;
 
-  &__error {
-    margin: 0;
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid #fecaca;
-    border-radius: var(--radius-lg);
-    background: #fef2f2;
-    color: #b91c1c;
-    font-family: var(--font-body);
-    font-size: var(--font-size-sm);
-  }
-
-  &__actions {
-    display: flex;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-
-  &__hint {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-    line-height: 1.5;
-  }
-
-  &__link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--color-primary-dark);
-    font: inherit;
-    font-weight: 600;
-    text-decoration: underline;
-    cursor: pointer;
-  }
-
-  &__btn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    padding: var(--space-2) var(--space-3);
-    border: 1.5px solid var(--color-primary);
-    border-radius: var(--radius-lg);
-    background: var(--color-primary);
-    color: #fff;
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    font-weight: 700;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background var(--transition-fast), border-color var(--transition-fast);
-
-    .material-symbols-outlined,
-    app-whatsapp-icon {
-      font-size: 1rem;
-    }
-
-    &:hover {
-      background: var(--color-primary-dark);
-      border-color: var(--color-primary-dark);
-    }
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: default;
-    }
-
-    &--ghost {
-      background: #fff;
-      color: var(--color-text-muted);
-      border-color: var(--color-border);
-
-      &:hover {
-        background: var(--color-surface-dim);
-        border-color: var(--color-gray-300);
-        color: var(--color-text);
-      }
-    }
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
   }
 }

@@ -1,16 +1,17 @@
 /**
- * Colores y estilos base de los gráficos (CLI-199). La paleta de series se
- * validó con el skill de dataviz (contraste ≥ 3:1 sobre blanco, separación
- * para daltonismo en pares adyacentes): no cambiar un color sin re-validarla.
- * ECharts dibuja en SVG y no lee variables CSS, por eso van como hex.
+ * Colores y estilos base de los gráficos (CLI-199), con el naranja de la marca
+ * como serie principal. Validados con el skill de dataviz sobre blanco y sobre
+ * el crema del panel, en este orden: contraste ≥ 3:1 y separación entre vecinos,
+ * también con daltonismo. No cambiar un color ni el orden sin volver a
+ * validarlos. ECharts dibuja en SVG y no lee variables CSS: por eso van como hex.
  */
 export const CHART_COLORS = {
-  series1: '#008aa1',
-  series2: '#d9731f',
-  series3: '#6b5fd3',
-  series4: '#d93b3b',
-  /** CLI-208 "No asistió": neutro oscuro (contraste 7:1), se separa del rojo de al lado por luminosidad. */
-  series5: '#5c5550',
+  series1: '#d9731f',
+  series2: '#008aa1',
+  /** Solo para lo cancelado. */
+  cancelled: '#b3261e',
+  /** Gris a propósito: "No asistió" acompaña, no compite. */
+  noShow: '#8a8580',
   ink: '#1c1b1f',
   inkMuted: '#5c5550',
   grid: '#ece6da',
