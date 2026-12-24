@@ -84,3 +84,24 @@ export function validatePersonName(value: string): NameValidationError {
   if (PERSON_NAME_RE.test(normalized)) return null;
   return 'invalid-chars';
 }
+
+/** Mínimo de MinLength(3) en los DTO de doctores y pacientes. */
+const PERSON_NAME_MIN_LENGTH = 3;
+
+/** El mensaje de un nombre o apellido suelto, o null si está bien. `label` lo nombra: "El apellido paterno". */
+export function personNameError(value: string, label: string, required = false): string | null {
+  if (!value.trim()) {
+    return required ? `${label} es obligatorio.` : null;
+  }
+  const err = validatePersonName(value);
+  if (err === 'invalid-chars') {
+    return `${label} solo puede tener letras.`;
+  }
+  if (err === 'too-long') {
+    return `${label} no puede superar los ${PERSON_NAME_MAX_LENGTH} caracteres.`;
+  }
+  if (normalizeFullName(value).length < PERSON_NAME_MIN_LENGTH) {
+    return `${label} tiene que tener al menos ${PERSON_NAME_MIN_LENGTH} caracteres.`;
+  }
+  return null;
+}

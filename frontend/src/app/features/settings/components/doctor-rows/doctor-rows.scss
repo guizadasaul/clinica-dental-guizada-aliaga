@@ -1,0 +1,215 @@
+@use 'breakpoints' as bp;
+@use '../settings-rows';
+
+// Los datos de un doctor en filas que se editan en el lugar.
+
+:host {
+  display: block;
+  font-family: var(--font-body);
+}
+
+// ─── Secciones y filas ───────────────────────────────────────────────────────
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.group__title {
+  @extend %settings-title;
+}
+
+.rows {
+  @extend %settings-rows;
+}
+
+.row {
+  @extend %settings-row;
+}
+
+// Abierta, la etiqueta queda arriba, a la altura del primer campo.
+.row--open {
+  align-items: start;
+}
+
+.row__label {
+  @extend %settings-row-label;
+
+  .row--open & {
+    padding-top: var(--space-3);
+
+    @include settings-rows.narrow {
+      padding-top: 0;
+    }
+  }
+}
+
+.row__value {
+  @extend %settings-row-value;
+}
+
+.row__action {
+  @extend %settings-row-action;
+}
+
+.row__note {
+  @extend %settings-row-note;
+}
+
+.row__missing {
+  color: var(--color-text-muted);
+}
+
+.row__line {
+  display: block;
+}
+
+.row__swatch {
+  display: inline-block;
+  width: 1rem;
+  height: 1rem;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  vertical-align: -0.1875rem;
+}
+
+.row__saved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: #166534;
+  vertical-align: middle;
+
+  .material-symbols-outlined {
+    font-size: 1rem;
+  }
+}
+
+// ─── La fila abierta ─────────────────────────────────────────────────────────
+
+// En la forma del celular (o con la lista angosta), el editor ocupa la fila
+// completa, debajo de la etiqueta.
+.row__editor {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2 / -1;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-2);
+
+  @include settings-rows.narrow {
+    grid-column: 1 / -1;
+  }
+}
+
+.editor__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+}
+
+.editor__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.editor__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.editor__input {
+  width: 100%;
+  max-width: 28rem;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-gray-500);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  color: var(--color-text);
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 1px;
+  }
+
+  @include bp.down(md) {
+    max-width: none;
+    min-height: 44px;
+  }
+}
+
+.editor__input--area {
+  max-width: 36rem;
+  min-height: 6.5rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.editor__input--invalid {
+  border-color: var(--color-error);
+}
+
+// La pista y el error ocupan el mismo renglón: al salir del campo, los
+// botones de abajo no se mueven justo cuando se los va a tocar.
+.editor__hint {
+  min-height: 1.25rem;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.25rem;
+  color: var(--color-text-muted);
+}
+
+.editor__field-error {
+  min-height: 1.25rem;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.25rem;
+  color: var(--color-error);
+}
+
+.editor__phone {
+  --phone-input-bg: #fff;
+
+  max-width: 28rem;
+}
+
+.editor__error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-error-light);
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+}
+
+.editor__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+
+  @include bp.down(md) {
+    .btn {
+      flex: 1;
+    }
+  }
+}
+
+.btn {
+  @extend %settings-button;
+}
+
+.btn--primary {
+  @extend %settings-button-primary;
+}

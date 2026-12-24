@@ -4,6 +4,8 @@ import { provideRouter, Router } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { DoctorProfileComponent } from './doctor-profile';
+import { DoctorCardComponent } from '../doctor-card/doctor-card';
+import { DoctorRowsComponent } from '../doctor-rows/doctor-rows';
 import { DoctorProfileService } from '../../services/doctor-profile.service';
 import type { DoctorProfile, UpdateDoctorProfileRequest } from '../../models/doctor-profile.model';
 import { AuthService } from '../../../../auth/application/auth.service';
@@ -129,10 +131,12 @@ function setup(options: SetupOptions = {}) {
   };
 }
 
-/** Las reglas compiladas del componente, con los espacios normalizados. */
+/** Las reglas compiladas del perfil, su tarjeta y sus filas, con los espacios normalizados. */
 function compiledCss(): string {
-  const def = (DoctorProfileComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
-  return def.styles.join('\n').replaceAll(/\s+/g, ' ');
+  return [DoctorProfileComponent, DoctorCardComponent, DoctorRowsComponent]
+    .flatMap((type) => (type as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles)
+    .join('\n')
+    .replaceAll(/\s+/g, ' ');
 }
 
 describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
@@ -832,7 +836,7 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       expect(css).toMatch(
         /@media ?\(max-width: ?1279px\) ?\{ ?\.profile(?![\w-])[^{]*\{ ?grid-template-columns: ?minmax\(0, ?1fr\)/,
       );
-      expect(css).toMatch(/@media ?\(max-width: ?1279px\) ?\{ ?\.who(?![\w-])[^{]*\{ ?position: ?static/);
+      expect(css).toMatch(/@media ?\(max-width: ?1279px\) ?\{ ?\[_nghost[^{]*\{ ?position: ?static/);
       expect(css).not.toMatch(/@media ?\(max-width: ?1023px\) ?\{ ?\.(?:profile|who)(?![\w-])/);
     });
 

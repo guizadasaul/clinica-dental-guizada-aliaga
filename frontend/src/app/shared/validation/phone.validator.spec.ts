@@ -5,6 +5,8 @@ import {
   toE164,
   validateNationalPhone,
   callingCodeFor,
+  formatPhone,
+  isBareCallingCode,
 } from './phone.validator';
 
 describe('E164_RE', () => {
@@ -65,5 +67,21 @@ describe('validateNationalPhone', () => {
   it('acepta un número argentino válido de 10 dígitos', () => {
     const result = validateNationalPhone('1123456789', 'AR');
     expect(result.valid).toBe(true);
+  });
+});
+
+describe('isBareCallingCode', () => {
+  it('reconoce un campo sin número: vacío o solo el indicativo', () => {
+    expect(isBareCallingCode('')).toBe(true);
+    expect(isBareCallingCode('+591')).toBe(true);
+    expect(isBareCallingCode('+59171234567')).toBe(false);
+  });
+});
+
+describe('formatPhone', () => {
+  it('separa el indicativo; lo que no se puede leer queda igual', () => {
+    expect(formatPhone('+59171234567')).toBe('+591 71234567');
+    expect(formatPhone('interno 12')).toBe('interno 12');
+    expect(formatPhone(null)).toBeNull();
   });
 });

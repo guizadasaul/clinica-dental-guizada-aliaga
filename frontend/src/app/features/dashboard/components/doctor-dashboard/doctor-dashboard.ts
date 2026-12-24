@@ -31,10 +31,8 @@ import type {
   DoctorScheduleBlock,
   TimeBlock,
 } from '../../../appointments/models/appointment.model';
-import { weekdayOf } from '../../../appointments/models/clinic-schedule.util';
 import { AppointmentDetailDialogComponent } from '../../../appointments/components/appointment-detail-dialog/appointment-detail-dialog';
 import { clinicToday } from '../../../../shared/utils/clinic-date.util';
-import { WEEKDAY_LABELS } from '../../../../shared/utils/schedule-blocks.util';
 import { ToastService } from '../../../../shared/services/toast.service';
 import { ViewportService } from '../../../../shared/services/viewport.service';
 import { doctorGreetingName } from '../../doctor-greeting.util';
@@ -58,6 +56,7 @@ import {
   buildWeek,
   defaultSelectedId,
 } from '../../utils/day-summary';
+import { helloLine } from '../../utils/panel-text';
 import type { DayPatientsInput, DaySummaryInput } from '../../utils/day-summary';
 import { DayBandComponent } from '../day-band/day-band';
 import { DayPatientPanelComponent } from '../day-patient-panel/day-patient-panel';
@@ -72,23 +71,6 @@ const CLOCK_TICK_MS = 60_000;
 const RELOAD_AFTER_MS = 5 * 60_000;
 /** Tope de fichas por pedido de GET /patients/briefs: con más, se piden en lotes. */
 const MAX_BRIEF_IDS = 50;
-const NOON_MINUTE = 12 * 60;
-const EVENING_MINUTE = 19 * 60;
-
-const MONTHS = [
-  'enero',
-  'febrero',
-  'marzo',
-  'abril',
-  'mayo',
-  'junio',
-  'julio',
-  'agosto',
-  'septiembre',
-  'octubre',
-  'noviembre',
-  'diciembre',
-];
 
 /** El día, su horario, la agenda y la hora, más los saldos y las fichas de los pacientes. */
 type DayInput = DaySummaryInput & DayPatientsInput;
@@ -124,20 +106,6 @@ function loadState(slot: Slot<unknown>): PanelLoadState {
     return 'ready';
   }
   return slot.failed ? 'error' : 'loading';
-}
-
-/** "miércoles 23 de diciembre". */
-function longDate(date: string): string {
-  const weekday = WEEKDAY_LABELS[weekdayOf(date)].toLowerCase();
-  const month = MONTHS[Number(date.slice(5, 7)) - 1];
-  return `${weekday} ${Number(date.slice(8, 10))} de ${month}`;
-}
-
-function greetingAt(minute: number): string {
-  if (minute < NOON_MINUTE) {
-    return 'Buenos días';
-  }
-  return minute < EVENING_MINUTE ? 'Buenas tardes' : 'Buenas noches';
 }
 
 /** Las fichas distintas de las citas de hoy (los invitados no tienen). */
@@ -275,8 +243,7 @@ export class DoctorDashboardComponent implements OnInit {
     doctorGreetingName(this.authService.currentUser()?.displayName),
   );
   /** Según la hora de Bolivia, la misma que usa la franja. */
-  protected readonly greeting = computed(() => greetingAt(clinicMinuteOf(this.now(), this.date())));
-  protected readonly dateText = computed(() => longDate(this.date()));
+  protected readonly hello = computed(() => helloLine(this.greetingName(), new Date(this.now())));
 
   // ─── La jornada ────────────────────────────────────────────────────────────
 

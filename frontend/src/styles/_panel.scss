@@ -1,5 +1,5 @@
 // src/styles/_panel.scss
-// Piezas comunes del rediseño del inicio, Mis citas y Mi historial (CLI-267).
+// Piezas comunes del panel, las mismas para doctor, administrador y paciente.
 // Con `@use 'panel';`: los mixins con `@include panel.x`, los placeholders
 // con `@extend %x`.
 
@@ -30,39 +30,47 @@
   background: #fff;
 }
 
-/// Un enlace con acción ("Ver presupuesto →") en el naranja de la marca.
-/// El hover va solo con mouse: en el celular un toque no lo deja pegado.
+/// Un enlace con acción ("Ver presupuesto →"): tinta con subrayado naranja (el
+/// naranja solo, como texto, no alcanza el contraste sobre el crema). El hover
+/// va solo con mouse: en el celular un toque no lo deja pegado.
 %action-link {
-  display: inline-flex;
-  align-items: center;
+  // Bloque de línea y no flex: así el subrayado queda en el texto y no pasa por
+  // debajo del ícono, que es un `inline-block`.
+  display: inline-block;
   align-self: flex-start;
-  gap: var(--space-1);
-  // Cómodo para el dedo: el texto es chico, la zona que se toca no (CLI-267).
-  min-height: 44px;
-  padding: var(--space-2) 0;
+  // Cómodo para el dedo: el texto es chico, la zona que se toca no (CLI-267):
+  // 12 + 20 + 12 = 44 px.
+  padding: var(--space-3) 0;
+  line-height: 1.25rem;
   border: none;
   background: none;
   font-family: var(--font-body);
   font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-primary-dark);
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-primary-dark);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
   cursor: pointer;
-  text-underline-offset: 3px;
 
   .material-symbols-outlined {
+    display: inline-block;
     font-size: 1rem;
+    line-height: 1;
+    vertical-align: -0.15em;
     transition: transform 160ms var(--ease-out-strong);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
+    outline: 2px solid var(--color-text);
     outline-offset: 2px;
     border-radius: var(--radius-md);
   }
 
   @media (hover: hover) and (pointer: fine) {
     &:hover {
-      text-decoration: underline;
+      text-decoration-color: var(--color-text);
     }
 
     &:hover .material-symbols-outlined {
@@ -71,11 +79,20 @@
   }
 }
 
-/// Título de una pantalla del panel sin banner: serif grande, sin adornos.
-@mixin screen-title {
+// ─── Los tres inicios (doctor, administrador y paciente) ─────────────────────
+// Una línea chica con el saludo y la fecha, un titular que responde a lo que se
+// viene a mirar y, debajo, los bloques planos sobre el crema.
+
+%home-hello {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+%home-title {
   margin: 0;
   font-family: var(--font-headline);
-  font-size: var(--font-size-4xl);
+  font-size: var(--font-size-3xl);
   font-weight: 400;
   line-height: 1.15;
   letter-spacing: -0.01em;
@@ -83,6 +100,185 @@
   text-wrap: balance;
 
   @media (max-width: 767px) {
-    font-size: var(--font-size-3xl);
+    font-size: var(--font-size-2xl);
   }
+}
+
+/// La segunda frase del titular, más suave.
+%home-title-rest {
+  color: var(--color-text-muted);
+}
+
+/// Mientras carga: dos barras del alto de la línea, una por frase. Como el
+/// titular, van seguidas en escritorio y una debajo de la otra en el celular,
+/// para que lo de abajo no salte cuando llega el texto.
+%home-title-loading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  width: 100%;
+}
+
+%home-title-bar {
+  display: block;
+  width: min(20rem, 100%);
+  height: 1.15em;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
+  // Deja ver el fondo entre renglones, como el interlineado del texto.
+  background-clip: content-box;
+  padding-block: 0.1em;
+}
+
+/// Título de un bloque del panel («Para resolver hoy», «Cómo va la clínica»).
+%block-title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-size: var(--font-size-xl);
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--color-text);
+}
+
+// ─── Botones ─────────────────────────────────────────────────────────────────
+
+/// Botón blanco con borde, de 44 px: la acción de una pantalla del panel.
+%panel-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+
+  .material-symbols-outlined {
+    font-size: 1.25rem;
+  }
+
+  &:disabled,
+  &[aria-disabled='true'] {
+    color: var(--color-text-muted);
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--color-surface-dim);
+    }
+  }
+}
+
+/// La acción principal, una por pantalla: el naranja de la marca con texto en
+/// tinta (el blanco sobre este naranja no se lee bien).
+%panel-button-primary {
+  @extend %panel-button;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  font-weight: 700;
+
+  &:disabled {
+    opacity: 0.6;
+  }
+
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled='true']) {
+      border-color: var(--color-primary-dark);
+      background: var(--color-primary-dark);
+    }
+  }
+}
+
+// ─── Campos ──────────────────────────────────────────────────────────────────
+
+/// Un selector suelto (de quién es la agenda, de qué doctor son las cifras). La
+/// flecha la dibuja `styles.scss`, igual en cada navegador.
+%panel-select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background-color: #fff;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+}
+
+// ─── Pestañas ────────────────────────────────────────────────────────────────
+
+/// Pestañas de una pantalla («Por revisar · Publicados»): línea abajo, la
+/// activa con el naranja.
+%panel-tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--color-surface-var);
+}
+
+%panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+
+  &[aria-selected='true'] {
+    border-bottom-color: var(--color-primary);
+    color: var(--color-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: -2px;
+  }
+}
+
+// ─── Estados de un bloque ────────────────────────────────────────────────────
+
+/// Un error que se puede reintentar, en su bloque.
+%panel-error {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-error-light);
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+}
+
+/// Un renglón de esqueleto, sin brillo: nada se mueve mientras carga.
+%panel-skeleton {
+  border-radius: var(--radius-md);
+  background: var(--color-surface-dim);
 }
