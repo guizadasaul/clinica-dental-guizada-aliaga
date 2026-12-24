@@ -56,7 +56,7 @@ describe('AdminDoctorInvitePanelComponent', () => {
 
     expect(el(fixture, '.invite-panel__intro')?.textContent).toContain('Dra. Marylu Aliaga');
     expect(el(fixture, '.invite-panel__contact-email')?.textContent).toContain('marylu@example.com');
-    expect(el(fixture, '.invite-panel__contact-phone')?.textContent).toContain('+59170011122');
+    expect(el(fixture, '.invite-panel__contact-phone')?.textContent).toContain('+591 70011122');
   });
 
   it('enables both channels when the doctor has an email and a phone, with no "edit contact" hint', async () => {
@@ -68,13 +68,13 @@ describe('AdminDoctorInvitePanelComponent', () => {
     expect(el(fixture, '.invite-panel__link')).toBeFalsy();
   });
 
-  it('disables the email channel when the doctor has no email and points to "Editar datos de contacto"', async () => {
+  it('disables the email channel when the doctor has no email and points to the doctor file', async () => {
     const { fixture, editRequested } = setup({ ...DOCTOR, email: null });
     await settle(fixture);
 
     expect(el<HTMLButtonElement>(fixture, '.invite-panel__btn--email').disabled).toBe(true);
     expect(el<HTMLButtonElement>(fixture, '.invite-panel__btn--whatsapp').disabled).toBe(false);
-    expect(el(fixture, '.invite-panel__contact-email')?.textContent).toContain('No cargado');
+    expect(el(fixture, '.invite-panel__contact-email')?.textContent).toContain('Sin correo');
 
     el<HTMLButtonElement>(fixture, '.invite-panel__link').click();
     expect(editRequested).toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe('AdminDoctorInvitePanelComponent', () => {
     el<HTMLButtonElement>(fixture, '.invite-panel__btn--email').click();
     await settle(fixture);
 
-    expect(el(fixture, '.invite-panel__error')?.textContent).toContain('No pudimos enviar el email');
+    expect(el(fixture, '.invite-panel__error')?.textContent).toContain('No pudimos enviar el correo');
     expect(el<HTMLButtonElement>(fixture, '.invite-panel__btn--email').disabled).toBe(false);
     expect(sent).not.toHaveBeenCalled();
   });

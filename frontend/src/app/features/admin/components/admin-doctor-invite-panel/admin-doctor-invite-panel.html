@@ -6,54 +6,49 @@
     dónde enviárselo: el link sirve una sola vez y vence en 1 hora.
   </p>
 
-  <dl class="invite-panel__contact">
-    <div class="invite-panel__contact-row">
-      <dt>Email</dt>
-      <dd class="invite-panel__contact-email">{{ doctor().email ?? 'No cargado' }}</dd>
-    </div>
-    <div class="invite-panel__contact-row">
-      <dt>Teléfono</dt>
-      <dd class="invite-panel__contact-phone">{{ doctor().phone ?? 'No cargado' }}</dd>
-    </div>
-  </dl>
+  <!-- Cada canal con el dato al que sale: no hay que comparar dos listas. -->
+  <ul class="invite-panel__channels">
+    <li class="invite-panel__channel">
+      <span class="invite-panel__contact">
+        <span class="invite-panel__label">Correo</span>
+        <span class="invite-panel__contact-email">{{ doctor().email ?? 'Sin correo' }}</span>
+      </span>
+      <button
+        type="button"
+        class="invite-panel__btn invite-panel__btn--email"
+        [disabled]="!doctor().email || loadingChannel() !== null"
+        (click)="send('email')"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">mail</span>
+        {{ loadingChannel() === 'email' ? 'Enviando...' : 'Enviar por correo' }}
+      </button>
+    </li>
+    <li class="invite-panel__channel">
+      <span class="invite-panel__contact">
+        <span class="invite-panel__label">Teléfono</span>
+        <span class="invite-panel__contact-phone">{{ phoneText() ?? 'Sin teléfono' }}</span>
+      </span>
+      <button
+        type="button"
+        class="invite-panel__btn invite-panel__btn--whatsapp"
+        [disabled]="!doctor().phone || loadingChannel() !== null"
+        (click)="send('whatsapp')"
+      >
+        <app-whatsapp-icon />
+        {{ loadingChannel() === 'whatsapp' ? 'Abriendo...' : 'Enviar por WhatsApp' }}
+      </button>
+    </li>
+  </ul>
 
   @if (sendError()) {
-    <p class="invite-panel__error">{{ sendError() }}</p>
-  }
-
-  <div class="invite-panel__actions">
-    <button
-      type="button"
-      class="invite-panel__btn invite-panel__btn--email"
-      [disabled]="!doctor().email || loadingChannel() !== null"
-      [title]="!doctor().email ? 'El doctor no tiene un email cargado' : ''"
-      (click)="send('email')"
-    >
-      <span class="material-symbols-outlined">mail</span>
-      {{ loadingChannel() === 'email' ? 'Enviando...' : 'Enviar por email' }}
-    </button>
-
-    <button
-      type="button"
-      class="invite-panel__btn invite-panel__btn--whatsapp"
-      [disabled]="!doctor().phone || loadingChannel() !== null"
-      [title]="!doctor().phone ? 'El doctor no tiene un teléfono cargado' : ''"
-      (click)="send('whatsapp')"
-    >
-      <app-whatsapp-icon />
-      {{ loadingChannel() === 'whatsapp' ? 'Abriendo...' : 'Enviar por WhatsApp' }}
-    </button>
-  </div>
-
-  @if (!doctor().email || !doctor().phone) {
-    <p class="invite-panel__hint">
-      Para usar el canal que está deshabilitado, registra ese dato en
-      <button type="button" class="invite-panel__link" (click)="onEditContact()">Editar datos de contacto</button>.
-    </p>
+    <p class="invite-panel__error" role="alert">{{ sendError() }}</p>
   }
 
   <p class="invite-panel__hint">
-    Si prefieres enviarlo más tarde, cierra este panel: el doctor queda como «Pendiente de registro» y puedes enviarle la
-    invitación desde la lista.
+    @if (!doctor().email || !doctor().phone) {
+      Para usar el otro canal, agrega ese dato en
+      <button type="button" class="invite-panel__link" (click)="onEditContact()">su ficha</button>.
+    }
+    Puedes enviarla más tarde: el doctor queda como «Pendiente de registro» en la lista.
   </p>
 </div>

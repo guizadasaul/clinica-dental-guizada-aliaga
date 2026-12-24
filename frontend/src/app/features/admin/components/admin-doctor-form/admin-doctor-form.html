@@ -1,0 +1,110 @@
+<div class="screen">
+  <app-page-header title="Nuevo doctor" backLabel="Volver a doctores" (back)="closed.emit()" />
+
+  <form class="form" novalidate (submit)="submit($event)">
+    <fieldset class="form__group" [class.form__group--error]="titleMissing()">
+      <legend class="form__label">Título</legend>
+      <div class="form__titles">
+        @for (title of titles; track title) {
+          <label class="form__title">
+            <input
+              type="radio"
+              name="doctor-title"
+              [value]="title"
+              [checked]="draft().title() === title"
+              (change)="draft().title.set(title)"
+            />
+            <span>{{ title }}</span>
+          </label>
+        }
+      </div>
+      @if (titleMissing()) {
+        <p class="form__error" role="alert">Elige Dr. o Dra.</p>
+      }
+    </fieldset>
+
+    @for (name of names(); track name.id) {
+      <div class="form__group">
+        <label class="form__label" [for]="name.id">{{ name.label }}</label>
+        <input
+          class="form__input"
+          type="text"
+          maxlength="100"
+          autocomplete="off"
+          [id]="name.id"
+          [value]="name.field.value()"
+          (input)="name.field.set($any($event.target).value)"
+          (blur)="tidy(name.field)"
+          [attr.aria-invalid]="name.field.showError() || null"
+          [attr.aria-describedby]="name.field.showError() ? name.id + '-err' : null"
+        />
+        @if (name.field.showError()) {
+          <p class="form__error" role="alert" [id]="name.id + '-err'">{{ name.field.error() }}</p>
+        }
+      </div>
+    }
+    @if (draft().publicName(); as publicName) {
+      <p class="form__hint">Así aparece para los pacientes: <strong>{{ publicName }}</strong></p>
+    }
+
+    <fieldset class="form__group form__contact" [class.form__group--error]="contactMissing()">
+      <legend class="form__label">Contacto</legend>
+      <p class="form__hint">Con uno alcanza: por ahí le llega la invitación para entrar.</p>
+      <div class="form__group">
+        <label class="form__sublabel" for="doctor-email">Correo</label>
+        <input
+          id="doctor-email"
+          class="form__input"
+          type="email"
+          maxlength="255"
+          autocomplete="off"
+          [value]="draft().email.value()"
+          (input)="draft().email.set($any($event.target).value)"
+          (blur)="draft().email.markTouched()"
+          [attr.aria-invalid]="draft().email.showError() || null"
+          [attr.aria-describedby]="draft().email.showError() ? 'doctor-email-err' : null"
+        />
+        @if (draft().email.showError()) {
+          <p id="doctor-email-err" class="form__error" role="alert">{{ draft().email.error() }}</p>
+        }
+      </div>
+      <div class="form__group">
+        <span class="form__sublabel">Teléfono</span>
+        <app-phone-input [value]="draft().phone()" (changed)="onPhoneChanged($event)" />
+      </div>
+      @if (contactMissing()) {
+        <p class="form__error" role="alert">Escribe un correo o un teléfono.</p>
+      }
+    </fieldset>
+
+    <div class="form__group">
+      <label class="form__label" for="doctor-specialty">Especialidad (opcional)</label>
+      <input
+        id="doctor-specialty"
+        class="form__input"
+        type="text"
+        maxlength="150"
+        autocomplete="off"
+        [value]="draft().specialty.value()"
+        (input)="draft().specialty.set($any($event.target).value)"
+        (blur)="tidy(draft().specialty)"
+        [attr.aria-invalid]="draft().specialty.showError() || null"
+        [attr.aria-describedby]="draft().specialty.showError() ? 'doctor-specialty-err' : null"
+      />
+      @if (draft().specialty.showError()) {
+        <p id="doctor-specialty-err" class="form__error" role="alert">{{ draft().specialty.error() }}</p>
+      }
+    </div>
+
+    @if (error(); as message) {
+      <p class="form__alert" role="alert">{{ message }}</p>
+    }
+
+    <div class="form__actions">
+      <button type="submit" class="form__submit" [disabled]="submitting()">
+        {{ submitting() ? 'Creando...' : 'Crear doctor' }}
+      </button>
+      <p class="form__hint">Después eliges cómo enviarle la invitación. El horario, la foto y la presentación se cargan en su ficha.</p>
+    </div>
+  </form>
+</div>

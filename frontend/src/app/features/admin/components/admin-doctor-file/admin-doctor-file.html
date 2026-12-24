@@ -1,0 +1,101 @@
+<button type="button" class="file__back" (click)="close()">
+  <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+  Volver a doctores
+</button>
+
+@if (loadFailed()) {
+  <div class="file__failure" role="alert">
+    <p>No pudimos cargar la ficha del doctor. Revisa tu conexión e inténtalo de nuevo.</p>
+    <button type="button" class="file__button" (click)="retry()">Reintentar</button>
+  </div>
+} @else if (doctor(); as d) {
+  <div class="file">
+    <app-doctor-card
+      screen="Ficha del doctor"
+      [name]="d.displayName ?? 'Sin nombre'"
+      [specialty]="d.specialty"
+      [color]="d.color"
+      [state]="cardState()"
+    >
+      <div class="file__actions">
+        @if (status() === 'pending') {
+          <button type="button" class="file__primary" (click)="invite.emit()">Enviar invitación</button>
+        }
+        @if (status() === 'inactive') {
+          <button type="button" class="file__primary" [disabled]="busy()" (click)="reactivate()">
+            Volver a habilitar
+          </button>
+        }
+        <a class="file__button" routerLink="/dashboard/agenda" [queryParams]="{ doctor: d.id }">Ver su agenda</a>
+      </div>
+      @if (status() === 'inactive' && accessError(); as message) {
+        <p class="file__error" role="alert">{{ message }}</p>
+      }
+    </app-doctor-card>
+
+    <div class="file__main">
+      <div class="file__tabs" role="tablist" aria-label="Qué ver del doctor">
+        <button
+          type="button"
+          role="tab"
+          class="file__tab"
+          [attr.aria-selected]="tab() === 'data'"
+          (click)="showTab('data')"
+        >
+          Datos
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="file__tab"
+          [attr.aria-selected]="tab() === 'patients'"
+          (click)="showTab('patients')"
+        >
+          Pacientes
+        </button>
+      </div>
+
+      @if (tab() === 'patients') {
+        <app-patients-list [forcedDoctorId]="d.id" [readOnly]="true" />
+      } @else {
+        <app-doctor-rows
+          voice="admin"
+          [profile]="d"
+          [persist]="persist"
+          [readOnly]="!d.isActive"
+          (saved)="onSaved($event)"
+        />
+
+        @if (d.isActive) {
+          <section class="file__access" aria-labelledby="doctor-access">
+            <h2 id="doctor-access" class="file__access-title">Dar de baja</h2>
+            <p class="file__access-text">
+              Deja de entrar al sistema y de aparecer en la web. Sus citas, pacientes y recibos se conservan, y puedes
+              volver a habilitarlo cuando quieras.
+            </p>
+            @if (confirming()) {
+              <div class="file__confirm">
+                <span>¿Dar de baja a {{ d.displayName ?? 'este doctor' }}?</span>
+                <button type="button" class="file__danger" [disabled]="busy()" (click)="deactivate()">
+                  {{ busy() ? 'Dando de baja...' : 'Sí, dar de baja' }}
+                </button>
+                <button type="button" class="file__button" [disabled]="busy()" (click)="confirming.set(false)">
+                  Cancelar
+                </button>
+              </div>
+            } @else {
+              <button type="button" class="file__button" data-action="deactivate" (click)="confirming.set(true)">
+                Dar de baja
+              </button>
+            }
+            @if (accessError(); as message) {
+              <p class="file__error" role="alert">{{ message }}</p>
+            }
+          </section>
+        }
+      }
+    </div>
+  </div>
+} @else {
+  <p class="file__muted">Cargando la ficha...</p>
+}

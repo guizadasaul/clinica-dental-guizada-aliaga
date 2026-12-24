@@ -1,501 +1,121 @@
-<div class="admin-doctors">
-  @if (successMessage()) {
-    <div class="admin-doctors__banner admin-doctors__banner--success">
-      <span class="material-symbols-outlined">check_circle</span>
-      <span>{{ successMessage() }}</span>
-    </div>
+@switch (screen()) {
+  @case ('create') {
+    <app-admin-doctor-form [draft]="draft" (created)="onCreated($event)" (closed)="closeForm()" />
   }
-
-  @if (mode() === 'list') {
-    <app-page-header
-      title="Doctores"
-      [subtitle]="doctors().length + (doctors().length === 1 ? ' doctor' : ' doctores')"
-    >
-      <div actions class="admin-doctors__header-actions">
-        <button type="button" class="admin-doctors__btn admin-doctors__btn--primary" (click)="openCreate()">
-          <span class="material-symbols-outlined">person_add</span>
-          Nuevo doctor
-        </button>
-      </div>
-    </app-page-header>
-
-    @if (loadError()) {
-      <div class="admin-doctors__banner admin-doctors__banner--error">
-        <span class="material-symbols-outlined">error</span>
-        <span>{{ loadError() }}</span>
-      </div>
-    }
-
-    @if (loading()) {
-      <p class="admin-doctors__loading">Cargando doctores...</p>
-    } @else if (doctors().length === 0) {
-      <div class="admin-doctors__empty">
-        <span class="material-symbols-outlined admin-doctors__empty-icon">group</span>
-        <p>Todavía no hay doctores registrados.</p>
-      </div>
-    } @else {
-      <div class="admin-doctors__table-wrap">
-        <table class="admin-doctors__table">
-          <thead>
-            <tr>
-              <th>Doctor</th>
-              <th>Especialidad</th>
-              <th>Email</th>
-              <th>Teléfono</th>
-              <th>Estado</th>
-              <th>Acción</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (doctor of doctors(); track doctor.id) {
-              <tr class="admin-doctors__row">
-                <td class="admin-doctors__cell admin-doctors__cell--name">
-                  <div class="admin-doctors__avatar-wrap">
-                    <div class="admin-doctors__avatar">
-                      <span class="material-symbols-outlined">person</span>
-                    </div>
-                    <span>{{ doctor.displayName ?? 'Sin nombre' }}</span>
-                  </div>
-                </td>
-                <td class="admin-doctors__cell" data-label="Especialidad">{{ doctor.specialty ?? '—' }}</td>
-                <td class="admin-doctors__cell admin-doctors__cell--email" data-label="Email">{{ doctor.email ?? '—' }}</td>
-                <td class="admin-doctors__cell" data-label="Teléfono">{{ doctor.phone ?? '—' }}</td>
-                <td class="admin-doctors__cell" data-label="Estado">
-                  @switch (statusOf(doctor)) {
-                    @case ('active') {
-                      <span class="admin-doctors__badge admin-doctors__badge--active">Activo</span>
-                    }
-                    @case ('pending') {
-                      <span class="admin-doctors__badge admin-doctors__badge--pending">Pendiente de registro</span>
-                    }
-                    @case ('unbookable') {
-                      <span class="admin-doctors__badge admin-doctors__badge--inactive">No reservable</span>
-                    }
-                    @default {
-                      <span class="admin-doctors__badge admin-doctors__badge--inactive">Dado de baja</span>
-                    }
-                  }
-                </td>
-                <td class="admin-doctors__cell admin-doctors__cell--actions">
-                  @if (confirmingDeactivateFor() === doctor.id) {
-                    <span class="admin-doctors__confirm">¿Confirmar baja?</span>
-                    <button
-                      type="button"
-                      class="admin-doctors__btn admin-doctors__btn--danger"
-                      [disabled]="deactivating()"
-                      (click)="confirmDeactivate(doctor.id)"
-                    >
-                      Sí, dar de baja
-                    </button>
-                    <button type="button" class="admin-doctors__btn admin-doctors__btn--ghost" (click)="cancelDeactivate()">
-                      Cancelar
-                    </button>
-                  } @else if (confirmingReactivateFor() === doctor.id) {
-                    <span class="admin-doctors__confirm">¿Volver a habilitar?</span>
-                    <button
-                      type="button"
-                      class="admin-doctors__btn admin-doctors__btn--primary"
-                      [disabled]="reactivating()"
-                      (click)="confirmReactivate(doctor.id)"
-                    >
-                      Sí, habilitar
-                    </button>
-                    <button type="button" class="admin-doctors__btn admin-doctors__btn--ghost" (click)="cancelReactivate()">
-                      Cancelar
-                    </button>
-                  } @else {
-                    <button
-                      type="button"
-                      class="admin-doctors__btn admin-doctors__btn--outline"
-                      (click)="openDetail(doctor.id)"
-                    >
-                      <span class="material-symbols-outlined">calendar_month</span>
-                      Ver agenda y pacientes
-                    </button>
-                    @if (statusOf(doctor) === 'pending') {
-                      <button
-                        type="button"
-                        class="admin-doctors__btn admin-doctors__btn--invite"
-                        (click)="openInvite(doctor)"
-                      >
-                        <span class="material-symbols-outlined">send</span>
-                        Enviar invitación
-                      </button>
-                    }
-                    @if (doctor.isActive) {
-                      <button type="button" class="admin-doctors__btn" (click)="openEdit(doctor.id)">
-                        <span class="material-symbols-outlined">edit</span>
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        class="admin-doctors__btn admin-doctors__btn--ghost"
-                        (click)="requestDeactivate(doctor.id)"
-                      >
-                        <span class="material-symbols-outlined">person_off</span>
-                        Dar de baja
-                      </button>
-                    } @else {
-                      <button
-                        type="button"
-                        class="admin-doctors__btn admin-doctors__btn--ghost"
-                        (click)="requestReactivate(doctor.id)"
-                      >
-                        <span class="material-symbols-outlined">person_check</span>
-                        Volver a habilitar
-                      </button>
-                    }
-                  }
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    }
-  } @else if (mode() === 'detail') {
-    <div class="admin-doctors__detail">
-      <app-page-header
-        [title]="selectedDoctorName() ? 'Agenda y pacientes de ' + selectedDoctorName() : 'Agenda y pacientes'"
-        backLabel="Volver a doctores"
-        (back)="closeDetail()"
-      />
-
-      <div class="admin-doctors__tabs" role="tablist" aria-label="Ver un doctor o todos">
-        <button
-          type="button"
-          role="tab"
-          class="admin-doctors__tab"
-          [class.admin-doctors__tab--active]="detailView() === 'doctor'"
-          [attr.aria-selected]="detailView() === 'doctor'"
-          (click)="setDetailView('doctor')"
-        >
-          Por doctor
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="admin-doctors__tab"
-          [class.admin-doctors__tab--active]="detailView() === 'all'"
-          [attr.aria-selected]="detailView() === 'all'"
-          (click)="setDetailView('all')"
-        >
-          Todos los doctores
-        </button>
-      </div>
-
-      @if (detailView() === 'all') {
-        <app-doctor-agenda [readOnly]="true" [allDoctors]="true" />
-      } @else {
-      <div class="admin-doctors__field admin-doctors__doctor-select">
-        <label for="admin-detail-doctor">Doctor</label>
-        <select id="admin-detail-doctor" (change)="onDetailDoctorChange($event)">
-          @for (d of doctors(); track d.id) {
-            <option [value]="d.id" [selected]="selectedDoctorId() === d.id">
-              {{ d.displayName ?? 'Sin nombre' }}{{ statusOf(d) === 'pending' ? ' (pendiente de registro)' : '' }}{{ statusOf(d) === 'inactive' ? ' (dado de baja)' : '' }}
-            </option>
-          }
-        </select>
-      </div>
-
-      @if (selectedDoctorId(); as doctorId) {
-        <div class="admin-doctors__tabs" role="tablist" aria-label="Ver agenda o pacientes del doctor">
-          <button
-            type="button"
-            role="tab"
-            class="admin-doctors__tab"
-            [class.admin-doctors__tab--active]="detailTab() === 'agenda'"
-            [attr.aria-selected]="detailTab() === 'agenda'"
-            (click)="setDetailTab('agenda')"
-          >
-            Agenda
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="admin-doctors__tab"
-            [class.admin-doctors__tab--active]="detailTab() === 'patients'"
-            [attr.aria-selected]="detailTab() === 'patients'"
-            (click)="setDetailTab('patients')"
-          >
-            Pacientes
-          </button>
-        </div>
-
-        @if (detailTab() === 'agenda') {
-          <app-doctor-agenda [doctorId]="doctorId" [readOnly]="true" />
-        } @else {
-          <app-patients-list [forcedDoctorId]="doctorId" [readOnly]="true" />
-        }
-      }
-      }
-    </div>
-  } @else if (mode() === 'invite') {
-    @if (invitingDoctor(); as doctor) {
+  @case ('file') {
+    <app-admin-doctor-file
+      [doctorId]="doctor()!"
+      [tab]="fileTab()"
+      (tabChange)="showTab($event)"
+      (changed)="onChanged($event)"
+      (invite)="goTo('invite', doctor()!)"
+      (closed)="backToList()"
+    />
+  }
+  @case ('invite') {
+    @if (inviting(); as target) {
       <app-admin-doctor-invite-panel
-        [doctor]="doctor"
+        [doctor]="target"
         (sent)="onInviteSent($event)"
-        (editRequested)="editInvitedDoctor()"
-        (closed)="closeInvite()"
+        (editRequested)="goTo('file', target.id)"
+        (closed)="backToList()"
       />
+    } @else if (doctors() === null && !loadFailed()) {
+      <p class="doctors__muted">Cargando...</p>
+    } @else {
+      <app-page-header title="Enviar invitación" backLabel="Volver a doctores" (back)="backToList()" />
+      <p class="doctors__muted">No encontramos a ese doctor.</p>
     }
-  } @else {
-    <div class="admin-doctors__form-panel">
-      <app-page-header
-        [title]="mode() === 'create' ? 'Nuevo doctor' : 'Editar doctor'"
-        backLabel="Volver a doctores"
-        (back)="closeForm()"
-      />
+  }
+  @default {
+    <div class="doctors">
+      <app-page-header title="Doctores" [subtitle]="subtitle()">
+        <a actions class="doctors__new" [routerLink]="[]" [queryParams]="{ vista: 'nuevo' }">
+          <span class="material-symbols-outlined" aria-hidden="true">person_add</span>
+          Nuevo doctor
+        </a>
+      </app-page-header>
 
-      @if (formError()) {
-        <div class="admin-doctors__banner admin-doctors__banner--error">
-          <span class="material-symbols-outlined">error</span>
-          <span>{{ formError() }}</span>
+      @if (loadFailed()) {
+        <div class="doctors__failure" role="alert">
+          <p>No pudimos cargar la lista de doctores. Revisa tu conexión e inténtalo de nuevo.</p>
+          <button type="button" class="doctors__btn" (click)="load()">Reintentar</button>
         </div>
+      } @else if (doctors(); as list) {
+        @if (list.length === 0) {
+          <p class="doctors__muted">Todavía no hay doctores. Empieza con «Nuevo doctor».</p>
+        } @else {
+          <div class="doctors__table-wrap">
+            <table class="doctors__table">
+              <thead>
+                <tr>
+                  <th scope="col">Doctor</th>
+                  <th scope="col">Contacto</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col" class="doctors__head--actions">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (d of list; track d.id) {
+                  @let status = statusOf(d);
+                  <tr class="doctors__row" [class.doctors__row--off]="status === 'inactive'">
+                    <td class="doctors__cell doctors__cell--who">
+                      <span class="doctors__avatar" aria-hidden="true" [style.--agenda-color]="d.color">
+                        {{ initialsOf(d.displayName) }}
+                      </span>
+                      <span class="doctors__who">
+                        <a
+                          class="doctors__name"
+                          [routerLink]="[]"
+                          [queryParams]="{ vista: 'editar', doctor: d.id }"
+                          >{{ d.displayName ?? 'Sin nombre' }}</a
+                        >
+                        @if (d.specialty) {
+                          <span class="doctors__sub">{{ d.specialty }}</span>
+                        }
+                      </span>
+                    </td>
+                    <td class="doctors__cell" data-label="Contacto">
+                      <span class="doctors__contact">
+                        @if (d.email) {
+                          <span>{{ d.email }}</span>
+                        }
+                        @if (formatPhone(d.phone); as phone) {
+                          <span class="doctors__sub">{{ phone }}</span>
+                        }
+                        @if (!d.email && !d.phone) {
+                          <span class="doctors__sub">Sin contacto</span>
+                        }
+                      </span>
+                    </td>
+                    <td class="doctors__cell" data-label="Estado">
+                      <span class="doctors__badge" [class]="'doctors__badge--' + status">{{ statusLabel[status] }}</span>
+                    </td>
+                    <td class="doctors__cell doctors__cell--actions">
+                      @if (status === 'pending') {
+                        <a
+                          class="doctors__btn doctors__btn--primary"
+                          [routerLink]="[]"
+                          [queryParams]="{ vista: 'invitar', doctor: d.id }"
+                          >Enviar invitación</a
+                        >
+                      }
+                      <a class="doctors__btn" routerLink="/dashboard/agenda" [queryParams]="{ doctor: d.id }">
+                        Agenda<span class="visually-hidden"> de {{ d.displayName }}</span>
+                      </a>
+                      <a class="doctors__btn" [routerLink]="[]" [queryParams]="{ vista: 'editar', doctor: d.id }">
+                        Ficha<span class="visually-hidden"> de {{ d.displayName }}</span>
+                      </a>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      } @else {
+        <p class="doctors__muted">Cargando doctores...</p>
       }
-
-      <form class="admin-doctors__form" (ngSubmit)="submit()" (input)="markFormDirty()" (change)="markFormDirty()">
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-first-name">Nombre</label>
-          <input
-            id="admin-doctor-first-name"
-            type="text"
-            [value]="firstNameField.value()"
-            (input)="onNamePartInput('first', $event)"
-            (blur)="firstNameField.markTouched()"
-            [class.admin-doctors__input--error]="firstNameField.showError()"
-          />
-          @if (firstNameField.showError()) {
-            <p class="admin-doctors__field-error">{{ firstNameField.error() }}</p>
-          }
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-last-name-paternal">Apellido paterno</label>
-          <input
-            id="admin-doctor-last-name-paternal"
-            type="text"
-            [value]="lastNamePaternalField.value()"
-            (input)="onNamePartInput('paternal', $event)"
-            (blur)="lastNamePaternalField.markTouched()"
-            [class.admin-doctors__input--error]="lastNamePaternalField.showError()"
-          />
-          @if (lastNamePaternalField.showError()) {
-            <p class="admin-doctors__field-error">{{ lastNamePaternalField.error() }}</p>
-          }
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-last-name-maternal">Apellido materno (opcional)</label>
-          <input
-            id="admin-doctor-last-name-maternal"
-            type="text"
-            [value]="lastNameMaternalField.value()"
-            (input)="lastNameMaternalField.set($any($event.target).value)"
-            (blur)="lastNameMaternalField.markTouched()"
-            [class.admin-doctors__input--error]="lastNameMaternalField.showError()"
-          />
-          @if (lastNameMaternalField.showError()) {
-            <p class="admin-doctors__field-error">{{ lastNameMaternalField.error() }}</p>
-          }
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-name">Nombre público</label>
-          <fieldset class="admin-doctors__titles">
-            <legend class="visually-hidden">Título</legend>
-            <button
-              type="button"
-              class="admin-doctors__title-chip"
-              [attr.aria-pressed]="chosenTitle() === 'Dr.'"
-              (click)="setTitle('Dr.')"
-            >
-              Dr.
-            </button>
-            <button
-              type="button"
-              class="admin-doctors__title-chip"
-              [attr.aria-pressed]="chosenTitle() === 'Dra.'"
-              (click)="setTitle('Dra.')"
-            >
-              Dra.
-            </button>
-          </fieldset>
-          <input
-            id="admin-doctor-name"
-            type="text"
-            [value]="displayNameField.value()"
-            (input)="onPublicNameInput($event)"
-            (blur)="displayNameField.markTouched()"
-            [class.admin-doctors__input--error]="displayNameField.showError()"
-          />
-          @if (displayNameField.showError()) {
-            <p class="admin-doctors__field-error">{{ displayNameField.error() }}</p>
-          }
-          <p class="admin-doctors__hint">Es como lo ven los pacientes al reservar. Elige Dr. o Dra. y ajústalo si hace falta.</p>
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-email">Email</label>
-          <input
-            id="admin-doctor-email"
-            type="email"
-            [value]="emailField.value()"
-            (input)="emailField.set($any($event.target).value)"
-            (blur)="emailField.markTouched()"
-            [class.admin-doctors__input--error]="emailField.showError()"
-          />
-          @if (emailField.showError()) {
-            <p class="admin-doctors__field-error">{{ emailField.error() }}</p>
-          }
-        </div>
-
-        <div class="admin-doctors__field">
-          <span class="admin-doctors__label">Teléfono</span>
-          <app-phone-input [value]="phoneE164()" (changed)="onPhoneChange($event)" />
-          <p class="admin-doctors__hint">Ingresa al menos uno de los dos, email o teléfono: es por donde se le envía la invitación.</p>
-          @if (contactAttempted() && contactMissing()) {
-            <p class="admin-doctors__field-error admin-doctors__field-error--contact">
-              Ingresa al menos un contacto: email o teléfono.
-            </p>
-          }
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-specialty">Especialidad (opcional)</label>
-          <input
-            id="admin-doctor-specialty"
-            type="text"
-            [value]="specialtyField.value()"
-            (input)="specialtyField.set($any($event.target).value)"
-            (blur)="specialtyField.markTouched()"
-            [class.admin-doctors__input--error]="specialtyField.showError()"
-          />
-          @if (specialtyField.showError()) {
-            <p class="admin-doctors__field-error">{{ specialtyField.error() }}</p>
-          }
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-bio">Bio (opcional)</label>
-          <textarea
-            id="admin-doctor-bio"
-            rows="3"
-            [value]="bioField.value()"
-            (input)="bioField.set($any($event.target).value)"
-            (blur)="bioField.markTouched()"
-            [class.admin-doctors__input--error]="bioField.showError()"
-          ></textarea>
-          @if (bioField.showError()) {
-            <p class="admin-doctors__field-error">{{ bioField.error() }}</p>
-          }
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-photo">URL de foto (opcional)</label>
-          <input
-            id="admin-doctor-photo"
-            type="text"
-            placeholder="https://..."
-            [value]="photoUrl()"
-            (input)="photoUrl.set($any($event.target).value)"
-          />
-        </div>
-
-        <div class="admin-doctors__field">
-          <label for="admin-doctor-order">Orden de aparición (opcional)</label>
-          <input
-            id="admin-doctor-order"
-            type="number"
-            min="0"
-            [value]="displayOrder()"
-            (input)="onDisplayOrderInput($event)"
-          />
-        </div>
-
-        @if (mode() === 'edit' && doctorColor()) {
-          <div class="admin-doctors__field">
-            <label for="admin-doctor-color">Color en la agenda común</label>
-            <div class="admin-doctors__colors">
-              @for (c of colorPalette; track c) {
-                <button
-                  type="button"
-                  class="admin-doctors__color-swatch"
-                  [class.admin-doctors__color-swatch--active]="doctorColor() === c"
-                  [style.background]="c"
-                  [attr.aria-label]="'Usar el color ' + c"
-                  [attr.aria-pressed]="doctorColor() === c"
-                  (click)="onColorPick(c)"
-                ></button>
-              }
-              <input
-                id="admin-doctor-color"
-                class="admin-doctors__color-input"
-                type="color"
-                [value]="doctorColor()"
-                (input)="onColorPick($any($event.target).value)"
-              />
-            </div>
-          </div>
-        }
-
-        <div class="admin-doctors__field admin-doctors__field--schedule">
-          <div class="admin-doctors__schedule-header">
-            <span class="admin-doctors__label">Horario de atención</span>
-            <button type="button" class="admin-doctors__btn admin-doctors__btn--ghost" (click)="addScheduleBlock()">
-              <span class="material-symbols-outlined">add</span>
-              Agregar bloque
-            </button>
-          </div>
-
-          @if (scheduleBlocks().length === 0) {
-            <p class="admin-doctors__schedule-empty">Sin bloques de horario cargados.</p>
-          } @else {
-            <div class="admin-doctors__schedule-list">
-              <!-- Nombres accesibles de las columnas de cada bloque (una sola vez, fuera del @for). -->
-              <span id="schedule-label-weekday" class="visually-hidden">Día</span>
-              <span id="schedule-label-start" class="visually-hidden">Desde</span>
-              <span id="schedule-label-end" class="visually-hidden">Hasta</span>
-              @for (block of scheduleBlocks(); track $index) {
-                <div class="admin-doctors__schedule-row">
-                  <select aria-labelledby="schedule-label-weekday" [value]="block.weekday" (change)="setBlockWeekday($index, $event)">
-                    @for (label of weekdayLabels; track $index) {
-                      <option [value]="$index">{{ label }}</option>
-                    }
-                  </select>
-                  <input type="time" aria-labelledby="schedule-label-start" [value]="block.start" (change)="setBlockStart($index, $event)" />
-                  <span>a</span>
-                  <input type="time" aria-labelledby="schedule-label-end" [value]="block.end" (change)="setBlockEnd($index, $event)" />
-                  <button
-                    type="button"
-                    class="admin-doctors__icon-btn"
-                    aria-label="Quitar bloque"
-                    (click)="removeScheduleBlock($index)"
-                  >
-                    <span class="material-symbols-outlined">delete</span>
-                  </button>
-                </div>
-              }
-            </div>
-          }
-        </div>
-
-        @if (mode() === 'edit') {
-          <label class="admin-doctors__switch">
-            <input type="checkbox" [checked]="isBookable()" (change)="isBookable.set($any($event.target).checked)" />
-            <span>
-              <strong>Aparece en la web para reservar</strong>
-              <small>Si lo apagas, los pacientes no lo ven al reservar; su agenda sigue igual.</small>
-            </span>
-          </label>
-        }
-
-        <div class="admin-doctors__form-actions">
-          <button type="submit" class="admin-doctors__btn admin-doctors__btn--primary" [disabled]="submitting()">
-            {{ submitting() ? 'Guardando...' : mode() === 'create' ? 'Crear doctor' : 'Guardar cambios' }}
-          </button>
-        </div>
-      </form>
     </div>
   }
-</div>
+}
