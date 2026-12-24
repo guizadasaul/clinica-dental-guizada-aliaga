@@ -241,6 +241,10 @@ export class PatientsListComponent implements OnInit {
       return name.includes(q) || phone.includes(q);
     });
   });
+  protected readonly countText = computed(() => {
+    const count = this.filtered().length;
+    return `${count} ${count === 1 ? 'paciente' : 'pacientes'}`;
+  });
 
   /** Página pedida; la que se ve (`currentPage`) se ajusta si la lista se achicó (CLI-204). */
   private readonly requestedPage = signal(1);

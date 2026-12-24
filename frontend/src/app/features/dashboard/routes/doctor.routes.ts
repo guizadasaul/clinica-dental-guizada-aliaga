@@ -38,6 +38,7 @@ export const doctorRoutes: Routes = [
     title: 'Ficha del paciente',
     data: { page: true },
     resolve: { record: patientRecordResolver },
+    canDeactivate: [unsavedChangesGuard],
     loadComponent: () =>
       import('../../patients/components/patient-detail/patient-detail').then((c) => c.PatientDetailComponent),
   },
@@ -84,6 +85,13 @@ export const doctorRoutes: Routes = [
     data: { page: true },
     loadComponent: () =>
       import('../../finances/components/finances-page/finances-page').then((c) => c.FinancesPageComponent),
+  },
+  {
+    path: 'finanzas/recibos',
+    title: 'Recibos',
+    data: { page: true },
+    loadComponent: () =>
+      import('../../receipts/components/receipts-page/receipts-page').then((c) => c.ReceiptsPageComponent),
   },
   {
     path: 'perfil',

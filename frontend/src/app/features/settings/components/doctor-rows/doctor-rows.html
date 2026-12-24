@@ -1,0 +1,288 @@
+<!-- Lo que comparten las filas abiertas: el error de la fila y sus dos botones. -->
+<ng-template #rowActions>
+  @if (rowError(); as message) {
+    <p class="editor__error" role="alert">{{ message }}</p>
+  }
+  <div class="editor__actions">
+    <button type="button" class="btn btn--primary" data-action="save" [disabled]="saving()" (click)="save()">
+      {{ saving() ? 'Guardando...' : 'Guardar' }}
+    </button>
+    <button type="button" class="btn" data-action="cancel" [disabled]="saving()" (click)="cancel()">
+      Cancelar
+    </button>
+  </div>
+</ng-template>
+
+<!-- La fila recién guardada lo dice junto a su valor nuevo. -->
+<ng-template #savedMark let-row>
+  @if (savedRow() === row) {
+    <span class="row__saved">
+      <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+      Guardado
+    </span>
+  }
+</ng-template>
+
+<!-- «Cambiar» o «Agregar» de una fila; en solo lectura no está. -->
+<ng-template #rowToggle let-row let-loaded="loaded">
+  @if (!readOnly()) {
+    <dd class="row__action">
+      <button type="button" class="btn" [attr.data-toggle]="row" (click)="open(row)">
+        {{ loaded ? 'Cambiar' : 'Agregar' }}<span class="visually-hidden"> {{ spokenLabel(row) }}</span>
+      </button>
+    </dd>
+  }
+</ng-template>
+
+<!-- Una fila de un solo campo de texto. -->
+<ng-template #textRow let-row>
+  <div class="row" [attr.data-row]="row.id" [class.row--open]="editing() === row.id">
+    <dt class="row__label" [id]="'row-' + row.id">{{ labelOf(row.id) }}</dt>
+    @if (editing() === row.id) {
+      @let draft = draftOf(row.id);
+      <dd class="row__editor" [attr.data-editor]="row.id">
+        @if (row.type === 'area') {
+          <textarea
+            class="editor__input editor__input--area"
+            rows="4"
+            [id]="row.id"
+            [attr.maxlength]="row.maxLength"
+            [attr.aria-labelledby]="'row-' + row.id"
+            [class.editor__input--invalid]="draft.showError()"
+            [value]="draft.value()"
+            (input)="draft.set($any($event.target).value)"
+            (blur)="draft.markTouched()"
+            [attr.aria-invalid]="draft.showError() || null"
+            [attr.aria-describedby]="row.id + (draft.showError() ? '-err' : '-hint')"
+          ></textarea>
+        } @else {
+          <input
+            class="editor__input"
+            autocomplete="off"
+            [id]="row.id"
+            [type]="row.type"
+            [attr.inputmode]="row.inputMode"
+            [attr.maxlength]="row.maxLength"
+            [attr.aria-labelledby]="'row-' + row.id"
+            [class.editor__input--invalid]="draft.showError()"
+            [value]="draft.value()"
+            (input)="draft.set($any($event.target).value)"
+            (blur)="leave(row)"
+            (keydown.enter)="save()"
+            [attr.aria-invalid]="draft.showError() || null"
+            [attr.aria-describedby]="row.id + (draft.showError() ? '-err' : '-hint')"
+          />
+        }
+        @if (draft.showError()) {
+          <p class="editor__field-error" role="alert" [id]="row.id + '-err'">{{ draft.error() }}</p>
+        } @else {
+          <p class="editor__hint" [id]="row.id + '-hint'">{{ hintOf(row.id) }}</p>
+        }
+        <ng-container [ngTemplateOutlet]="rowActions" />
+      </dd>
+    } @else {
+      @let value = textValue(row.id);
+      <dd class="row__value">
+        @if (value) {
+          @if (row.id === 'photoUrl') {
+            <img class="row__photo" alt="Foto del doctor en la web" loading="lazy" [src]="value" />
+          } @else {
+            {{ value }}
+          }
+        } @else {
+          <span class="row__missing">{{ missingOf(row.id) }}</span>
+        }
+        <ng-container [ngTemplateOutlet]="savedMark" [ngTemplateOutletContext]="{ $implicit: row.id }" />
+      </dd>
+      <ng-container
+        [ngTemplateOutlet]="rowToggle"
+        [ngTemplateOutletContext]="{ $implicit: row.id, loaded: !!value }"
+      />
+    }
+  </div>
+</ng-template>
+
+<div class="sections">
+  <output class="visually-hidden">{{ announcement() }}</output>
+
+  <section class="group" aria-labelledby="profile-public">
+    <h2 id="profile-public" class="group__title">{{ copy().publicTitle }}</h2>
+    <dl class="rows">
+      @if (isAdmin()) {
+        <div class="row" data-row="isBookable">
+          <dt class="row__label">{{ labels.isBookable }}</dt>
+          <dd class="row__value">
+            @if (pendingRegistration()) {
+              Todavía no
+              <span class="row__note">Aparece sola cuando el doctor se registre.</span>
+            } @else if (profile().isBookable) {
+              Sí, los pacientes pueden reservar
+            } @else {
+              No
+              <span class="row__note">Los pacientes no lo ven al reservar; su agenda sigue igual.</span>
+            }
+            <ng-container [ngTemplateOutlet]="savedMark" [ngTemplateOutletContext]="{ $implicit: 'isBookable' }" />
+            @if (bookableError(); as message) {
+              <p class="editor__error" role="alert">{{ message }}</p>
+            }
+          </dd>
+          @if (!readOnly() && !pendingRegistration()) {
+            <dd class="row__action">
+              <button type="button" class="btn" data-toggle="isBookable" [disabled]="saving()" (click)="toggleBookable()">
+                {{ profile().isBookable ? 'Ocultar' : 'Mostrar' }}<span class="visually-hidden"> en la web</span>
+              </button>
+            </dd>
+          }
+        </div>
+      }
+      <ng-container [ngTemplateOutlet]="textRow" [ngTemplateOutletContext]="{ $implicit: textRows.displayName }" />
+      <ng-container [ngTemplateOutlet]="textRow" [ngTemplateOutletContext]="{ $implicit: textRows.specialty }" />
+      @if (isAdmin()) {
+        <ng-container [ngTemplateOutlet]="textRow" [ngTemplateOutletContext]="{ $implicit: textRows.photoUrl }" />
+        <ng-container [ngTemplateOutlet]="textRow" [ngTemplateOutletContext]="{ $implicit: textRows.displayOrder }" />
+      }
+    </dl>
+  </section>
+
+  <section class="group" aria-labelledby="profile-data">
+    <h2 id="profile-data" class="group__title">{{ copy().dataTitle }}</h2>
+    <dl class="rows">
+      <div class="row" data-row="names" [class.row--open]="editing() === 'names'">
+        <dt class="row__label">{{ labels.names }}</dt>
+        @if (editing() === 'names') {
+          <dd class="row__editor" data-editor="names">
+            <div class="editor__grid">
+              @for (part of nameFields; track part.id) {
+                <div class="editor__field">
+                  <label class="editor__label" [for]="part.id">{{ part.label }}</label>
+                  <input
+                    class="editor__input"
+                    type="text"
+                    maxlength="100"
+                    [id]="part.id"
+                    [attr.autocomplete]="isAdmin() ? 'off' : part.autocomplete"
+                    [class.editor__input--invalid]="part.field.showError()"
+                    [value]="part.field.value()"
+                    (input)="part.field.set($any($event.target).value)"
+                    (blur)="part.field.markTouched(); tidy(part.field)"
+                    (keydown.enter)="save()"
+                    [attr.aria-invalid]="part.field.showError() || null"
+                    [attr.aria-describedby]="part.field.showError() ? part.id + '-err' : null"
+                  />
+                  @if (part.field.showError()) {
+                    <p class="editor__field-error" role="alert" [id]="part.id + '-err'">{{ part.field.error() }}</p>
+                  }
+                </div>
+              }
+            </div>
+            <ng-container [ngTemplateOutlet]="rowActions" />
+          </dd>
+        } @else {
+          <dd class="row__value">
+            @if (fullName(); as names) {
+              {{ names }}
+            } @else {
+              <span class="row__missing">{{ copy().missing.names }}</span>
+            }
+            <ng-container [ngTemplateOutlet]="savedMark" [ngTemplateOutletContext]="{ $implicit: 'names' }" />
+          </dd>
+          <ng-container
+            [ngTemplateOutlet]="rowToggle"
+            [ngTemplateOutletContext]="{ $implicit: 'names', loaded: !!fullName() }"
+          />
+        }
+      </div>
+
+      <ng-container [ngTemplateOutlet]="textRow" [ngTemplateOutletContext]="{ $implicit: textRows.bio }" />
+
+      @if (isAdmin()) {
+        <ng-container [ngTemplateOutlet]="textRow" [ngTemplateOutletContext]="{ $implicit: textRows.email }" />
+      } @else {
+        <div class="row" data-row="email">
+          <dt class="row__label">{{ labels.email }}</dt>
+          <dd class="row__value">
+            @if (profile().email; as email) {
+              {{ email }}
+              <span class="row__note">Con este correo entras; lo cambia el administrador.</span>
+            } @else {
+              <span class="row__missing">{{ copy().missing.email }}</span>
+            }
+          </dd>
+        </div>
+      }
+
+      <div class="row" data-row="phone" [class.row--open]="editing() === 'phone'">
+        <dt class="row__label">{{ labels.phone }}</dt>
+        @if (editing() === 'phone') {
+          <dd class="row__editor" data-editor="phone">
+            <div class="editor__phone">
+              <app-phone-input [value]="phoneE164()" [disabled]="saving()" (changed)="onPhoneChanged($event)" />
+            </div>
+            <ng-container [ngTemplateOutlet]="rowActions" />
+          </dd>
+        } @else {
+          <dd class="row__value">
+            @if (phoneText(); as phone) {
+              {{ phone }}
+            } @else {
+              <span class="row__missing">{{ copy().missing.phone }}</span>
+            }
+            <ng-container [ngTemplateOutlet]="savedMark" [ngTemplateOutletContext]="{ $implicit: 'phone' }" />
+          </dd>
+          <ng-container
+            [ngTemplateOutlet]="rowToggle"
+            [ngTemplateOutletContext]="{ $implicit: 'phone', loaded: !!profile().phone }"
+          />
+        }
+      </div>
+    </dl>
+  </section>
+
+  <section class="group" aria-labelledby="profile-agenda">
+    <h2 id="profile-agenda" class="group__title">{{ copy().agendaTitle }}</h2>
+    <dl class="rows">
+      <div class="row" data-row="color" [class.row--open]="editing() === 'color'">
+        <dt class="row__label">{{ labels.color }}</dt>
+        @if (editing() === 'color') {
+          <dd class="row__editor" data-editor="color">
+            <app-color-picker inputId="agenda-color" [(value)]="color" />
+            <p class="editor__hint">Elegido: {{ draftColorName() }}. {{ copy().colorHint }}</p>
+            <ng-container [ngTemplateOutlet]="rowActions" />
+          </dd>
+        } @else {
+          <dd class="row__value">
+            <span class="row__swatch" aria-hidden="true" [style.background]="profile().color"></span>{{ colorName() }}
+            <ng-container [ngTemplateOutlet]="savedMark" [ngTemplateOutletContext]="{ $implicit: 'color' }" />
+          </dd>
+          <ng-container
+            [ngTemplateOutlet]="rowToggle"
+            [ngTemplateOutletContext]="{ $implicit: 'color', loaded: true }"
+          />
+        }
+      </div>
+
+      <div class="row" data-row="schedule" [class.row--open]="editing() === 'schedule'">
+        <dt class="row__label">{{ labels.schedule }}</dt>
+        @if (editing() === 'schedule') {
+          <dd class="row__editor" data-editor="schedule">
+            <app-schedule-editor [(blocks)]="schedule" />
+            <ng-container [ngTemplateOutlet]="rowActions" />
+          </dd>
+        } @else {
+          <dd class="row__value">
+            @for (line of scheduleLines(); track line) {
+              <span class="row__line">{{ line }}</span>
+            } @empty {
+              <span class="row__missing">{{ copy().missing.schedule }}</span>
+            }
+            <ng-container [ngTemplateOutlet]="savedMark" [ngTemplateOutletContext]="{ $implicit: 'schedule' }" />
+          </dd>
+          <ng-container
+            [ngTemplateOutlet]="rowToggle"
+            [ngTemplateOutletContext]="{ $implicit: 'schedule', loaded: scheduleLines().length > 0 }"
+          />
+        }
+      </div>
+    </dl>
+  </section>
+</div>

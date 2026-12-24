@@ -1,6 +1,15 @@
 import { PrismaQuotesRepository } from './prisma-quotes.repository';
 import { QuoteMapper } from './quote.mapper';
 import { PrismaService } from '../../../shared/prisma/prisma.service';
+import { issueReceipt } from '../../../receipts/infrastructure/persistence/receipt-writes';
+
+// El recibo tiene su propio spec: acá solo importa que se emita con el pago.
+jest.mock(
+  '../../../receipts/infrastructure/persistence/receipt-writes',
+  () => ({
+    issueReceipt: jest.fn(),
+  }),
+);
 
 const NOW = new Date('2026-08-17T13:00:00.000Z');
 
@@ -384,6 +393,21 @@ describe('PrismaQuotesRepository — altas, lecturas y pagos', () => {
   describe('addPayment', () => {
     beforeEach(() => {
       tx.quotes.update.mockResolvedValue({ id: 'quote-1' });
+      tx.payments.create.mockResolvedValue({ id: 'pay-1' });
+    });
+
+    it('emite el recibo en la misma transacción, con quién cobró', async () => {
+      tx.payments.aggregate.mockResolvedValue({ _sum: { amount: '100' } });
+      tx.quotes.findUniqueOrThrow.mockResolvedValue({ total_amount: '300' });
+
+      await repo.addPayment('quote-1', {
+        amount: 100,
+        collectedByName: 'Dra. Ana Ruiz',
+      });
+
+      expect(issueReceipt).toHaveBeenCalledWith(tx, 'mapped', 'pay-1', {
+        collectedByName: 'Dra. Ana Ruiz',
+      });
     });
 
     it('guarda los tratamientos que cubre el pago en efectivo (CLI-261)', async () => {
@@ -408,8 +432,16 @@ describe('PrismaQuotesRepository — altas, lecturas y pagos', () => {
           notes: null,
           lines: {
             create: [
-              { quote_item_id: 'item-1', application_group_id: null, amount: 150 },
-              { quote_item_id: null, application_group_id: 'group-1', amount: 400 },
+              {
+                quote_item_id: 'item-1',
+                application_group_id: null,
+                amount: 150,
+              },
+              {
+                quote_item_id: null,
+                application_group_id: 'group-1',
+                amount: 400,
+              },
             ],
           },
         },
@@ -619,6 +651,7 @@ describe('PrismaQuotesRepository — altas, lecturas y pagos', () => {
         where: { id: 'c1' },
         data: { payment_id: 'pay-1' },
       });
+      expect(issueReceipt).toHaveBeenCalledWith(tx, 'mapped', 'pay-1');
       expect(tx.quotes.update).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -634,6 +667,7 @@ describe('PrismaQuotesRepository — altas, lecturas y pagos', () => {
 
       await expect(repo.settleQrCharge('c1')).resolves.toBeNull();
       expect(tx.payments.create).not.toHaveBeenCalled();
+      expect(issueReceipt).not.toHaveBeenCalled();
     });
 
     it('cancelQrCharge solo anula los pendientes', async () => {

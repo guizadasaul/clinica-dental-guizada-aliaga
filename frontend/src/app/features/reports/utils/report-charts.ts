@@ -2,7 +2,6 @@ import type { EChartsCoreOption } from 'echarts/core';
 import {
   AXIS_BASE,
   CHART_COLORS,
-  CHART_FONT,
   TOOLTIP_BASE,
   VALUE_LABEL,
 } from '../../../shared/ui/chart/chart-theme';
@@ -21,9 +20,9 @@ import type {
  */
 export const CHART_STATUSES = [
   { key: 'confirmed', label: 'Confirmadas', color: CHART_COLORS.series1 },
-  { key: 'attended', label: 'Atendidas', color: CHART_COLORS.series3 },
-  { key: 'cancelled', label: 'Canceladas', color: CHART_COLORS.series4 },
-  { key: 'no_show', label: 'No asistió', color: CHART_COLORS.series5 },
+  { key: 'attended', label: 'Atendidas', color: CHART_COLORS.series2 },
+  { key: 'cancelled', label: 'Canceladas', color: CHART_COLORS.cancelled },
+  { key: 'no_show', label: 'No asistió', color: CHART_COLORS.noShow },
 ] as const;
 
 /** Más de esto en barras diarias ya no se lee: se agrupa por semana. */
@@ -42,10 +41,10 @@ export interface TrendBucket {
   collected: number;
 }
 
-/** Días tal cual, o semanas ("sem. del 6 sept") si el rango es largo. */
 /** Hasta 31 barras entran en el ancho de un celular; en escritorio, 62. */
 export const MOBILE_MAX_DAILY_BUCKETS = 31;
 
+/** Días tal cual, o semanas ("sem. del 6 sept") si el rango es largo. */
 export function bucketTrendDays(days: readonly TrendDay[], maxDaily = MAX_DAILY_BUCKETS): TrendBucket[] {
   const label = (date: string) => DAY_LABEL.format(new Date(`${date}T00:00:00Z`));
   if (days.length <= maxDaily) {
@@ -104,53 +103,6 @@ export function appointmentsByDayOption(buckets: readonly TrendBucket[]): EChart
   };
 }
 
-/**
- * El centro del anillo suma lo mismo que sus partes (canceladas incluidas).
- * Antes mostraba las citas sin canceladas y no cuadraba con los trozos.
- */
-export function statusDonutOption(totals: Record<string, number>): EChartsCoreOption {
-  const appointments = Object.values(totals).reduce((sum, n) => sum + n, 0);
-  return {
-    animationDuration: 300,
-    tooltip: {
-      ...TOOLTIP_BASE,
-      trigger: 'item',
-      formatter: (p: { name: string; value: number; percent: number }) => `${p.name}: <b>${p.value}</b> (${p.percent}%)`,
-    },
-    legend: {
-      bottom: 0,
-      icon: 'roundRect',
-      itemWidth: 10,
-      itemHeight: 10,
-      textStyle: { color: CHART_COLORS.inkMuted, fontFamily: CHART_FONT },
-    },
-    series: [
-      {
-        type: 'pie',
-        radius: ['52%', '74%'],
-        center: ['50%', '44%'],
-        padAngle: 1,
-        itemStyle: { borderColor: CHART_COLORS.surface, borderWidth: 2, borderRadius: 4 },
-        label: {
-          show: true,
-          position: 'center',
-          formatter: `{value|${appointments}}\n{caption|citas}`,
-          rich: {
-            value: { fontSize: 26, fontFamily: "'Libre Caslon Text', Georgia, serif", color: CHART_COLORS.ink },
-            caption: { fontSize: 12, fontFamily: CHART_FONT, color: CHART_COLORS.inkMuted, padding: [4, 0, 0, 0] },
-          },
-        },
-        emphasis: { scale: false },
-        data: CHART_STATUSES.filter((s) => (totals[s.key] ?? 0) > 0).map((s) => ({
-          name: s.label,
-          value: totals[s.key],
-          itemStyle: { color: s.color },
-        })),
-      },
-    ],
-  };
-}
-
 /** Barras horizontales de una sola serie; las categorías van de mayor a menor (arriba la mayor). */
 function horizontalBarOption(
   rows: readonly { label: string; value: number }[],
@@ -166,7 +118,7 @@ function horizontalBarOption(
       trigger: 'item',
       formatter: (p: { name: string; value: number }) => `${p.name}: <b>${valueText(p.value)}</b>`,
     },
-    xAxis: { type: 'value', minInterval: 1, ...(axisMax !== undefined && { max: axisMax }), ...AXIS_BASE, axisLabel: { show: false } },
+    xAxis: { type: 'value', minInterval: 1, ...(axisMax !== undefined && { max: axisMax }), ...AXIS_BASE, axisLabel: { show: false }, splitLine: { show: false } },
     yAxis: { type: 'category', data: ordered.map((r) => r.label), ...AXIS_BASE, splitLine: { show: false } },
     series: [
       {
@@ -233,8 +185,8 @@ export function collectedByDayOption(buckets: readonly TrendBucket[]): EChartsCo
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: 'rgba(0, 138, 161, 0.22)' },
-              { offset: 1, color: 'rgba(0, 138, 161, 0)' },
+              { offset: 0, color: 'rgba(217, 115, 31, 0.2)' },
+              { offset: 1, color: 'rgba(217, 115, 31, 0)' },
             ],
           },
         },

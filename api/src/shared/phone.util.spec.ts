@@ -16,11 +16,11 @@ describe('phone.util', () => {
   });
 
   it('phoneLastDigits devuelve los últimos 3 dígitos, ignorando símbolos', () => {
-    expect(phoneLastDigits('+591 7784-2665')).toBe('665');
+    expect(phoneLastDigits('+591 7555-0198')).toBe('198');
   });
 
   it('phoneLastDigits acepta otra cantidad de dígitos', () => {
-    expect(phoneLastDigits('+59177842665', 4)).toBe('2665');
+    expect(phoneLastDigits('+59175550198', 4)).toBe('0198');
   });
 
   describe('toE164 (CLI-146)', () => {

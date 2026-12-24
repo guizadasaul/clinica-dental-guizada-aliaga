@@ -4,6 +4,8 @@ import { provideRouter, Router } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { DoctorProfileComponent } from './doctor-profile';
+import { DoctorCardComponent } from '../doctor-card/doctor-card';
+import { DoctorRowsComponent } from '../doctor-rows/doctor-rows';
 import { DoctorProfileService } from '../../services/doctor-profile.service';
 import type { DoctorProfile, UpdateDoctorProfileRequest } from '../../models/doctor-profile.model';
 import { AuthService } from '../../../../auth/application/auth.service';
@@ -33,6 +35,8 @@ interface SetupOptions {
   getMine?: Observable<DoctorProfile>;
   /** Lo que responde el PATCH; por defecto, el perfil con el cambio aplicado. */
   updateMine?: Observable<DoctorProfile>;
+  /** El navegador de una computadora, no el celular. */
+  computer?: boolean;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -65,6 +69,7 @@ function setup(options: SetupOptions = {}) {
         provide: PwaInstallService,
         useValue: {
           isIos: false,
+          isHandheld: !options.computer,
           isStandalone: signal(false),
           canPromptInstall,
           needsManualInstall: signal(false),
@@ -129,10 +134,12 @@ function setup(options: SetupOptions = {}) {
   };
 }
 
-/** Las reglas compiladas del componente, con los espacios normalizados. */
+/** Las reglas compiladas del perfil, su tarjeta y sus filas, con los espacios normalizados. */
 function compiledCss(): string {
-  const def = (DoctorProfileComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
-  return def.styles.join('\n').replaceAll(/\s+/g, ' ');
+  return [DoctorProfileComponent, DoctorCardComponent, DoctorRowsComponent]
+    .flatMap((type) => (type as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles)
+    .join('\n')
+    .replaceAll(/\s+/g, ' ');
 }
 
 describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
@@ -226,7 +233,7 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       expect(failing.value('displayName')).toBe('Dr. Saul Guizada');
     });
 
-    it('«La app en este dispositivo» está siempre: cargando, con error y con el perfil', async () => {
+    it('en el celular, «La app en este dispositivo» está siempre: cargando, con error y con el perfil', async () => {
       const loading = setup({ getMine: new Observable<DoctorProfile>(() => undefined) });
       loading.fixture.detectChanges();
       expect(loading.root.querySelector('app-pwa-device-section h2')?.textContent).toContain(
@@ -242,6 +249,14 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       const ready = setup();
       await ready.settle();
       expect(ready.root.querySelectorAll('app-pwa-device-section .device__row')).toHaveLength(2);
+    });
+
+    it('en el navegador de la computadora no habla de instalar la app ni de notificaciones', async () => {
+      const { root, settle } = setup({ computer: true });
+      await settle();
+
+      expect(root.querySelector('.device')).toBeNull();
+      expect(root.textContent).not.toMatch(/Instal|Notificaciones/);
     });
   });
 
@@ -832,7 +847,7 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       expect(css).toMatch(
         /@media ?\(max-width: ?1279px\) ?\{ ?\.profile(?![\w-])[^{]*\{ ?grid-template-columns: ?minmax\(0, ?1fr\)/,
       );
-      expect(css).toMatch(/@media ?\(max-width: ?1279px\) ?\{ ?\.who(?![\w-])[^{]*\{ ?position: ?static/);
+      expect(css).toMatch(/@media ?\(max-width: ?1279px\) ?\{ ?\[_nghost[^{]*\{ ?position: ?static/);
       expect(css).not.toMatch(/@media ?\(max-width: ?1023px\) ?\{ ?\.(?:profile|who)(?![\w-])/);
     });
 

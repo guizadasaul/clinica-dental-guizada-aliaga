@@ -13,6 +13,8 @@ interface SetupOptions {
   standalone?: boolean;
   canPrompt?: boolean;
   iosBrowser?: boolean;
+  /** El navegador de una computadora. */
+  computer?: boolean;
 }
 
 function setup(status: PushStatus, options: SetupOptions = {}) {
@@ -21,6 +23,7 @@ function setup(status: PushStatus, options: SetupOptions = {}) {
   const needsManualInstall = signal(options.iosBrowser ?? false);
   const install = {
     isIos: options.iosBrowser ?? false,
+    isHandheld: !options.computer,
     isStandalone,
     canPromptInstall,
     needsManualInstall,
@@ -80,6 +83,34 @@ describe('PwaDeviceSectionComponent', () => {
     expect(text('install')).toContain('Este navegador no ofrece instalarla');
     expect(text('notifications')).toBe('Por ahora no están disponibles en este navegador.');
     expect(root.querySelector('button')).toBeNull();
+  });
+
+  describe('en el navegador de la computadora', () => {
+    it.each(['unavailable', 'off', 'blocked'] as const)(
+      'con los avisos %s no aparece nada, aunque Chrome deje instalarla',
+      (status) => {
+        const { root } = setup(status, { computer: true, canPrompt: true });
+
+        expect(root.textContent?.trim()).toBe('');
+      },
+    );
+
+    it('si los avisos ya estaban activos ahí, queda solo cómo apagarlos', () => {
+      const { root, text, button } = setup('on', { computer: true, canPrompt: true });
+
+      expect([...root.querySelectorAll('dt')].map((dt) => dt.textContent?.trim())).toEqual([
+        'Notificaciones',
+      ]);
+      expect(root.textContent).not.toContain('Instala');
+      expect(text('notifications')).toContain('Activadas');
+      expect(button('notifications')?.textContent).toContain('Cambiar');
+    });
+
+    it('en la app ya instalada en la computadora están las dos filas', () => {
+      const { root } = setup('off', { computer: true, standalone: true });
+
+      expect(root.querySelectorAll('.device__row')).toHaveLength(2);
+    });
   });
 
   describe('fila «Instalar la app»', () => {

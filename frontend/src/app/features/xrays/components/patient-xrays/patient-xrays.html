@@ -1,0 +1,104 @@
+@if (visible()) {
+  <section class="xrays" [class.xrays--dragging]="dragging()" aria-labelledby="ficha-xrays">
+    <div class="xrays__head">
+      <h2 id="ficha-xrays" class="xrays__heading">Radiografías</h2>
+      @if (state().status === 'ready') {
+        <button type="button" class="xrays__upload" (click)="upload()">
+          <span class="material-symbols-outlined" aria-hidden="true">upload</span>
+          Subir radiografías
+        </button>
+      }
+    </div>
+
+    @if (state().status === 'ready' && requests().length > 0) {
+      <ul class="xrays__requests">
+        @for (request of requests(); track request.requestedAt) {
+          <li class="xrays__request">
+            <span>{{ requestLabel(request) }}</span>
+            <button type="button" class="xrays__request-btn" (click)="upload(request.toothNumbers)">
+              {{ uploadLabel(request) }}
+            </button>
+          </li>
+        }
+      </ul>
+    }
+
+    <!-- Fuera del @switch: recargar la lista no corta lo que se está subiendo. -->
+    <app-xray-upload [patientId]="patientId()" (saved)="refresh()" />
+
+    @switch (state().status) {
+      @case ('loading') {
+        <p class="xrays__muted" aria-busy="true">Cargando radiografías...</p>
+      }
+      @case ('error') {
+        <div class="xrays__error" role="alert">
+          No se pudieron cargar las radiografías.
+          <button type="button" class="xrays__retry" (click)="load()">Reintentar</button>
+        </div>
+      }
+      @default {
+        @if (xrays().length === 0) {
+          <p class="xrays__muted">Todavía no tiene radiografías.</p>
+        } @else {
+          @if (filterTeeth().length > 0) {
+            <div class="xrays__filter">
+              <label class="xrays__muted" for="xrays-tooth">Mostrar</label>
+              <select id="xrays-tooth" class="xrays__select" (change)="onFilter($event)">
+                <option value="" [selected]="tooth() === null">Todas las piezas</option>
+                @for (t of filterTeeth(); track t) {
+                  <option [value]="t" [selected]="tooth() === t">Pieza {{ t }}</option>
+                }
+              </select>
+            </div>
+          }
+
+          <ul class="xrays__grid">
+            @for (xray of shown(); track xray.id) {
+              <li>
+                <button
+                  type="button"
+                  class="xrays__item"
+                  [attr.data-xray]="xray.id"
+                  (click)="open(xray)"
+                >
+                  <span class="xrays__thumb">
+                    @if (xray.thumbnailUrl; as url) {
+                      <img [src]="url" alt="" loading="lazy" />
+                    } @else {
+                      <span class="material-symbols-outlined" aria-hidden="true">
+                        {{ xray.contentType === 'application/pdf' ? 'picture_as_pdf' : 'image' }}
+                      </span>
+                    }
+                  </span>
+                  <span class="xrays__caption">
+                    <strong>{{ teethLabel(xray.toothNumbers) }}</strong>
+                    <span class="xrays__date">{{ takenDateLabel(xray) }}</span>
+                  </span>
+                </button>
+              </li>
+            }
+          </ul>
+
+          @if (shown().length < filtered().length) {
+            <button type="button" class="xrays__more" (click)="expanded.set(true)">
+              Ver las {{ filtered().length }}
+            </button>
+          }
+        }
+      }
+    }
+  </section>
+
+  @if (viewing(); as xray) {
+    <app-xray-viewer
+      [patientId]="patientId()"
+      [xrays]="viewerXrays()"
+      [xray]="xray"
+      (closed)="close()"
+      (navigated)="goTo($event)"
+      (updated)="onUpdated($event)"
+      (deleted)="onDeleted($event)"
+      (reloadRequested)="renew()"
+    />
+  }
+}

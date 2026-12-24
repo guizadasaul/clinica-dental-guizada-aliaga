@@ -35,9 +35,11 @@ describe('TestimonialsService (moderación del admin)', () => {
     service.refreshPendingCount();
     http.expectOne(`${base}/pending`).flush([{ id: 'a' }, { id: 'b' }]);
     expect(service.pendingCount()).toBe(2);
+    expect(service.pendingFailed()).toBe(false);
 
     service.refreshPendingCount();
     http.expectOne(`${base}/pending`).flush('boom', { status: 500, statusText: 'Error' });
     expect(service.pendingCount()).toBeNull();
+    expect(service.pendingFailed()).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 <div class="reports-page">
   @if (embedded()) {
-    <h2 class="section-title">Cómo va la clínica</h2>
+    <h2 class="reports-page__title">Cómo va la clínica</h2>
   } @else {
     <app-page-header title="Reportes" subtitle="Indicadores operativos y financieros de la clínica" />
   }
@@ -50,8 +50,7 @@
   </section>
 
   @if (error()) {
-    <div class="reports-page__banner">
-      <span class="material-symbols-outlined" aria-hidden="true">error</span>
+    <div class="reports-page__banner" role="alert">
       <span>{{ error() }}</span>
       <button type="button" class="reports-page__retry" (click)="retry()">Reintentar</button>
     </div>
@@ -59,14 +58,14 @@
     <!-- KPIs -->
     @if (kpis(); as k) {
       <section class="reports-page__kpis" aria-label="Resumen del período" [class.reports-page--refreshing]="loading()">
-        <app-kpi-card label="Citas" icon="event_available" [value]="formatCount(k.appointments)" [delta]="deltas().appointments" />
-        <app-kpi-card label="Cobrado" icon="payments" [value]="formatMoney(k.collected)" [delta]="deltas().collected" />
-        <app-kpi-card label="Pendiente" icon="account_balance_wallet" [value]="formatMoney(k.pending)" hint="Saldo actual por cobrar" />
-        <app-kpi-card label="Ocupación" icon="donut_large" [value]="formatPercent(k.occupancyRate)" [delta]="deltas().occupancyRate" />
-        <app-kpi-card label="Pacientes nuevos" icon="person_add" [value]="formatCount(k.newPatients)" [delta]="deltas().newPatients" />
+        <app-kpi-card label="Citas" [value]="formatCount(k.appointments)" [delta]="deltas().appointments" />
+        <app-kpi-card label="Cobrado" [value]="formatMoney(k.collected)" [delta]="deltas().collected" />
+        <app-kpi-card label="Pendiente" [value]="formatMoney(k.pending)" hint="Saldo actual por cobrar" />
+        <app-kpi-card label="Ocupación" [value]="formatPercent(k.occupancyRate)" [delta]="deltas().occupancyRate" />
+        <app-kpi-card label="Pacientes nuevos" [value]="formatCount(k.newPatients)" [delta]="deltas().newPatients" />
         <app-kpi-card
           label="Canceladas"
-          icon="event_busy"
+         
           [value]="formatCount(k.cancelled)"
           [delta]="deltas().cancelled"
           [lowerIsBetter]="true"
@@ -108,8 +107,7 @@
     @if (!kpis()) {
       <div class="reports-page__grid" aria-busy="true">
         <div class="reports-page__skeleton reports-page__skeleton--chart reports-page__panel--wide"></div>
-        <div class="reports-page__skeleton reports-page__skeleton--chart"></div>
-        <div class="reports-page__skeleton reports-page__skeleton--chart"></div>
+        <div class="reports-page__skeleton reports-page__skeleton--chart reports-page__panel--wide"></div>
       </div>
     } @else if (tab() === 'operational') {
       <div
@@ -127,7 +125,10 @@
             </div>
             <ul class="reports-page__legend" aria-label="Estados">
               @for (s of statuses; track s.key) {
-                <li><i [style.background]="s.color"></i>{{ s.label }}</li>
+                <li>
+                  <i [style.background]="s.color"></i>{{ s.label }}
+                  <strong class="reports-page__legend-count">{{ formatCount(totals()[s.key]) }}</strong>
+                </li>
               }
             </ul>
           </header>
@@ -142,21 +143,7 @@
           }
         </article>
 
-        <article class="reports-page__panel">
-          <header>
-            <h2 class="reports-page__panel-title">Estado de las citas</h2>
-            <p class="reports-page__panel-sub">Proporción del período</p>
-          </header>
-          @if (!hasAppointments()) {
-            <p class="reports-page__empty">Sin citas para mostrar.</p>
-          } @else {
-            <figure class="reports-page__figure" aria-label="Anillo con la proporción de citas por estado">
-              <app-chart [option]="statusDonut()" />
-            </figure>
-          }
-        </article>
-
-        <article class="reports-page__panel">
+        <article class="reports-page__panel reports-page__panel--wide">
           <header>
             <h2 class="reports-page__panel-title">Ocupación por doctor</h2>
             <p class="reports-page__panel-sub">Citas confirmadas y atendidas sobre la capacidad de su horario</p>

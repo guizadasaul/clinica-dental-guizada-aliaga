@@ -49,6 +49,14 @@
     max-width: 400px;
   }
 
+  &__count {
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+
   &__search-icon {
     position: absolute;
     left: var(--space-3);

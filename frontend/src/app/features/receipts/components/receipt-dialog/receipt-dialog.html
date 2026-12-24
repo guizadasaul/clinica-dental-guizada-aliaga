@@ -1,0 +1,63 @@
+<!-- closedby: tocar afuera lo cierra, sin escuchar clics en el fondo -->
+<dialog
+  #dialog
+  class="receipt"
+  closedby="any"
+  aria-labelledby="receipt-dialog-title"
+  (close)="closed.emit()"
+>
+  <div class="receipt__panel">
+    <header class="receipt__bar">
+      <h2 id="receipt-dialog-title" class="receipt__title">Recibo</h2>
+      <button type="button" class="receipt__close" aria-label="Cerrar" (click)="close()">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </header>
+
+    <div class="receipt__body">
+      @if (receipt(); as r) {
+        <div class="receipt__sheet">
+          <app-receipt-paper [receipt]="r" />
+        </div>
+      } @else if (state().status === 'error') {
+        <div class="receipt__message" role="alert">
+          <p>No se pudo abrir el recibo.</p>
+          <button type="button" class="receipt__btn receipt__btn--ghost" (click)="load()">Reintentar</button>
+        </div>
+      } @else {
+        <p class="receipt__message" aria-busy="true">Cargando recibo...</p>
+      }
+    </div>
+
+    @if (receipt()) {
+      <footer class="receipt__actions">
+        <button
+          type="button"
+          class="receipt__btn"
+          [class.receipt__btn--ghost]="!mine()"
+          [disabled]="pdf().status === 'loading'"
+          (click)="savePdf()"
+        >
+          @if (pdf().status === 'loading') {
+            Preparando PDF...
+          } @else if (pdf().status === 'error') {
+            <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+            Volver a preparar el PDF
+          } @else if (sharesFiles()) {
+            <span class="material-symbols-outlined" aria-hidden="true">ios_share</span>
+            Compartir PDF
+          } @else {
+            <span class="material-symbols-outlined" aria-hidden="true">download</span>
+            Descargar PDF
+          }
+        </button>
+        @if (!mine()) {
+          <button type="button" class="receipt__btn" [disabled]="!canPrint()" (click)="print()">
+            <span class="material-symbols-outlined" aria-hidden="true">print</span>
+            Imprimir
+          </button>
+        }
+      </footer>
+    }
+  </div>
+</dialog>

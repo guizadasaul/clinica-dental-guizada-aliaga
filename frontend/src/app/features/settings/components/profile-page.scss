@@ -1,0 +1,69 @@
+@use 'breakpoints' as bp;
+@use './settings-rows';
+
+// ─── «Mi perfil» del doctor y del administrador ──────────────────────────────
+// Desde 1280 px: la tarjeta de identidad a la izquierda (queda a la vista al
+// bajar) y las secciones a la derecha. Más angosto, con el menú lateral de
+// por medio, las filas no entran al lado de la tarjeta: una sola columna.
+
+:host {
+  display: block;
+}
+
+.profile {
+  display: grid;
+  grid-template-columns: 18.75rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-12);
+  max-width: 70rem;
+  font-family: var(--font-body);
+
+  @include bp.down(xl) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+}
+
+.profile__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.profile__muted {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.profile__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-error);
+
+  p {
+    margin: 0;
+  }
+}
+
+.btn {
+  @extend %settings-button;
+}
+
+// ─── Cerrar sesión ───────────────────────────────────────────────────────────
+// En escritorio ya está en el menú lateral; en el celular va al final del perfil.
+
+.profile__out {
+  display: none;
+
+  @include bp.down(md) {
+    display: block;
+  }
+}
+
+.profile__logout {
+  width: 100%;
+  min-height: 48px;
+}

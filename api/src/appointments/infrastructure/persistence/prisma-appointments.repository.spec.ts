@@ -98,6 +98,8 @@ describe('PrismaAppointmentsRepository', () => {
             doctor_id: 'doctor-1',
             appointment_datetime: SLOT,
             status: 'held',
+            // Un hold con QR no se libera acá: podría llegar su pago.
+            baneco_qr_id: null,
           }) as Record<string, unknown>,
           data: { status: 'expired' },
         }),
@@ -665,8 +667,9 @@ describe('PrismaAppointmentsRepository', () => {
     });
 
     // CLI-149: una cita cancelada libera el turno para la reserva pública y
-    // para agendar — solo cuentan confirmed y held vigentes.
-    it('solo cuenta citas confirmadas y holds vigentes (no canceladas)', async () => {
+    // para agendar — solo cuentan confirmed, held vigentes y held con un QR
+    // que BANECO todavía podría cobrar.
+    it('solo cuenta citas confirmadas, holds vigentes y holds con QR sin cerrar (no canceladas)', async () => {
       prismaMock.appointments.findMany.mockResolvedValue([]);
 
       await repo.findActiveBetween(SLOT, SLOT, NOW, 'doctor-1');
@@ -677,6 +680,7 @@ describe('PrismaAppointmentsRepository', () => {
       expect(where.OR).toEqual([
         { status: 'confirmed' },
         { status: 'held', hold_expires_at: { gt: NOW } },
+        { status: 'held', baneco_qr_id: { not: null } },
       ]);
     });
   });
@@ -887,15 +891,43 @@ describe('PrismaAppointmentsRepository', () => {
   });
 
   describe('markExpired', () => {
-    it('conditionally updates a held appointment to expired', async () => {
+    it('vence la reserva sin pago y borra la imagen del QR (ya no se puede pagar)', async () => {
       prismaMock.appointments.updateMany.mockResolvedValue({ count: 1 });
 
       await repo.markExpired('appt-1');
 
       expect(prismaMock.appointments.updateMany).toHaveBeenCalledWith({
-        where: { id: 'appt-1', status: 'held' },
-        data: { status: 'expired' },
+        where: {
+          id: 'appt-1',
+          status: { in: ['held', 'expired'] },
+          paid_at: null,
+        },
+        data: { status: 'expired', baneco_qr_image: null },
       });
+    });
+  });
+
+  describe('findUnsettledQrBookings', () => {
+    it('busca los QR sin pago que siguen abiertos, los más nuevos primero', async () => {
+      prismaMock.appointments.findMany.mockResolvedValue([
+        fakeAppointmentRecord({ baneco_qr_id: 'qr-1' }),
+      ]);
+
+      const result = await repo.findUnsettledQrBookings(NOW, 25);
+
+      expect(prismaMock.appointments.findMany).toHaveBeenCalledWith({
+        where: {
+          baneco_qr_id: { not: null },
+          paid_at: null,
+          OR: [
+            { status: 'held', hold_expires_at: { lt: NOW } },
+            { status: 'expired', baneco_qr_image: { not: null } },
+          ],
+        },
+        orderBy: { hold_expires_at: 'desc' },
+        take: 25,
+      });
+      expect(result[0].banecoQrId).toBe('qr-1');
     });
   });
 

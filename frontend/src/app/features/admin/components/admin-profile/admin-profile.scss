@@ -1,0 +1,27 @@
+@use '../../../settings/components/settings-rows';
+
+// La forma de la pantalla viene de `profile-page.scss`, la misma del doctor.
+
+.account__title {
+  @extend %settings-title;
+}
+
+.account__rows {
+  @extend %settings-rows;
+}
+
+.account__row {
+  @extend %settings-row;
+}
+
+.account__label {
+  @extend %settings-row-label;
+}
+
+.account__value {
+  @extend %settings-row-value;
+}
+
+.account__note {
+  @extend %settings-row-note;
+}

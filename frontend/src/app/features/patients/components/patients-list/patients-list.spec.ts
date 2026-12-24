@@ -338,6 +338,9 @@ describe('PatientsListComponent — búsqueda, acciones y menú', () => {
     await settle(fixture);
 
     expect(patientsService.getAll).toHaveBeenLastCalledWith('doctor-b');
+    // La pantalla ya tiene su título (el doctor): aquí solo va cuántos son.
+    expect(fixture.nativeElement.querySelector('h1')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.patients-list__count')?.textContent).toMatch(/^\d+ pacientes?$/);
   });
 
   it('si los doctores no cargan, los pacientes quedan "Sin asignar"', async () => {

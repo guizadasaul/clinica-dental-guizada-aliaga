@@ -32,22 +32,16 @@
   @if (loading()) {
     <p class="testimonial-review__hint">Cargando comentarios...</p>
   } @else if (items().length === 0) {
-    <div class="testimonial-review__empty">
-      <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
-      <p>
-        {{ list() === 'pending' ? 'No hay comentarios por revisar.' : 'Todavía no hay comentarios publicados.' }}
-      </p>
-    </div>
+    <p class="testimonial-review__hint">
+      {{ list() === 'pending' ? 'No hay comentarios por revisar.' : 'Todavía no hay comentarios publicados.' }}
+    </p>
   } @else {
     <div class="testimonial-review__list">
       @for (item of items(); track item.id) {
         <article class="review-item">
           <div class="review-item__head">
-            <div>
-              <p class="review-item__name">{{ item.name }}</p>
-              <span class="review-item__treatment">{{ item.treatment }}</span>
-            </div>
-            <span class="review-item__date">{{ formatDate(item.createdAt) }}</span>
+            <h2 class="review-item__name">{{ item.name }}</h2>
+            <p class="review-item__meta">{{ item.treatment }} · {{ formatDate(item.createdAt) }}</p>
           </div>
 
           <p class="review-item__comment">{{ item.comment }}</p>
@@ -56,30 +50,27 @@
             @if (list() === 'pending') {
               <button
                 type="button"
-                class="review-item__btn review-item__btn--reject"
-                [disabled]="actingOn().has(item.id)"
-                (click)="onReject(item)"
-              >
-                <span class="material-symbols-outlined" aria-hidden="true">close</span>
-                Rechazar
-              </button>
-              <button
-                type="button"
                 class="review-item__btn review-item__btn--approve"
                 [disabled]="actingOn().has(item.id)"
                 (click)="onApprove(item)"
               >
-                <span class="material-symbols-outlined" aria-hidden="true">check</span>
                 Publicar
               </button>
-            } @else {
               <button
                 type="button"
                 class="review-item__btn review-item__btn--reject"
                 [disabled]="actingOn().has(item.id)"
+                (click)="onReject(item)"
+              >
+                Rechazar
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="review-item__btn"
+                [disabled]="actingOn().has(item.id)"
                 (click)="onHide(item)"
               >
-                <span class="material-symbols-outlined" aria-hidden="true">visibility_off</span>
                 Ocultar de la página
               </button>
             }

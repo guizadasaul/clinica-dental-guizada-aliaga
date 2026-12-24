@@ -33,7 +33,7 @@
 
     <div class="sidebar__footer">
       @if (profilePath(); as path) {
-        <!-- El doctor llega a su perfil desde su nombre -->
+        <!-- El doctor y el administrador llegan a su perfil desde su nombre -->
         <a
           class="sidebar__user sidebar__user--link"
           [routerLink]="path"
@@ -55,9 +55,6 @@
             <p class="sidebar__user-role">{{ roleLabel() }}</p>
           </div>
         </div>
-      }
-      @if (showsAppActions()) {
-        <app-pwa-sidebar-actions />
       }
       <button type="button" class="sidebar__logout" (click)="logout()">
         <span class="material-symbols-outlined" aria-hidden="true">logout</span>
@@ -108,9 +105,6 @@
                 <span class="material-symbols-outlined" aria-hidden="true">person</span>
                 Mi perfil
               </a>
-            }
-            @if (showsAppActions()) {
-              <app-pwa-sidebar-actions variant="menu" (picked)="closeAccount()" />
             }
             <button type="button" class="account__item account__item--logout" role="menuitem" (click)="logout()">
               <span class="material-symbols-outlined" aria-hidden="true">logout</span>

@@ -120,7 +120,7 @@ export interface IAppointmentRepository {
     patientId: string,
     filters: PatientAppointmentFilters,
   ): Promise<PatientAppointment[]>;
-  /** Citas activas (confirmed, o held vigente) de ESE doctor que empiezan dentro del rango dado — CLI-56: cada doctor tiene su propia agenda. */
+  /** Citas activas (confirmed, held vigente, o held con QR que todavía no se cerró con BANECO) de ESE doctor que empiezan dentro del rango dado — CLI-56: cada doctor tiene su propia agenda. */
   findActiveBetween(
     from: Date,
     to: Date,
@@ -129,7 +129,7 @@ export interface IAppointmentRepository {
   ): Promise<Appointment[]>;
   findById(id: string): Promise<Appointment | null>;
   findByQrId(qrId: string): Promise<Appointment | null>;
-  /** Atómico: libera holds vencidos de ese slot e intenta tomar el hold. Lanza SlotUnavailableError ante colisión. */
+  /** Atómico: libera los holds vencidos SIN QR de ese slot e intenta tomar el hold. Un hold con QR solo lo libera el cierre con BANECO (BookingPaymentSettler), para no perder un pago tardío. Lanza SlotUnavailableError ante colisión. */
   createHold(data: CreateHoldData): Promise<Appointment>;
   /** CLI-148: crea una cita ya confirmada (source `doctor`, sin pago). Lanza PatientNotFoundError si el paciente no existe y SlotUnavailableError si otra cita activa del doctor ya empieza a esa hora (índice único). El solapamiento por duración lo valida quien llama. */
   createByDoctor(data: CreateByDoctorData): Promise<AppointmentWithPatient>;
@@ -170,7 +170,18 @@ export interface IAppointmentRepository {
   appendNote(id: string, note: string): Promise<void>;
   /** Holds con un QR de BANECO generado, vencidos o no — usado por HoldExpiryScheduler para reconciliar timers al arrancar (CLI-24). */
   findHeldWithQr(): Promise<Appointment[]>;
-  /** UPDATE condicional (WHERE id AND status='held') → 'expired'. Usado tras anular el QR en BANECO al vencer el hold. */
+  /**
+   * Reservas web con un QR que BANECO todavía podría cobrar y sin pago
+   * registrado: holds ya vencidos que no se cerraron (BANECO no respondió) y
+   * vencidas con el QR sin cerrar (las de antes de que el cierre preguntara a
+   * BANECO). Las más nuevas primero, hasta `limit`.
+   */
+  findUnsettledQrBookings(now: Date, limit: number): Promise<Appointment[]>;
+  /**
+   * UPDATE condicional (WHERE id AND status IN ('held','expired') AND sin
+   * pago) → 'expired', y borra la imagen del QR: marca que BANECO ya no
+   * acepta pagos con ese QR (anulado o vencido), así no se vuelve a revisar.
+   */
   markExpired(id: string): Promise<void>;
 }
 

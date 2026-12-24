@@ -36,11 +36,17 @@ export class TestimonialsService {
 
   /** Cuántos esperan revisión: el globo de "Comentarios" en el menú del admin. */
   readonly pendingCount = signal<number | null>(null);
+  /** La última consulta falló: distingue "no se sabe" de "todavía carga". */
+  readonly pendingFailed = signal(false);
 
   refreshPendingCount(): void {
+    this.pendingFailed.set(false);
     this.getPending().subscribe({
       next: (list) => this.pendingCount.set(list.length),
-      error: () => this.pendingCount.set(null),
+      error: () => {
+        this.pendingCount.set(null);
+        this.pendingFailed.set(true);
+      },
     });
   }
 

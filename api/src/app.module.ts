@@ -14,6 +14,7 @@ import { PaymentsModule } from './payments/payments.module';
 import { ExchangeRateModule } from './exchange-rate/exchange-rate.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { FinancesModule } from './finances/finances.module';
+import { ReceiptsModule } from './receipts/receipts.module';
 import { TestimonialsModule } from './testimonials/testimonials.module';
 import { DiagnosesModule } from './diagnoses/diagnoses.module';
 import { MedicalConditionsModule } from './medical-conditions/medical-conditions.module';
@@ -23,6 +24,7 @@ import { ChatbotModule } from './chatbot/chatbot.module';
 import { HealthModule } from './health/health.module';
 import { PasswordResetModule } from './password-reset/password-reset.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { XraysModule } from './xrays/xrays.module';
 
 @Module({
   imports: [
@@ -46,6 +48,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     PaymentsModule,
     QuotesModule,
     FinancesModule,
+    ReceiptsModule,
     TestimonialsModule,
     AdminModule,
     ReportsModule,
@@ -53,6 +56,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     HealthModule,
     PasswordResetModule,
     NotificationsModule,
+    XraysModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

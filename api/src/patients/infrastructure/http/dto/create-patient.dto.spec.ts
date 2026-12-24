@@ -206,7 +206,7 @@ describe('CreatePatientDto', () => {
   });
 
   it('rechaza un teléfono que no está en E.164', async () => {
-    const errors = await validatePatient({ phone: '77842665' });
+    const errors = await validatePatient({ phone: '75550198' });
     expect(errors.some((e) => e.property === 'phone')).toBe(true);
   });
 

@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma/prisma.service.js';
+import {
+  normalizeForSearch,
+  searchWords,
+} from '../../../shared/search-text.util.js';
 import type { IFinancesReadRepository } from '../../domain/FinancesReadRepository.js';
 import type { PatientBalance } from '../../domain/PatientBalance.js';
 
@@ -22,14 +26,6 @@ function fullName(p: PatientNameParts): string {
 
 function round2(amount: number): number {
   return Math.round(amount * 100) / 100;
-}
-
-/** Minúsculas y sin tildes: "perez" encuentra "Pérez". */
-function normalize(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
 }
 
 @Injectable()
@@ -68,9 +64,7 @@ export class PrismaFinancesReadRepository implements IFinancesReadRepository {
     // Cada palabra buscada tiene que estar en el nombre completo: así
     // "ana perez" encuentra a "Ana María Pérez" (la búsqueda es en memoria
     // porque Prisma no ignora tildes y la lista es de cientos, no de miles).
-    const words = normalize(search ?? '')
-      .split(/\s+/)
-      .filter(Boolean);
+    const words = searchWords(search);
 
     return records
       .map((r) => {
@@ -96,7 +90,7 @@ export class PrismaFinancesReadRepository implements IFinancesReadRepository {
         };
       })
       .filter(({ row }) => {
-        const name = normalize(row.patientName);
+        const name = normalizeForSearch(row.patientName);
         return words.every((w) => name.includes(w));
       })
       .sort((a, b) => {

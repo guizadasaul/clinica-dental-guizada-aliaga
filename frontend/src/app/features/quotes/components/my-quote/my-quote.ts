@@ -14,6 +14,7 @@ import { catchError, firstValueFrom, map, of, startWith, switchMap } from 'rxjs'
 import { QuotesService } from '../../services/quotes.service';
 import type { Payment, Quote, QuoteLine } from '../../models/quote.model';
 import type { QrCharge } from '../../../finances/models/finance.model';
+import { ReceiptDialogComponent } from '../../../receipts/components/receipt-dialog/receipt-dialog';
 import { paymentMethodLabel } from '../../utils/quote-lines';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PaginationComponent, PAGE_SIZE } from '../../../../shared/ui/pagination/pagination';
@@ -70,7 +71,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
   selector: 'app-my-quote',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeaderComponent, PaginationComponent],
+  imports: [PageHeaderComponent, PaginationComponent, ReceiptDialogComponent],
   templateUrl: './my-quote.html',
   styleUrl: './my-quote.scss',
 })
@@ -142,6 +143,9 @@ export class MyQuoteComponent implements OnInit {
   protected goToPaymentPage(view: QuoteView, page: number): void {
     this.pages.update((pages) => ({ ...pages, [`${view.quote.id}:payments`]: page }));
   }
+
+  /** El pago cuyo recibo está abierto. */
+  protected readonly openReceiptId = signal<string | null>(null);
 
   // ── Selección de tratamientos a pagar (CLI-219) ─────────────────────────
   // Un QR es de un solo presupuesto: elegir en otro reinicia la selección.

@@ -387,6 +387,7 @@ describe('DoctorAgendaComponent', () => {
         expect.objectContaining({ scope: 'all' }),
       );
       expect(fixture.nativeElement.querySelector('.agenda__scope')).toBeFalsy();
+      expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Agenda');
     });
   });
 

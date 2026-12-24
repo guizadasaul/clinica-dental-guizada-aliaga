@@ -60,6 +60,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get payments() {
     return this._client.payments;
   }
+  get receipts() {
+    return this._client.receipts;
+  }
+  get receipt_numbering() {
+    return this._client.receipt_numbering;
+  }
   get quote_qr_charges() {
     return this._client.quote_qr_charges;
   }
@@ -69,6 +75,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   }
   get xray_documents() {
     return this._client.xray_documents;
+  }
+  get xray_document_teeth() {
+    return this._client.xray_document_teeth;
   }
   get patient_invites() {
     return this._client.patient_invites;

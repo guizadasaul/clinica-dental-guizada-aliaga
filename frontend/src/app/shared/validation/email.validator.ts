@@ -20,3 +20,8 @@ export function isValidEmail(value: string): boolean {
   const normalized = normalizeEmail(value);
   return normalized.length > 0 && normalized.length <= EMAIL_MAX_LENGTH && EMAIL_RE.test(normalized);
 }
+
+/** El mensaje de un correo mal escrito; vacío no es un error (quien lo pide decide si falta). */
+export function emailFormatError(value: string): string | null {
+  return value.trim() && !isValidEmail(value) ? 'Revisa el correo: le falta algo, como la "@".' : null;
+}

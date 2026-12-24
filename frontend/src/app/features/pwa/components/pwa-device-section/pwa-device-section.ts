@@ -5,6 +5,7 @@ import {
   type PushStatus,
 } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
+import { PwaOfferService } from '../../services/pwa-offer.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
 import { ROLE_BENEFIT, STATUS_LABEL } from '../../pwa-texts';
 
@@ -51,9 +52,10 @@ const PUSH_NEEDS_INSTALL = 'En el iPhone llegan solo a la app instalada.';
 const PUSH_UNAVAILABLE = 'Por ahora no están disponibles en este navegador.';
 
 /**
- * «La app en este dispositivo»: la sección de «Mi perfil» (doctor) y de «Mis
- * datos» (paciente) con las filas «Instalar la app» y «Notificaciones». Nunca
- * queda vacía: cuando no hay nada que hacer, la fila lo dice en texto. Los
+ * «La app en este dispositivo»: la sección de «Mi perfil» (doctor y
+ * administrador) y de «Mis datos» (paciente) con las filas «Instalar la app» y «Notificaciones». En el
+ * navegador de la computadora no aparece (`PwaOfferService`). Donde aparece,
+ * nunca queda vacía: si no hay nada que hacer, la fila lo dice en texto. Los
  * avisos se cambian en la hoja (interruptor, prueba y ayuda), que se abre con
  * `PwaSheetService` y se dibuja una sola vez en la raíz de la app.
  */
@@ -70,6 +72,7 @@ export class PwaDeviceSectionComponent {
   private readonly push = inject(PushNotificationsService);
   private readonly install = inject(PwaInstallService);
   private readonly sheet = inject(PwaSheetService);
+  protected readonly offer = inject(PwaOfferService);
 
   protected readonly installRow = computed<InstallRow>(() => {
     if (this.install.isStandalone()) {

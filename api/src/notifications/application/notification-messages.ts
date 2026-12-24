@@ -23,6 +23,7 @@ const PANEL = {
   payments: '/dashboard/pagos',
   testimonials: '/dashboard/comentarios',
   doctors: '/dashboard/doctores',
+  patients: '/dashboard/pacientes',
 } as const;
 
 /** La cita abierta en la agenda del doctor, en su día. */
@@ -138,6 +139,22 @@ export function bookingForDoctor(
     title: 'Nueva cita reservada',
     body: `${appointment.patientName ?? 'Un paciente'} · ${capitalize(when(appointment, now))}`,
     url: agendaAt(appointment),
+    tag: appointmentTag(appointment),
+    urgency: 'high',
+  };
+}
+
+export function latePaymentWithoutSlotForDoctor(
+  appointment: AppointmentNotice,
+): PushMessage {
+  const paid =
+    appointment.paymentAmount === null
+      ? 'pagó la consulta'
+      : `pagó ${formatBs(appointment.paymentAmount)} de la consulta`;
+  return {
+    title: 'Pago recibido sin horario',
+    body: `${appointment.patientName ?? 'Un paciente'} ${paid} cuando su reserva ya había vencido. Ese horario ya estaba ocupado: dale otra hora.`,
+    url: PANEL.patients,
     tag: appointmentTag(appointment),
     urgency: 'high',
   };

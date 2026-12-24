@@ -56,7 +56,7 @@ describe('TestimonialReviewComponent', () => {
     const { root, names, service } = await setup();
 
     expect(names()).toEqual(['Persona 1', 'Persona 2']);
-    expect(root.querySelector('.review-item__date')?.textContent?.trim()).not.toBe('');
+    expect(root.querySelector('.review-item__meta')?.textContent).toMatch(/ · .*\d/);
     expect(service.pendingCount()).toBe(2);
     expect(root.querySelector('.testimonial-review__count')?.textContent?.trim()).toBe('2');
   });

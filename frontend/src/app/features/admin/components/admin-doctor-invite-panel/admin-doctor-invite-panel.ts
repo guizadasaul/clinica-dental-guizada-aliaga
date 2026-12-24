@@ -1,4 +1,4 @@
-import { Component, ChangeDetectionStrategy, inject, input, output, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, computed, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AdminDoctorsService } from '../../services/admin-doctors.service';
@@ -6,17 +6,18 @@ import type { InviteChannel } from '../../../patient-invites/services/patient-in
 import type { AdminDoctorSummary } from '../../models/admin-doctor.model';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+import { formatPhone } from '../../../../shared/validation/phone.validator';
 
 const CHANNEL_ERROR: Record<InviteChannel, string> = {
-  email: 'No pudimos enviar el email. Intenta de nuevo.',
-  whatsapp: 'No pudimos preparar el mensaje de WhatsApp. Intenta de nuevo.',
+  email: 'No pudimos enviar el correo. Inténtalo de nuevo.',
+  whatsapp: 'No pudimos preparar el mensaje de WhatsApp. Inténtalo de nuevo.',
 };
 
 /**
  * Paso 2 del alta de un doctor (CLI-78): el doctor ya está creado como
- * pendiente y acá el admin elige por dónde mandarle el link de invitación.
- * Espejo de PatientInvitePanelComponent, pero sin editar el contacto acá: el
- * email/teléfono se corrigen desde "Editar" (`editRequested`), así hay una
+ * pendiente y el admin elige por dónde mandarle el link de invitación.
+ * Espejo de PatientInvitePanelComponent, pero sin editar el contacto: el
+ * correo y el teléfono se corrigen en su ficha (`editRequested`), así hay una
  * sola fuente de verdad para esos datos.
  */
 @Component({
@@ -35,6 +36,7 @@ export class AdminDoctorInvitePanelComponent {
   readonly editRequested = output<void>();
   readonly closed = output<void>();
 
+  protected readonly phoneText = computed(() => formatPhone(this.doctor().phone));
   protected readonly loadingChannel = signal<InviteChannel | null>(null);
   protected readonly sendError = signal<string | null>(null);
 

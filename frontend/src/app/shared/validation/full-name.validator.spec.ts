@@ -2,6 +2,7 @@ import {
   FULL_NAME_RE,
   PERSON_NAME_RE,
   normalizeFullName,
+  personNameError,
   validateFullName,
   validatePersonName,
 } from './full-name.validator';
@@ -130,5 +131,19 @@ describe('normalizeFullName — mayúsculas', () => {
   it('deja el resultado válido para las dos reglas', () => {
     expect(validateFullName('adrian MeRcAdO')).toBeNull();
     expect(validatePersonName('laura')).toBeNull();
+  });
+});
+
+describe('personNameError', () => {
+  it('nombra el campo en cada mensaje', () => {
+    expect(personNameError('Rojas', 'El apellido paterno')).toBeNull();
+    expect(personNameError('R0jas', 'El apellido paterno')).toBe('El apellido paterno solo puede tener letras.');
+    expect(personNameError('Li', 'El apellido paterno')).toContain('al menos 3 caracteres');
+    expect(personNameError('a'.repeat(101), 'El nombre')).toContain('no puede superar los 100');
+  });
+
+  it('vacío solo es un error si es obligatorio', () => {
+    expect(personNameError(' ', 'El nombre')).toBeNull();
+    expect(personNameError(' ', 'El nombre', true)).toBe('El nombre es obligatorio.');
   });
 });

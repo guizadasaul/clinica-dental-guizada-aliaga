@@ -38,22 +38,22 @@ describe('PhoneInputComponent', () => {
     const emitted: Array<{ e164: string; valid: boolean }> = [];
     fixture.componentInstance.changed.subscribe((event) => emitted.push(event));
 
-    typeNational(fixture, '77-84a2665');
+    typeNational(fixture, '75-55a0198');
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(nationalInput(fixture).value).toBe('77842665');
-    expect(emitted.at(-1)).toEqual({ e164: '+59177842665', valid: true });
+    expect(nationalInput(fixture).value).toBe('75550198');
+    expect(emitted.at(-1)).toEqual({ e164: '+59175550198', valid: true });
   });
 
-  it('el número real de 8 dígitos (77842665) valida OK; 7 dígitos da "demasiado corto"', async () => {
+  it('el número real de 8 dígitos (75550198) valida OK; 7 dígitos da "demasiado corto"', async () => {
     const fixture = setup();
     await fixture.whenStable();
 
-    typeNational(fixture, '7784266');
+    typeNational(fixture, '7555019');
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(nationalInput(fixture).value).toBe('7784266');
+    expect(nationalInput(fixture).value).toBe('7555019');
     nationalInput(fixture).dispatchEvent(new Event('blur'));
     fixture.detectChanges();
     await fixture.whenStable();
@@ -64,7 +64,7 @@ describe('PhoneInputComponent', () => {
       'shared.phoneInput.errors.tooShort',
     );
 
-    typeNational(fixture, '77842665');
+    typeNational(fixture, '75550198');
     fixture.detectChanges();
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('.phone-input__error')).toBeNull();
@@ -74,7 +74,7 @@ describe('PhoneInputComponent', () => {
     const fixture = setup();
     await fixture.whenStable();
 
-    typeNational(fixture, '77842665');
+    typeNational(fixture, '75550198');
     fixture.detectChanges();
     await fixture.whenStable();
 

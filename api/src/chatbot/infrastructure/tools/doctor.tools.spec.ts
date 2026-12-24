@@ -36,9 +36,9 @@ function appointment(
     appointmentDatetime: new Date('2099-09-26T13:30:00Z'), // 09:30 La Paz
     status: 'confirmed',
     patientId: 'patient-1',
-    patientFirstName: 'Yanina',
-    patientLastNamePaternal: 'Galaburda',
-    patientPhone: '+59177842665',
+    patientFirstName: 'Marta',
+    patientLastNamePaternal: 'Ejemplo',
+    patientPhone: '+59175550198',
     patientEmail: 'y@x.com',
     guestFirstName: null,
     guestLastNamePaternal: null,
@@ -220,8 +220,8 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
             date: '2099-09-26',
             weekday: 'sábado',
             time: '09:30',
-            patient: 'Yanina Galaburda',
-            phone: '+59177842665',
+            patient: 'Marta Ejemplo',
+            phone: '+59175550198',
             status: 'confirmada',
             treatment: 'Limpieza',
             durationMinutes: 30,
@@ -369,8 +369,8 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
         date: '2099-09-26',
         weekday: 'sábado',
         time: '09:30',
-        patient: 'Yanina Galaburda',
-        phone: '+59177842665',
+        patient: 'Marta Ejemplo',
+        phone: '+59175550198',
       });
     });
 
@@ -386,7 +386,7 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
   describe('get_my_patients', () => {
     it('lista SUS pacientes asignados con nombre y teléfono, sin datos clínicos', async () => {
       patientsService.findAll.mockResolvedValue([
-        assigned('p1', 'Yanina', 'Galaburda', { phone: '+59177842665' }),
+        assigned('p1', 'Marta', 'Ejemplo', { phone: '+59175550198' }),
         { phone: null, email: null, patient: null },
       ]);
 
@@ -395,7 +395,7 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
       expect(patientsService.findAll).toHaveBeenCalledWith('doctor-1');
       expect(result).toEqual({
         total: 1,
-        patients: [{ name: 'Yanina Galaburda', phone: '+59177842665' }],
+        patients: [{ name: 'Marta Ejemplo', phone: '+59175550198' }],
       });
       const json = JSON.stringify(result);
       expect(json).not.toContain('123');

@@ -1,4 +1,5 @@
 :host {
+  // Donde los demás campos son blancos, quien lo usa define `--phone-input-bg`.
   display: block;
   font-family: var(--font-body);
 }
@@ -20,7 +21,7 @@
   gap: var(--space-1);
   height: 100%;
   padding: var(--space-3) var(--space-3);
-  background: var(--color-surface);
+  background: var(--phone-input-bg, var(--color-surface));
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   color: var(--color-text);
@@ -150,7 +151,7 @@
   font-family: inherit;
   font-size: var(--font-size-sm);
   color: var(--color-text);
-  background: var(--color-surface);
+  background: var(--phone-input-bg, var(--color-surface));
   outline: none;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 

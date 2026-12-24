@@ -28,6 +28,13 @@
     <p class="booking-page__error" role="alert">{{ error() }}</p>
   }
 
+  @if (notice() && step() === 'slot') {
+    <output class="booking-page__notice">
+      <span class="material-symbols-outlined" aria-hidden="true">info</span>
+      <span>{{ notice() }}</span>
+    </output>
+  }
+
   <div class="booking-page__body">
     @switch (step()) {
       @case ('doctor') {

@@ -20,6 +20,7 @@ import {
   scheduleRangesOf,
   scheduleRangesText,
 } from './day-band';
+import { countWord } from './panel-text';
 import type {
   DayAppointment,
   DayBalance,
@@ -46,22 +47,8 @@ const WEEK_DAYS = 7;
 /** La escala de las barras nunca baja de esto: un día con una cita no parece lleno. */
 const WEEK_MIN_SCALE = 4;
 const RESOLVE_MAX_ROWS = 5;
-/** Cantidades y ordinales van en palabras hasta diez; desde 11, en cifras. */
+/** Los ordinales van en palabras hasta diez; desde 11, en cifras (como countWord). */
 const WORDS_UP_TO = 10;
-
-const NUMBER_WORDS = [
-  'cero',
-  'uno',
-  'dos',
-  'tres',
-  'cuatro',
-  'cinco',
-  'seis',
-  'siete',
-  'ocho',
-  'nueve',
-  'diez',
-];
 
 const ORDINALS = [
   '',
@@ -93,14 +80,6 @@ export interface DaySummaryInput {
    * el titular no las descuenta.
    */
   readonly timeBlocks?: readonly TimeBlock[] | null;
-}
-
-/** `one` es la forma de 1 que pide la frase: "una" cita, "un" paciente, "uno" no asistió. */
-function countWord(count: number, one: string): string {
-  if (count === 1) {
-    return one;
-  }
-  return count <= WORDS_UP_TO ? NUMBER_WORDS[count] : String(count);
 }
 
 /** "Jueves". */

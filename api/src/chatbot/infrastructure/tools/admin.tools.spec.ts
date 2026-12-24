@@ -209,8 +209,8 @@ describe('admin tools (CLI-93)', () => {
         {
           appointmentDatetime: new Date('2026-09-26T13:30:00Z'),
           doctorName: 'Saul Guizada',
-          patientFirstName: 'Yanina',
-          patientLastNamePaternal: 'Galaburda',
+          patientFirstName: 'Marta',
+          patientLastNamePaternal: 'Ejemplo',
           guestFirstName: null,
           guestLastNamePaternal: null,
         },
@@ -244,7 +244,7 @@ describe('admin tools (CLI-93)', () => {
           {
             time: '09:30',
             doctor: 'Saul Guizada',
-            patient: 'Yanina Galaburda',
+            patient: 'Marta Ejemplo',
           },
           {
             time: '10:00',

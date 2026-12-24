@@ -1,0 +1,107 @@
+@use 'breakpoints' as bp;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.teeth__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+// Las fichas y lo que se escribe comparten el recuadro: se ve como un campo.
+.teeth__box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 3px var(--space-2);
+  border: 1px solid var(--color-gray-400);
+  border-radius: var(--radius-lg);
+  background: #fff;
+
+  &:focus-within {
+    border-color: var(--color-text);
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.teeth__box--error {
+  border-color: var(--color-error);
+}
+
+.teeth__chip {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding-left: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-light);
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.teeth__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 36px;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+
+  .material-symbols-outlined {
+    font-size: 1rem;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: -2px;
+  }
+}
+
+.teeth__input {
+  flex: 1;
+  min-width: 3.5rem;
+  height: 36px;
+  padding: 0 var(--space-1);
+  border: none;
+  background: none;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  // 16 px: por debajo, el iPhone acerca la página al tocar el campo.
+  font-size: var(--font-size-base);
+  outline: none;
+}
+
+.teeth__help {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.teeth__help--error {
+  color: var(--color-error);
+}
+
+@include bp.down(md) {
+  .teeth__chip {
+    height: 44px;
+  }
+
+  .teeth__remove {
+    width: 44px;
+    height: 44px;
+  }
+}

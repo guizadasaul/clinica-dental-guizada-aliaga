@@ -1,0 +1,40 @@
+<img class="paper__logo" width="649" height="152" alt="Clínica Dental Guizada-Aliaga" [src]="logoUrl" />
+@for (row of rows(); track $index) {
+  @switch (row.kind) {
+    @case ('rule') {
+      <hr class="paper__rule" />
+    }
+    @case ('item') {
+      <p class="paper__row">
+        <span class="paper__label">
+          {{ row.label }}
+          @if (row.detail) {
+            <span class="paper__detail">{{ row.detail }}</span>
+          }
+        </span>
+        <span class="paper__value">{{ row.value }}</span>
+      </p>
+    }
+    @case ('pair') {
+      <p class="paper__row">
+        <span class="paper__label paper__label--short">{{ row.label }}</span>
+        <span class="paper__value paper__value--text">{{ row.value }}</span>
+      </p>
+    }
+    @case ('total') {
+      <p class="paper__row paper__row--total">
+        <span class="paper__label">{{ row.label }}</span>
+        <span class="paper__value">{{ row.value }}</span>
+      </p>
+    }
+    @case ('heading') {
+      <p class="paper__heading">{{ row.text }}</p>
+    }
+    @case ('center') {
+      <p class="paper__center">{{ row.text }}</p>
+    }
+    @default {
+      <p class="paper__text">{{ row.text }}</p>
+    }
+  }
+}

@@ -1,0 +1,28 @@
+<header class="who">
+  <span class="who__avatar" aria-hidden="true" [style.--agenda-color]="color()">
+    @if (initials()) {
+      {{ initials() }}
+    } @else {
+      <span class="material-symbols-outlined">person</span>
+    }
+  </span>
+  <div class="who__text">
+    <h1 class="who__name">
+      @if (name(); as publicName) {
+        <span class="visually-hidden">{{ screen() }}: </span>{{ publicName }}
+      } @else {
+        {{ screen() }}
+      }
+    </h1>
+    @if (specialty()) {
+      <p class="who__specialty">{{ specialty() }}</p>
+    }
+    @if (state(); as s) {
+      <p class="who__state" [class.who__state--on]="s.on">
+        <span class="material-symbols-outlined" aria-hidden="true">{{ s.icon }}</span>
+        {{ s.text }}
+      </p>
+    }
+    <ng-content />
+  </div>
+</header>

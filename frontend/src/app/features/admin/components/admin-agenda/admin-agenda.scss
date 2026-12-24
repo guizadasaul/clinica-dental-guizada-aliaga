@@ -1,0 +1,14 @@
+@use 'breakpoints' as bp;
+@use 'panel';
+
+:host {
+  display: block;
+}
+
+.admin-agenda__doctor {
+  @extend %panel-select;
+
+  @include bp.down(md) {
+    width: 100%;
+  }
+}

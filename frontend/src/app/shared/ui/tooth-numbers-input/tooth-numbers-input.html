@@ -1,0 +1,36 @@
+<label class="teeth__label" for="{{ inputId() }}">{{ label() }}</label>
+<div class="teeth__box" [class.teeth__box--error]="problem()">
+  @for (tooth of teeth(); track tooth) {
+    <span class="teeth__chip">
+      {{ tooth }}
+      <button
+        type="button"
+        class="teeth__remove"
+        [disabled]="disabled()"
+        [attr.aria-label]="'Quitar pieza ' + tooth"
+        (click)="remove(tooth)"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </span>
+  }
+  <input
+    class="teeth__input"
+    type="text"
+    inputmode="numeric"
+    autocomplete="off"
+    [id]="inputId()"
+    [disabled]="disabled()"
+    [value]="text()"
+    [attr.aria-invalid]="problem() ? true : null"
+    [attr.aria-describedby]="problem() || hint() ? inputId() + '-ayuda' : null"
+    (input)="onInput($event)"
+    (blur)="onBlur()"
+    (keydown.backspace)="onBackspace()"
+  />
+</div>
+@if (problem() || hint()) {
+  <p class="teeth__help" [class.teeth__help--error]="problem()" [id]="inputId() + '-ayuda'">
+    {{ problem() ?? hint() }}
+  </p>
+}

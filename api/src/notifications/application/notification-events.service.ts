@@ -42,6 +42,22 @@ export class NotificationEvents {
     });
   }
 
+  /**
+   * Una reserva web se pagó cuando ya había vencido y su horario lo tenía
+   * otra cita: el pago quedó registrado, pero el doctor tiene que darle otra
+   * hora al paciente.
+   */
+  latePaymentWithoutSlot(appointmentId: string): Promise<void> {
+    return this.safely('pago tardío sin horario', async () => {
+      const appointment = await this.recipients.findAppointment(appointmentId);
+      if (!appointment) return;
+      await this.notifier.notifyUsers(
+        [appointment.doctorUserId],
+        messages.latePaymentWithoutSlotForDoctor(appointment),
+      );
+    });
+  }
+
   /** El doctor le agendó una cita al paciente. */
   appointmentScheduled(appointmentId: string, now = new Date()): Promise<void> {
     return this.toPatientOfAppointment(

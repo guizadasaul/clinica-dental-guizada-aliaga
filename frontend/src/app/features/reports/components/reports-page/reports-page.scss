@@ -1,12 +1,13 @@
 @use 'breakpoints' as bp;
+@use 'panel';
 @use 'responsive' as rsp;
 
 // ─── Reportes (CLI-199) ──────────────────────────────────────────────────────
 // Resumen antes que el detalle: filtros → KPIs → gráficos → tablas.
 
 // Mismos colores de serie que shared/ui/chart/chart-theme.ts (las leyendas HTML).
-$series-1: #008aa1;
-$series-2: #d9731f;
+$series-1: #d9731f;
+$series-2: #008aa1;
 
 .reports-page {
   display: flex;
@@ -19,6 +20,10 @@ $series-2: #d9731f;
   }
 }
 
+.reports-page__title {
+  @extend %block-title;
+}
+
 // ─── Filtros ─────────────────────────────────────────────────────────────────
 
 .reports-page__filters {
@@ -26,10 +31,6 @@ $series-2: #d9731f;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3) var(--space-5);
-  padding: var(--space-3) var(--space-4);
-  background: #fff;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
 }
 
 .reports-page__presets {
@@ -41,6 +42,11 @@ $series-2: #d9731f;
   border: 0;
   border-radius: var(--radius-full);
   background: var(--color-surface-dim);
+
+  // En el celular los períodos ocupan dos renglones: una píldora no va.
+  @include bp.down(md) {
+    border-radius: 25px;
+  }
 }
 
 .reports-page__preset {
@@ -76,22 +82,29 @@ $series-2: #d9731f;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  max-width: 100%;
   font-family: var(--font-body);
   font-size: var(--font-size-sm);
-  font-weight: 600;
   color: var(--color-text-muted);
 
-  input,
   select {
-    padding: var(--space-2) var(--space-3);
+    @extend %panel-select;
+    min-width: 0;
+  }
+}
+
+.reports-page__custom {
+  flex-wrap: wrap;
+
+  input {
+    min-height: 44px;
+    padding: 0 var(--space-3);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
     background: #fff;
     font-family: var(--font-body);
     font-size: var(--font-size-sm);
-    font-weight: 400;
     color: var(--color-text);
-    max-width: 100%;
   }
 }
 
@@ -120,82 +133,58 @@ $series-2: #d9731f;
 }
 
 .reports-page__preset,
-.reports-page__tab,
-.reports-page__export,
 .reports-page__retry,
-.reports-page__custom input,
-.reports-page__doctor select {
+.reports-page__custom input {
   &:focus-visible {
-    outline: 2px solid var(--color-tertiary);
+    outline: 2px solid var(--color-text);
     outline-offset: 2px;
   }
 }
 
 // ─── KPIs ────────────────────────────────────────────────────────────────────
 
+// Seis cifras planas, en dos filas de tres: las separa una línea, no una caja.
 .reports-page__kpis {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--space-8);
+  border-bottom: 1px solid var(--color-surface-var);
 
-  @media (max-width: 1200px) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  > * {
+    padding: var(--space-4) 0;
+    border-top: 1px solid var(--color-surface-var);
   }
 
-  @media (max-width: 520px) {
+  @media (max-width: 640px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-4);
   }
 }
 
 .reports-page__skeleton {
-  border-radius: var(--radius-xl);
-  background: linear-gradient(90deg, var(--color-surface-dim) 0%, var(--color-surface) 50%, var(--color-surface-dim) 100%);
-  background-size: 200% 100%;
-  animation: reports-shimmer 1.4s ease-in-out infinite;
+  @extend %panel-skeleton;
 
   &--kpi {
-    height: 120px;
+    height: 56px;
+    margin: var(--space-4) 0;
+    padding: 0;
+    border: 0;
   }
 
   &--chart {
     height: 300px;
+    border-radius: var(--radius-xl);
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-
-@keyframes reports-shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
 }
 
 // ─── Pestañas ────────────────────────────────────────────────────────────────
 
 .reports-page__tabs {
-  display: flex;
-  gap: var(--space-1);
-  border-bottom: 1px solid var(--color-border);
+  @extend %panel-tabs;
 }
 
 .reports-page__tab {
-  min-height: 44px;
-  margin-bottom: -1px;
-  padding: var(--space-3) var(--space-4);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  font-family: var(--font-body);
-  font-size: var(--font-size-base);
-  font-weight: 600;
-  color: var(--color-text-muted);
-  cursor: pointer;
-
-  &[aria-selected='true'] {
-    color: var(--color-text);
-    border-bottom-color: var(--color-primary);
-  }
+  @extend %panel-tab;
 }
 
 // ─── Paneles ─────────────────────────────────────────────────────────────────
@@ -274,6 +263,13 @@ $series-2: #d9731f;
   }
 }
 
+.reports-page__legend-count {
+  margin-left: var(--space-1);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
 .reports-page__swatch--collected {
   background: $series-1;
 }
@@ -294,32 +290,7 @@ $series-2: #d9731f;
 }
 
 .reports-page__export {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: #fff;
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-tertiary);
-  cursor: pointer;
-  transition: border-color var(--transition-fast);
-
-  .material-symbols-outlined {
-    font-size: 18px;
-  }
-
-  &:hover:not(:disabled) {
-    border-color: var(--color-tertiary);
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
+  @extend %panel-button;
 }
 
 // ─── Tablas ──────────────────────────────────────────────────────────────────
@@ -339,10 +310,7 @@ $series-2: #d9731f;
     padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--color-border);
     text-align: left;
-    font-size: var(--font-size-xs);
     font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--color-text-muted);
     white-space: nowrap;
   }
@@ -415,15 +383,11 @@ $series-2: #d9731f;
 // ─── Error ───────────────────────────────────────────────────────────────────
 
 .reports-page__banner {
+  @extend %panel-error;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--color-error-light);
-  color: var(--color-error);
   font-family: var(--font-body);
-  font-size: var(--font-size-sm);
 }
 
 .reports-page__retry {
@@ -438,9 +402,6 @@ $series-2: #d9731f;
   cursor: pointer;
 }
 
-// Celular (CLI-251): las tablas de reportes conservan su scroll de costado
-// (tienen muchas columnas numéricas que conviene comparar en fila), con un
-// aviso para que se note que hay más a la derecha.
 // ─── Celular ─────────────────────────────────────────────────────────────────
 // Las tablas largas pasan a tarjetas (cada fila con el doctor arriba y sus
 // cifras debajo, con su nombre): nada se desliza de costado. La financiera

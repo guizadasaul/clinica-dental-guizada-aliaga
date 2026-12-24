@@ -220,6 +220,125 @@ describe('BookingPageComponent', () => {
     });
   });
 
+  describe('cuando se acaba el tiempo o el horario se ocupa', () => {
+    const notice = (fixture: ReturnType<typeof setup>) =>
+      (fixture.nativeElement as HTMLElement).querySelector('.booking-page__notice')?.textContent ?? '';
+
+    async function atPayment(overrides: Record<string, unknown> = {}) {
+      const bookingService = createBookingServiceStub({
+        saveGuestContact: vi.fn().mockReturnValue(of({ holdExpiresAt: HOLD_EXPIRES_AT_ISO })),
+        checkout: vi
+          .fn()
+          .mockReturnValue(of({ qrId: 'qr-1', qrImageBase64: 'img', amount: 50, holdExpiresAt: HOLD_EXPIRES_AT_ISO })),
+        ...overrides,
+      });
+      const fixture = setup(bookingService);
+      await settle(fixture);
+      fixture.componentInstance['onDoctorSelected']('doctor-1');
+      await settle(fixture);
+      await fixture.componentInstance['onSlotSelected'](SLOT_ISO);
+      await settle(fixture);
+      await fixture.componentInstance['onContactSubmit']({} as never);
+      await settle(fixture);
+      expect(fixture.componentInstance['step']()).toBe('payment');
+      return { fixture };
+    }
+
+    it('en el QR, si el pago llegó justo al límite, muestra la cita confirmada', async () => {
+      const getStatus = vi.fn().mockReturnValue(of({ status: 'confirmed', paid: true, holdExpiresAt: null }));
+      const { fixture } = await atPayment({ getStatus });
+
+      await fixture.componentInstance['onHoldExpired']();
+      await settle(fixture);
+
+      expect(getStatus).toHaveBeenCalledWith('appt-1');
+      expect(fixture.componentInstance['step']()).toBe('confirmed');
+    });
+
+    it('en el QR, sin pago, vuelve a los horarios y dice que no pague otra vez si ya pagó', async () => {
+      const { fixture } = await atPayment({
+        getStatus: vi.fn().mockReturnValue(of({ status: 'expired', paid: false, holdExpiresAt: null })),
+      });
+
+      await fixture.componentInstance['onHoldExpired']();
+      await settle(fixture);
+
+      expect(fixture.componentInstance['step']()).toBe('slot');
+      expect(notice(fixture)).toContain('Se acabó el tiempo para pagar');
+      expect(notice(fixture)).toContain('no pagues otra vez');
+      // Los horarios se ven: el aviso no reemplaza la lista.
+      expect((fixture.nativeElement as HTMLElement).querySelector('.week-picker__error')).toBeNull();
+    });
+
+    it('si no se puede consultar el pago, igual vuelve a los horarios con el aviso', async () => {
+      const { fixture } = await atPayment({
+        getStatus: vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 }))),
+      });
+
+      await fixture.componentInstance['onHoldExpired']();
+      await settle(fixture);
+
+      expect(fixture.componentInstance['step']()).toBe('slot');
+      expect(notice(fixture)).toContain('Se acabó el tiempo para pagar');
+    });
+
+    it('en los datos de contacto no consulta ningún pago', async () => {
+      const getStatus = vi.fn();
+      const bookingService = createBookingServiceStub({ getStatus });
+      const fixture = setup(bookingService);
+      await settle(fixture);
+      fixture.componentInstance['onDoctorSelected']('doctor-1');
+      await settle(fixture);
+      await fixture.componentInstance['onSlotSelected'](SLOT_ISO);
+      await settle(fixture);
+
+      await fixture.componentInstance['onHoldExpired']();
+      await settle(fixture);
+
+      expect(getStatus).not.toHaveBeenCalled();
+      expect(notice(fixture)).toContain('Se acabó el tiempo para completar la reserva');
+    });
+
+    it('un horario que se ocupó avisa por qué volvió, y elegir otro borra el aviso', async () => {
+      const bookingService = createBookingServiceStub({
+        holdSlot: vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 }))),
+      });
+      const fixture = setup(bookingService);
+      await settle(fixture);
+      fixture.componentInstance['onDoctorSelected']('doctor-1');
+      await settle(fixture);
+
+      await fixture.componentInstance['onSlotSelected'](SLOT_ISO);
+      await settle(fixture);
+      expect(notice(fixture)).toContain('Ese horario ya no está disponible');
+
+      bookingService.holdSlot.mockReturnValue(
+        of({ appointmentId: 'appt-2', slot: SLOT_ISO, holdExpiresAt: HOLD_EXPIRES_AT_ISO }),
+      );
+      await fixture.componentInstance['onSlotSelected'](SLOT_ISO);
+      await settle(fixture);
+      expect(fixture.componentInstance['notice']()).toBeNull();
+    });
+
+    it('si el horario venció al enviar los datos, vuelve a los horarios con el aviso', async () => {
+      const bookingService = createBookingServiceStub({
+        saveGuestContact: vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 410 }))),
+      });
+      const fixture = setup(bookingService);
+      await settle(fixture);
+      fixture.componentInstance['onDoctorSelected']('doctor-1');
+      await settle(fixture);
+      await fixture.componentInstance['onSlotSelected'](SLOT_ISO);
+      await settle(fixture);
+
+      await fixture.componentInstance['onContactSubmit']({} as never);
+      await settle(fixture);
+
+      expect(fixture.componentInstance['step']()).toBe('slot');
+      expect(notice(fixture)).toContain('El horario que elegiste ya venció');
+    });
+  });
+
   // El modal de la landing manda ?doctorId=&slot= cuando el visitante ya
   // eligió doctor y horario ahí — /reservar no debe repreguntar el doctor.
   it('with ?doctorId and ?slot in the URL, holds directly and skips the doctor/slot pickers', async () => {

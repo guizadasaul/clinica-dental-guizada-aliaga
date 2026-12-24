@@ -129,6 +129,8 @@ interface AppOptions {
   push?: PushStatus;
   /** El navegador ofrece instalar la app. */
   canInstall?: boolean;
+  /** El navegador de una computadora, no el celular. */
+  computer?: boolean;
 }
 
 function setup(response: Observable<PatientClinicalRecord>, app: AppOptions = {}) {
@@ -152,6 +154,7 @@ function setup(response: Observable<PatientClinicalRecord>, app: AppOptions = {}
         provide: PwaInstallService,
         useValue: {
           isIos: false,
+          isHandheld: !app.computer,
           isStandalone: signal(false),
           canPromptInstall,
           needsManualInstall: signal(false),
@@ -312,6 +315,13 @@ describe('MyProfileComponent (CLI-214)', () => {
         expect(section?.querySelectorAll('.device__row')).toHaveLength(2);
         const card = section?.closest('.profile__device');
         expect(card?.nextElementSibling?.classList.contains('profile__logout')).toBe(true);
+      });
+
+      it('en el navegador de la computadora no aparece, ni queda su tarjeta vacía', () => {
+        const root = setup(of(record()), { push: 'off', canInstall: true, computer: true });
+
+        expect(root.querySelector('.profile__device')).toBeNull();
+        expect(root.querySelector('app-pwa-device-section')).toBeNull();
       });
 
       it('no es una sección plegable: va abierta, fuera de la historia clínica', () => {
