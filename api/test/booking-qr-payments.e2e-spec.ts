@@ -76,6 +76,8 @@ describe('Pagos QR de reservas web sin pagos sueltos (e2e)', () => {
   const gateway = new FakeGateway();
   let doctorId: string;
   let treatmentId: string;
+  /** Cada reserva va a su propia hora: el horario activo es único por doctor. */
+  let bookingCount = 0;
 
   const fromSuite = { users: { email: { endsWith: DOMAIN } } };
 
@@ -116,7 +118,7 @@ describe('Pagos QR de reservas web sin pagos sueltos (e2e)', () => {
       options.at ??
       new Date(
         Math.ceil((Date.now() + 3 * 24 * 60 * 60_000) / 1_800_000) * 1_800_000 +
-          Math.floor(Math.random() * 1000) * 1_800_000,
+          bookingCount++ * 2 * 60 * 60_000,
       );
     gateway.statuses.set(qrId, options.status_qr);
     const appointment = await prisma.appointments.create({
