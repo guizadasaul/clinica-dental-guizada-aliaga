@@ -50,7 +50,11 @@ describe('PrismaAppointmentsRepository', () => {
       updateMany: jest.Mock;
       create: jest.Mock;
     };
-    users: { findUnique: jest.Mock; findFirst: jest.Mock };
+    users: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      findMany: jest.Mock;
+    };
     patients: { findUnique: jest.Mock };
     transaction: jest.Mock;
   };
@@ -68,6 +72,7 @@ describe('PrismaAppointmentsRepository', () => {
       users: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       patients: { findUnique: jest.fn() },
       transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prismaMock)),
@@ -789,7 +794,10 @@ describe('PrismaAppointmentsRepository', () => {
     });
 
     it('throws GuestPhoneBelongsToAccountError when the phone already belongs to a user, without touching appointments', async () => {
-      prismaMock.users.findFirst.mockResolvedValue({ id: 'user-1' });
+      // Guardado sin el "+": es el mismo número.
+      prismaMock.users.findMany.mockResolvedValue([
+        { id: 'user-1', phone: '59170011122' },
+      ]);
 
       await expect(
         repo.updateGuestContact(
@@ -798,15 +806,12 @@ describe('PrismaAppointmentsRepository', () => {
             firstName: 'X',
             lastNamePaternal: 'Y',
             lastNameMaternal: null,
-            phone: '70011122',
+            phone: '+59170011122',
             email: null,
           },
           NOW,
         ),
       ).rejects.toThrow(GuestPhoneBelongsToAccountError);
-      expect(prismaMock.users.findFirst).toHaveBeenCalledWith({
-        where: { phone: '70011122', is_active: true },
-      });
       expect(prismaMock.appointments.updateMany).not.toHaveBeenCalled();
     });
   });

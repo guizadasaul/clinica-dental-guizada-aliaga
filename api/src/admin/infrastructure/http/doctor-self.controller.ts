@@ -1,6 +1,9 @@
 import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
 import { AdminDoctorsService } from '../../application/admin-doctors.service.js';
-import type { AdminDoctorDetail } from '../../domain/AdminDoctor.js';
+import type {
+  AdminDoctorDetail,
+  UpdateAdminDoctorData,
+} from '../../domain/AdminDoctor.js';
 import { SupabaseAuthGuard } from '../../../auth/infrastructure/SupabaseAuthGuard.js';
 import { RolesGuard } from '../../../auth/infrastructure/RolesGuard.js';
 import { Roles } from '../../../auth/infrastructure/roles.decorator.js';
@@ -31,7 +34,7 @@ export class DoctorSelfController {
     @CurrentAppUser() user: User,
     @Body() dto: UpdateMyDoctorProfileDto,
   ): Promise<AdminDoctorDetail> {
-    return this.adminDoctorsService.updateDoctor(user.id, {
+    const changes: UpdateAdminDoctorData = {
       ...(dto.displayName !== undefined && { displayName: dto.displayName }),
       ...(dto.firstName !== undefined && { firstName: dto.firstName }),
       ...(dto.lastNamePaternal !== undefined && {
@@ -51,6 +54,7 @@ export class DoctorSelfController {
           end: block.end,
         })),
       }),
-    });
+    };
+    return this.adminDoctorsService.updateDoctor(user.id, changes, 'self');
   }
 }

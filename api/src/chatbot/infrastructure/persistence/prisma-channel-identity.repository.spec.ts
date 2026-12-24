@@ -177,7 +177,6 @@ describe('PrismaChannelIdentityRepository', () => {
           verified_at: NOW,
         },
       });
-      expect(chat_channel_identities.update).not.toHaveBeenCalled();
     });
 
     it('si ya era de este usuario, lo deja como está', async () => {
@@ -187,7 +186,7 @@ describe('PrismaChannelIdentityRepository', () => {
         repo.linkIdentity('user-1', 'whatsapp', '+59171234567', NOW),
       ).resolves.toMatchObject({ previousUserId: null });
       expect(chat_channel_identities.create).not.toHaveBeenCalled();
-      expect(chat_channel_identities.update).not.toHaveBeenCalled();
+      expect(chat_channel_identities.updateMany).not.toHaveBeenCalled();
     });
 
     it('si era de otra cuenta, revoca ese vínculo y crea el nuevo', async () => {
@@ -199,8 +198,13 @@ describe('PrismaChannelIdentityRepository', () => {
       await expect(
         repo.linkIdentity('user-1', 'whatsapp', '+59171234567', NOW),
       ).resolves.toMatchObject({ previousUserId: 'user-0' });
-      expect(chat_channel_identities.update).toHaveBeenCalledWith({
-        where: { id: 'link-0' },
+      // Y también el número que esta persona tenía antes: uno solo por canal.
+      expect(chat_channel_identities.updateMany).toHaveBeenCalledWith({
+        where: {
+          channel: 'whatsapp',
+          revoked_at: null,
+          OR: [{ external_id: '+59171234567' }, { user_id: 'user-1' }],
+        },
         data: { revoked_at: NOW },
       });
     });

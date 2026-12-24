@@ -12,7 +12,7 @@ describe('PrismaBookingConfirmationRepository', () => {
       findUniqueOrThrow: jest.Mock;
       findFirst: jest.Mock;
     };
-    users: { create: jest.Mock; findFirst: jest.Mock };
+    users: { create: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock };
     patients: { create: jest.Mock; findUnique: jest.Mock };
     transaction: jest.Mock;
   };
@@ -29,7 +29,11 @@ describe('PrismaBookingConfirmationRepository', () => {
         }),
         findFirst: jest.fn().mockResolvedValue(null),
       },
-      users: { create: jest.fn(), findFirst: jest.fn() },
+      users: {
+        create: jest.fn(),
+        findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       patients: {
         create: jest.fn(),
         findUnique: jest.fn().mockResolvedValue(null),

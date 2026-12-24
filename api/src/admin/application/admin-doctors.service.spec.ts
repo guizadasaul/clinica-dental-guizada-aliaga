@@ -4,6 +4,9 @@ import { AdminDoctorsService } from './admin-doctors.service';
 import { AdminDoctorRepository } from '../domain/AdminDoctorRepository';
 import { PatientInvitesService } from '../../patient-invites/application/patient-invites.service';
 import type { AdminDoctorDetail } from '../domain/AdminDoctor';
+import { AccountPhoneService } from '../../auth/application/account-phone.service';
+import { UserRepository } from '../../auth/domain/UserRepository';
+import { SupabaseAdminService } from '../../auth/infrastructure/SupabaseAdminService';
 
 const mockAdminDoctorRepo = {
   findAll: jest.fn(),
@@ -16,6 +19,18 @@ const mockAdminDoctorRepo = {
 
 const mockPatientInvitesService = {
   createInviteForUser: jest.fn(),
+};
+
+const mockUserRepo = {
+  findById: jest.fn(),
+  findPhoneOwner: jest.fn(),
+  findInactiveAccountsByPhone: jest.fn(),
+};
+
+const mockSupabase = {
+  setConfirmedPhone: jest.fn(),
+  hasEmailLogin: jest.fn(),
+  releasePhone: jest.fn(),
 };
 
 const DOCTOR: AdminDoctorDetail = {
@@ -42,14 +57,113 @@ describe('AdminDoctorsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockUserRepo.findPhoneOwner.mockResolvedValue(null);
+    mockUserRepo.findInactiveAccountsByPhone.mockResolvedValue([]);
+    mockUserRepo.findById.mockResolvedValue({
+      authUserId: 'auth-1',
+      phone: '+59170011122',
+    });
+    mockSupabase.setConfirmedPhone.mockResolvedValue({ ok: true });
+    mockSupabase.hasEmailLogin.mockResolvedValue(true);
     const module = await Test.createTestingModule({
       providers: [
         AdminDoctorsService,
         { provide: AdminDoctorRepository, useValue: mockAdminDoctorRepo },
         { provide: PatientInvitesService, useValue: mockPatientInvitesService },
+        AccountPhoneService,
+        { provide: UserRepository, useValue: mockUserRepo },
+        { provide: SupabaseAdminService, useValue: mockSupabase },
       ],
     }).compile();
     service = module.get(AdminDoctorsService);
+  });
+
+  // Un número, una sola persona: igual para los doctores que para los pacientes.
+  describe('teléfono del doctor', () => {
+    const NEW_PHONE = '+59170099988';
+
+    beforeEach(() => {
+      mockAdminDoctorRepo.findById.mockResolvedValue(DOCTOR);
+      mockAdminDoctorRepo.update.mockResolvedValue(DOCTOR);
+    });
+
+    it('un número de otra persona se rechaza al crear, sin guardar nada', async () => {
+      mockUserRepo.findPhoneOwner.mockResolvedValue({
+        id: 'u-1',
+        name: 'Carla Cruz',
+      });
+
+      await expect(
+        service.createDoctor({ ...DOCTOR, displayOrder: null }),
+      ).rejects.toThrow('Ese teléfono ya es de Carla Cruz');
+      expect(mockAdminDoctorRepo.create).not.toHaveBeenCalled();
+    });
+
+    it('al cambiarlo queda habilitado para iniciar sesión', async () => {
+      await service.updateDoctor('doctor-1', { phone: NEW_PHONE });
+
+      expect(mockSupabase.setConfirmedPhone).toHaveBeenCalledWith(
+        'auth-1',
+        NEW_PHONE,
+      );
+      expect(mockAdminDoctorRepo.update).toHaveBeenCalledWith('doctor-1', {
+        phone: NEW_PHONE,
+      });
+    });
+
+    it('el mismo número escrito de otra forma no toca la cuenta', async () => {
+      await service.updateDoctor('doctor-1', { phone: '70011122' });
+
+      expect(mockSupabase.setConfirmedPhone).not.toHaveBeenCalled();
+    });
+
+    it('al propio doctor no se le dice de quién es el número', async () => {
+      mockUserRepo.findPhoneOwner.mockResolvedValue({
+        id: 'u-1',
+        name: 'Carla Cruz',
+      });
+
+      await expect(
+        service.updateDoctor('doctor-1', { phone: NEW_PHONE }, 'self'),
+      ).rejects.toThrow('Ese número ya está en otra ficha.');
+      expect(mockAdminDoctorRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('si entra solo con su teléfono, se lo cambia el administrador', async () => {
+      mockSupabase.hasEmailLogin.mockResolvedValue(false);
+
+      await expect(
+        service.updateDoctor('doctor-1', { phone: NEW_PHONE }, 'self'),
+      ).rejects.toThrow('Pídeselo al administrador');
+      await expect(
+        service.updateDoctor('doctor-1', { phone: NEW_PHONE }),
+      ).resolves.toBe(DOCTOR);
+      await expect(
+        service.updateDoctor('doctor-1', { phone: null }),
+      ).rejects.toThrow('no se puede quitar');
+    });
+
+    it('si Supabase falla y es su única entrada, no se guarda a medias', async () => {
+      mockSupabase.hasEmailLogin.mockResolvedValue(false);
+      mockSupabase.setConfirmedPhone.mockResolvedValue({
+        ok: false,
+        reason: 'unknown',
+      });
+
+      await expect(
+        service.updateDoctor('doctor-1', { phone: NEW_PHONE }),
+      ).rejects.toThrow('Prueba de nuevo en un momento');
+      expect(mockAdminDoctorRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('al quitarlo, el número queda libre para otra cuenta', async () => {
+      await service.updateDoctor('doctor-1', { phone: null });
+
+      expect(mockSupabase.releasePhone).toHaveBeenCalledWith(
+        'auth-1',
+        '+59170011122',
+      );
+    });
   });
 
   describe('findAll', () => {

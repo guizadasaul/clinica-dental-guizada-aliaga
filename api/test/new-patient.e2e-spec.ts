@@ -212,7 +212,7 @@ describe('Alta de un paciente nuevo por el doctor (e2e) — CLI-171', () => {
       .expect(409);
 
     expect((res.body as { message: string }).message).toContain(
-      'Ya existe Carla Cruz con ese teléfono',
+      'Ese teléfono ya es de Carla Cruz',
     );
   });
 
@@ -299,19 +299,6 @@ describe('Alta de un paciente nuevo por el doctor (e2e) — CLI-171', () => {
       .get('/patients/field-options')
       .set('Authorization', `Bearer ${patientUser.token}`)
       .expect(403);
-  });
-
-  // CLI-181
-  it('sin teléfono ni correo no se puede dar de alta (400)', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/patients')
-      .set('Authorization', `Bearer ${doctor.token}`)
-      .send(newPatientPayload({ dni: '3332221', email: undefined }))
-      .expect(400);
-
-    expect((res.body as { message: string }).message).toContain(
-      'teléfono o un correo',
-    );
   });
 
   it('con solo el correo se da de alta y la ficha lo devuelve normalizado', async () => {

@@ -534,7 +534,7 @@ describe('PrismaPatientsRepository.createWithPlaceholderUser', () => {
         auth_user_id: null,
         email: null,
         display_name: 'Ana Arce',
-        phone: '71234567',
+        phone: '+59171234567',
         role: 'patient',
       },
     });
@@ -1243,7 +1243,14 @@ describe('PrismaPatientsRepository — baja lógica (CLI-184)', () => {
 
   it('softDeletePatient marca la ficha y la cuenta, revoca canales e invitaciones, y no borra nada', async () => {
     const tx = {
-      users: { update: jest.fn() },
+      users: {
+        update: jest.fn().mockResolvedValue({ phone: '+59171234567' }),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'user-2', phone: '+59171234567', phone_shared: true },
+          ]),
+      },
       patients: { updateMany: jest.fn(), delete: jest.fn() },
       chat_channel_identities: { updateMany: jest.fn() },
       patient_invites: { updateMany: jest.fn() },
@@ -1256,7 +1263,17 @@ describe('PrismaPatientsRepository — baja lógica (CLI-184)', () => {
 
     expect(tx.users.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
-      data: { is_active: false, updated_at: expect.any(Date) as Date },
+      data: {
+        is_active: false,
+        phone_shared: false,
+        updated_at: expect.any(Date) as Date,
+      },
+      select: { phone: true },
+    });
+    // Compartía el número con otra ficha: ahora es solo de la otra.
+    expect(tx.users.update).toHaveBeenCalledWith({
+      where: { id: 'user-2' },
+      data: { phone_shared: false },
     });
     expect(tx.patients.updateMany).toHaveBeenCalledWith({
       where: { user_id: 'user-1', deleted_at: null },

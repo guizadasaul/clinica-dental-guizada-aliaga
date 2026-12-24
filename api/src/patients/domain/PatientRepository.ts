@@ -53,7 +53,8 @@ export interface UpdatePatientData {
   address?: string;
   zona?: string;
   ciudad?: string;
-  phone?: string;
+  /** null lo quita. */
+  phone?: string | null;
   emergencyContactFirstName?: string;
   emergencyContactLastName?: string;
   emergencyContactPhone?: string;

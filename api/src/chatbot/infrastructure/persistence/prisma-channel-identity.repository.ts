@@ -101,12 +101,16 @@ export class PrismaChannelIdentityRepository implements ChannelIdentityRepositor
           previousUserId: null,
         };
       }
-      if (active) {
-        await tx.chat_channel_identities.update({
-          where: { id: active.id },
-          data: { revoked_at: now },
-        });
-      }
+      // Un número, una persona; y una persona, un solo número por canal: se
+      // sueltan quien lo tenía y el que esta persona tenía antes.
+      await tx.chat_channel_identities.updateMany({
+        where: {
+          channel,
+          revoked_at: null,
+          OR: [{ external_id: externalId }, { user_id: userId }],
+        },
+        data: { revoked_at: now },
+      });
       const created = await tx.chat_channel_identities.create({
         data: {
           user_id: userId,

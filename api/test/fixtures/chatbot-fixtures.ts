@@ -45,6 +45,16 @@ function clinicDay(date: Date): string {
     .slice(0, 10);
 }
 
+/** Un teléfono por persona: la base no deja que dos lo compartan. */
+const PHONE_BY_KEY: Record<string, string> = {
+  'patient-a': '+59170000000',
+  'patient-b': '+59170000801',
+  doctor1: '+59170000802',
+  doctor2: '+59170000803',
+  admin: '+59170000804',
+  'inactive-doctor': '+59170000805',
+};
+
 async function createUser(
   prisma: PrismaService,
   key: string,
@@ -58,7 +68,7 @@ async function createUser(
       auth_user_id: authUserId,
       email: `${key}${FIXTURE_DOMAIN}`,
       display_name: displayName,
-      phone: '+59170000000',
+      phone: PHONE_BY_KEY[key],
       role,
       is_active: isActive,
     },

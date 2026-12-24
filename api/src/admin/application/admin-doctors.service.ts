@@ -1,9 +1,16 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { AccountPhoneService } from '../../auth/application/account-phone.service';
+import type { PhoneAudience } from '../../auth/application/account-phone.service';
+import { UserRepository } from '../../auth/domain/UserRepository';
+import type { UserRepository as IUserRepository } from '../../auth/domain/UserRepository';
+import { toE164 } from '../../shared/phone.util';
 import {
   AdminDoctorDetail,
   AdminDoctorSummary,
@@ -29,6 +36,8 @@ export class AdminDoctorsService {
     @Inject(AdminDoctorRepository)
     private readonly adminDoctorRepo: IAdminDoctorRepository,
     private readonly patientInvitesService: PatientInvitesService,
+    private readonly accountPhone: AccountPhoneService,
+    @Inject(UserRepository) private readonly userRepo: IUserRepository,
   ) {}
 
   findAll(): Promise<AdminDoctorSummary[]> {
@@ -50,7 +59,12 @@ export class AdminDoctorsService {
    * pacientes (CLI-77).
    */
   async createDoctor(data: CreateAdminDoctorData): Promise<CreateDoctorResult> {
-    const doctor = await this.adminDoctorRepo.create(data);
+    if (data.phone) {
+      await this.accountPhone.assertFree(data.phone, 'team');
+    }
+    const doctor = await this.accountPhone.saving('team', () =>
+      this.adminDoctorRepo.create(data),
+    );
     return { doctor };
   }
 
@@ -81,20 +95,69 @@ export class AdminDoctorsService {
   /**
    * Un doctor dado de baja ya no se edita (CLI-198): su ficha queda como
    * historial. Sin este chequeo, un PATCH podía volver a marcarlo reservable.
+   * `audience`: 'self' si lo edita el propio doctor.
    */
   async updateDoctor(
     id: string,
     data: UpdateAdminDoctorData,
+    audience: PhoneAudience = 'team',
   ): Promise<AdminDoctorDetail> {
     const current = await this.findById(id);
     if (!current.isActive) {
       throw new ConflictException(DEACTIVATED_DOCTOR_MESSAGE);
     }
-    const doctor = await this.adminDoctorRepo.update(id, data);
+    const { phone } = data;
+    const phoneChanges =
+      phone !== undefined &&
+      toE164(phone ?? '') !== toE164(current.phone ?? '');
+    const authUserId = phoneChanges
+      ? await this.preparePhone(id, phone, audience)
+      : null;
+    const doctor = await this.accountPhone.saving(audience, () =>
+      this.adminDoctorRepo.update(id, data),
+    );
     if (!doctor) {
       throw new NotFoundException('Doctor no encontrado');
     }
+    if (phoneChanges && phone === null) {
+      await this.accountPhone.releaseLogin(authUserId, current.phone);
+    }
     return doctor;
+  }
+
+  /**
+   * Antes de cambiarle el teléfono a un doctor: que esté libre y que con él
+   * siga entrando a su cuenta. Si es su única forma de entrar, lo cambia el
+   * administrador: escribir mal un dígito lo dejaría afuera.
+   * Devuelve su cuenta de Supabase, si ya tiene.
+   */
+  private async preparePhone(
+    id: string,
+    phone: string | null,
+    audience: PhoneAudience,
+  ): Promise<string | null> {
+    const authUserId = (await this.userRepo.findById(id))?.authUserId ?? null;
+    if (phone === null) {
+      await this.accountPhone.assertCanRemove(id);
+      return authUserId;
+    }
+    const onlyLogin = await this.accountPhone.isOnlyLogin(authUserId);
+    if (onlyLogin && audience === 'self') {
+      throw new BadRequestException(
+        'Entras a tu cuenta con este teléfono, así que no se puede cambiar aquí. Pídeselo al administrador.',
+      );
+    }
+    const loginError = await this.accountPhone.prepareChange(
+      id,
+      phone,
+      audience,
+    );
+    if (onlyLogin && loginError) {
+      throw new ServiceUnavailableException(
+        'No pudimos cambiar el teléfono con el que entra a su cuenta. Prueba de nuevo en un momento.',
+      );
+    }
+    return authUserId;
   }
 
   /** CLI-201: solo un doctor dado de baja se puede volver a habilitar. */
