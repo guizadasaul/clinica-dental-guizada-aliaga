@@ -355,8 +355,17 @@
     "welcome": {
       "guest": "¡Hola! Soy el asistente de la clínica. Puedo contarte horarios, servicios y precios, y ayudarte a reservar una cita.",
       "patient": "¡Hola! Puedes preguntarme por tus citas, tus tratamientos y tu saldo, y pagar con QR aquí mismo.",
-      "doctor": "¡Hola! Puedo mostrarte tu agenda, tus pacientes (o el resumen de uno en particular), quién te debe y tus números del mes.",
+      "doctor": "¡Hola! Pregúntame por tu agenda, por un paciente (sus tratamientos y sus pagos), quién te debe o los cobros del día.",
+      "doctorActions": "¡Hola! Pregúntame por tu agenda, por un paciente (sus tratamientos y sus pagos), quién te debe o los cobros del día. También puedo agendar, cambiar o cancelar citas y reservar horarios: nada se guarda hasta que lo confirmes.",
       "admin": "¡Hola! Puedo darte los reportes de la clínica, la agenda del día y los tratamientos más realizados."
+    },
+    "suggestions": {
+      "label": "Atajos",
+      "today": "Mi agenda de hoy",
+      "debts": "¿Quién me debe?",
+      "payments": "Cobros de hoy",
+      "schedule": "Agendar una cita",
+      "scheduleDraft": "Agenda a "
     },
     "errors": {
       "limit": "Alcanzaste el límite de mensajes por ahora. Prueba de nuevo más tarde.",
@@ -364,6 +373,21 @@
       "generic": "No pude enviar tu mensaje. Revisa tu conexión y prueba de nuevo.",
       "clear": "No pude borrar la conversación. Prueba de nuevo.",
       "busy": "Todavía estoy respondiendo tu mensaje anterior. Espera un momento y vuelve a intentarlo."
+    },
+    "action": {
+      "discard": "Descartar",
+      "saving": "Guardando…",
+      "expiresAt": "Puedes confirmarla hasta las {{time}}.",
+      "expired": "Esta propuesta venció. Pídemela otra vez.",
+      "gone": "Esta propuesta ya no existe. Pídemela otra vez.",
+      "restored": "Esto quedó sin confirmar:",
+      "errors": {
+        "confirm": "No pudimos confirmarlo. Vuelve a tocar el botón: no se guarda dos veces.",
+        "discard": "No pudimos descartarla. Vuelve a intentarlo.",
+        "limit": "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.",
+        "unavailable": "Las acciones del asistente no están disponibles ahora. Hazlo desde el panel.",
+        "unknown": "No pudimos confirmar si se guardó. Revísalo en el panel antes de intentarlo otra vez."
+      }
     },
     "qr": {
       "title": "QR de pago por Bs. {{amount}}",

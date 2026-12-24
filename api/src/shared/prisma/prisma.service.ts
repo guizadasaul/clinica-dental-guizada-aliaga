@@ -122,6 +122,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get chat_messages() {
     return this._client.chat_messages;
   }
+  get chat_actions() {
+    return this._client.chat_actions;
+  }
   get chat_channel_identities() {
     return this._client.chat_channel_identities;
   }

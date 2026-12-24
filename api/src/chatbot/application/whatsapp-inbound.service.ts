@@ -11,8 +11,12 @@ import type { InboundWhatsappMessage } from '../domain/WhatsappInbound';
 import { WhatsappSender, WhatsappSendError } from '../domain/WhatsappSender';
 import type { WhatsappSender as IWhatsappSender } from '../domain/WhatsappSender';
 import type { ChatLink } from '../domain/ChatLink';
-import type { ChatAttachment } from '../domain/ChatAttachment';
-import { ActorResolver } from './actor-resolver';
+import { isQrPayment } from '../domain/ChatAttachment';
+import type {
+  ChatAttachment,
+  QrPaymentAttachment,
+} from '../domain/ChatAttachment';
+import { ActorResolver, assuranceOf } from './actor-resolver';
 import type { ChannelSender } from './actor-resolver';
 import {
   ChannelLinkingService,
@@ -71,7 +75,7 @@ function textOnly(text: string): WhatsappReply {
 }
 
 /** WhatsApp no tiene los botones de la tarjeta web: se paga y se avisa por texto. */
-function qrCaption(qr: ChatAttachment): string {
+function qrCaption(qr: QrPaymentAttachment): string {
   return `QR de pago por Bs. ${qr.amountBob}. Vence en 30 minutos. Cuando pagues, escríbeme "ya pagué".`;
 }
 
@@ -166,7 +170,9 @@ export class WhatsappInboundService {
     try {
       await this.sender.sendText(number, text);
       // El QR de pago va como imagen aparte, después del texto (CLI-236).
-      for (const qr of attachments) {
+      // Es el único adjunto que WhatsApp entiende: una propuesta para
+      // confirmar no existe en este canal (acá el asistente solo consulta).
+      for (const qr of attachments.filter(isQrPayment)) {
         await this.sender.sendImage(number, qr.imageBase64, qrCaption(qr));
       }
     } catch (error) {
@@ -201,6 +207,7 @@ export class WhatsappInboundService {
       const result = await this.chat.handleMessage({
         actor,
         channel: 'whatsapp',
+        assurance: assuranceOf(sender.match),
         text: message.text,
         requestId: message.messageId,
         ...(actor.kind === 'user'

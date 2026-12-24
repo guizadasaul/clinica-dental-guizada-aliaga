@@ -4,6 +4,8 @@ import { Observable, catchError, map, of, tap, throwError } from 'rxjs';
 import { AuthService } from '../../../auth/application/auth.service';
 import { environment } from '../../../../environments/environment';
 import type {
+  ChatActionOutcome,
+  ChatActionsState,
   ChatAttachment,
   ChatLink,
   ChatMessageResponse,
@@ -101,6 +103,28 @@ export class ChatbotService {
     return this.http
       .delete<void>(`${this.baseUrl}/chat/sessions`)
       .pipe(tap(() => this.storage.remove(USER_SESSION_KEY)));
+  }
+
+  /** Solo doctores: si el asistente puede proponer acciones y las que quedaron esperando. */
+  actionsState(): Observable<ChatActionsState> {
+    return this.http.get<ChatActionsState>(`${this.baseUrl}/chat/actions`);
+  }
+
+  /**
+   * Confirma una propuesta del asistente. Va solo el id: qué se guarda sale
+   * del registro del servidor. Repetirla no guarda dos veces: devuelve en qué
+   * quedó.
+   */
+  confirmAction(actionId: string): Observable<ChatActionOutcome> {
+    return this.http.post<ChatActionOutcome>(this.actionUrl(actionId, 'confirm'), {});
+  }
+
+  discardAction(actionId: string): Observable<ChatActionOutcome> {
+    return this.http.post<ChatActionOutcome>(this.actionUrl(actionId, 'discard'), {});
+  }
+
+  private actionUrl(actionId: string, step: 'confirm' | 'discard'): string {
+    return `${this.baseUrl}/chat/actions/${encodeURIComponent(actionId)}/${step}`;
   }
 
   private sendAsUser(

@@ -15,6 +15,7 @@ describe('output-guard', () => {
     const prompt = new SystemPromptBuilder().build(
       { kind: 'anonymous' },
       new Date(),
+      { channel: 'web', assurance: 'none' },
     );
 
     for (const fingerprint of PROMPT_FINGERPRINTS) {
@@ -76,6 +77,7 @@ describe('output-guard', () => {
       '{"data":{"collected":1000}}',
       'resultado: {"error":"not_allowed"}',
       '"linkNote": "x"',
+      '"buttonsNote": "x"',
     ])('bloquea JSON crudo de una tool: %p', (reply) => {
       expect(guardOutput(reply).action).toBe('blocked');
     });

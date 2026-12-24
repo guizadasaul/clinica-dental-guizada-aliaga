@@ -269,4 +269,48 @@ describe('ChatbotService', () => {
     last.flush({ sessionToken: 'tok-nuevo', reply: 'ok', links: [] });
     await third;
   });
+
+  describe('propuestas del asistente (doctor)', () => {
+    const ACTION_ID = '0b9d2c0e-5a43-4f0e-9d27-1f6b6f1f2a11';
+
+    it('actionsState pide si hay acciones y las tarjetas pendientes', async () => {
+      const { service, http } = setup(PATIENT);
+      const state = { enabled: true, pending: [] };
+
+      const result = firstValueFrom(service.actionsState());
+      const req = http.expectOne(`${API}/chat/actions`);
+      expect(req.request.method).toBe('GET');
+      req.flush(state);
+
+      await expect(result).resolves.toEqual(state);
+    });
+
+    it.each(['confirm', 'discard'] as const)(
+      '%s manda solo el id de la propuesta: ningún dato de la acción sale del navegador',
+      async (step) => {
+        const { service, http } = setup(PATIENT);
+        const outcome = { status: 'done', message: 'Cita agendada', links: [] };
+
+        const result = firstValueFrom(
+          step === 'confirm' ? service.confirmAction(ACTION_ID) : service.discardAction(ACTION_ID),
+        );
+        const req = http.expectOne(`${API}/chat/actions/${ACTION_ID}/${step}`);
+        expect(req.request.method).toBe('POST');
+        expect(req.request.body).toEqual({});
+        req.flush(outcome);
+
+        await expect(result).resolves.toEqual(outcome);
+      },
+    );
+
+    it('un id con caracteres raros no cambia la ruta', () => {
+      const { service, http } = setup(PATIENT);
+
+      service.confirmAction('../sessions?x=1').subscribe();
+
+      http
+        .expectOne(`${API}/chat/actions/..%2Fsessions%3Fx%3D1/confirm`)
+        .flush({ status: 'failed', message: '', links: [] });
+    });
+  });
 });

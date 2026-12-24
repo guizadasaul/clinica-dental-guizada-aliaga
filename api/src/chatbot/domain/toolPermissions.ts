@@ -1,6 +1,9 @@
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import { actorRole, ANONYMOUS_ROLE } from './ChatActor';
 import type { ActorRole, ChatActor } from './ChatActor';
+import { ChatChannel } from './ChatChannel';
+import { assuranceAtLeast } from './ToolContext';
+import type { ChannelAssurance, ToolContext } from './ToolContext';
 
 const EVERYONE = [
   ANONYMOUS_ROLE,
@@ -40,11 +43,20 @@ export const TOOL_PERMISSIONS = {
 
   get_my_agenda: ODONTOLOGIST_ONLY,
   get_my_next_patient: ODONTOLOGIST_ONLY,
-  get_my_patients: ODONTOLOGIST_ONLY,
-  get_my_patient_summary: ODONTOLOGIST_ONLY,
+  get_my_free_slots: ODONTOLOGIST_ONLY,
+  find_patients: ODONTOLOGIST_ONLY,
+  get_patient_summary: ODONTOLOGIST_ONLY,
+  get_patient_treatments: ODONTOLOGIST_ONLY,
+  get_patient_payments: ODONTOLOGIST_ONLY,
+  get_payments_received: ODONTOLOGIST_ONLY,
   get_my_patients_with_balance: ODONTOLOGIST_ONLY,
   get_my_monthly_stats: ODONTOLOGIST_ONLY,
   get_my_top_treatments: ODONTOLOGIST_ONLY,
+  get_panel_link: ODONTOLOGIST_ONLY,
+  // Solo proponen: dejan una tarjeta que el doctor confirma con su sesión.
+  propose_appointment: ODONTOLOGIST_ONLY,
+  propose_appointment_change: ODONTOLOGIST_ONLY,
+  propose_time_block: ODONTOLOGIST_ONLY,
 
   get_clinic_operational_report: ADMIN_ONLY,
   get_clinic_financial_report: ADMIN_ONLY,
@@ -61,14 +73,130 @@ export function isKnownToolName(name: string): name is ToolName {
   return Object.hasOwn(TOOL_PERMISSIONS, name);
 }
 
-export function isToolAllowed(actor: ChatActor, toolName: string): boolean {
+/** Funciones que se encienden por entorno (apagadas si no se definen). */
+export type ToolFeature = 'actions';
+
+/**
+ * Además del rol, por dónde llega el turno y con qué certeza se sabe quién
+ * escribe (ToolContext). El rol dice QUIÉN puede; esto dice DESDE DÓNDE.
+ */
+export interface ToolRequirement {
+  readonly channels: readonly ChatChannel[];
+  readonly minAssurance: ChannelAssurance;
+  readonly feature?: ToolFeature;
+  /** true si no devuelve datos sino que deja una propuesta para confirmar. */
+  readonly proposes?: boolean;
+}
+
+const ALL_CHANNELS = [ChatChannel.WEB, ChatChannel.WHATSAPP] as const;
+
+/** Alcanza con el rol, como siempre (WhatsApp incluido, aunque el número solo coincida con el del perfil). */
+const BY_ROLE: ToolRequirement = {
+  channels: ALL_CHANNELS,
+  minAssurance: 'none',
+};
+/**
+ * Datos de cualquier paciente o del dinero de la clínica: en la web, o por un
+ * WhatsApp que el doctor vinculó con un código. El número del perfil no
+ * alcanza: nadie lo verificó.
+ */
+const VERIFIED: ToolRequirement = {
+  channels: ALL_CHANNELS,
+  minAssurance: 'linked',
+};
+/** Proponer una acción: solo en la web con sesión iniciada. Por WhatsApp no se edita nada. */
+const PROPOSAL: ToolRequirement = {
+  channels: [ChatChannel.WEB],
+  minAssurance: 'session',
+  feature: 'actions',
+  proposes: true,
+};
+
+/**
+ * Una fila por herramienta: TypeScript no compila si falta una, así que
+ * ninguna herramienta nueva queda sin clasificar.
+ */
+export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
+  get_clinic_info: BY_ROLE,
+  get_faq: BY_ROLE,
+  list_services: BY_ROLE,
+  list_doctors: BY_ROLE,
+  get_available_slots: BY_ROLE,
+  get_booking_link: BY_ROLE,
+
+  get_my_next_appointment: BY_ROLE,
+  get_my_appointments: BY_ROLE,
+  get_my_visits: BY_ROLE,
+  get_my_quotes: BY_ROLE,
+  get_my_balance: BY_ROLE,
+  get_my_treatments: BY_ROLE,
+  get_my_pending_treatments: BY_ROLE,
+  create_my_qr_payment: BY_ROLE,
+  check_my_qr_payment: BY_ROLE,
+  cancel_my_qr_payment: BY_ROLE,
+
+  // Lo que el doctor ya veía por WhatsApp con el número de su perfil. Las
+  // que buscan pacientes se limitan solas a sus asignados en ese nivel.
+  get_my_agenda: BY_ROLE,
+  get_my_next_patient: BY_ROLE,
+  get_my_free_slots: BY_ROLE,
+  find_patients: BY_ROLE,
+  get_patient_summary: BY_ROLE,
+  get_my_patients_with_balance: BY_ROLE,
+  get_my_monthly_stats: BY_ROLE,
+  get_my_top_treatments: BY_ROLE,
+  get_panel_link: BY_ROLE,
+  get_patient_treatments: VERIFIED,
+  get_patient_payments: VERIFIED,
+  get_payments_received: VERIFIED,
+  propose_appointment: PROPOSAL,
+  propose_appointment_change: PROPOSAL,
+  propose_time_block: PROPOSAL,
+
+  get_clinic_operational_report: BY_ROLE,
+  get_clinic_financial_report: BY_ROLE,
+  get_clinic_agenda: BY_ROLE,
+  get_top_treatments: BY_ROLE,
+};
+
+/** La función de entorno que la herramienta necesita encendida, o null. */
+export function toolFeature(toolName: ToolName): ToolFeature | null {
+  return TOOL_REQUIREMENTS[toolName].feature ?? null;
+}
+
+/** true si la herramienta deja una propuesta (una tarjeta) en vez de datos. */
+export function isProposalTool(toolName: string): boolean {
+  return (
+    isKnownToolName(toolName) && TOOL_REQUIREMENTS[toolName].proposes === true
+  );
+}
+
+/**
+ * Rol + canal + certeza. No mira los interruptores de entorno: eso lo hace
+ * la capa de aplicación (tool-features.ts), que es la que lee process.env.
+ */
+export function isToolAllowed(
+  actor: ChatActor,
+  toolName: string,
+  context: Pick<ToolContext, 'channel' | 'assurance'>,
+): boolean {
   if (!isKnownToolName(toolName)) {
     return false;
   }
   const allowed: readonly ActorRole[] = TOOL_PERMISSIONS[toolName];
-  return allowed.includes(actorRole(actor));
+  if (!allowed.includes(actorRole(actor))) {
+    return false;
+  }
+  const requirement = TOOL_REQUIREMENTS[toolName];
+  return (
+    requirement.channels.includes(context.channel) &&
+    assuranceAtLeast(context.assurance, requirement.minAssurance)
+  );
 }
 
-export function toolsAllowedFor(actor: ChatActor): ToolName[] {
-  return TOOL_NAMES.filter((name) => isToolAllowed(actor, name));
+export function toolsAllowedFor(
+  actor: ChatActor,
+  context: Pick<ToolContext, 'channel' | 'assurance'>,
+): ToolName[] {
+  return TOOL_NAMES.filter((name) => isToolAllowed(actor, name, context));
 }

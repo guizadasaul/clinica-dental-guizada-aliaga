@@ -25,6 +25,7 @@ export const PROMPT_FINGERPRINTS: readonly string[] = [
 const RAW_TOOL_MARKERS: readonly string[] = [
   '{"data":',
   '"linkNote"',
+  '"buttonsNote"',
   '{"error":',
 ];
 

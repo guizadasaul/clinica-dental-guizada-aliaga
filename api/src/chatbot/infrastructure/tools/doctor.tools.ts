@@ -1,171 +1,54 @@
 import { Injectable } from '@nestjs/common';
 import type { ChatActor } from '../../domain/ChatActor.js';
+import { ChatChannel } from '../../domain/ChatChannel.js';
+import type { ChatLink, ToolOutputWithLinks } from '../../domain/ChatLink.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
-import { AppointmentsService } from '../../../appointments/application/appointments.service.js';
-import type { AppointmentWithPatient } from '../../../appointments/domain/AppointmentWithPatient.js';
-import type { PatientAppointment } from '../../../appointments/domain/PatientAppointment.js';
+import { assuranceAtLeast } from '../../domain/ToolContext.js';
+import type { ToolContext } from '../../domain/ToolContext.js';
 import { PatientsService } from '../../../patients/application/patients.service.js';
+import { ReceiptsService } from '../../../receipts/application/receipts.service.js';
 import { ReportsService } from '../../../reports/application/reports.service.js';
-import { reportedAppointmentStatus } from '../../../reports/domain/OperationalReport.js';
 import { FinancesService } from '../../../finances/application/finances.service.js';
-import type { Quote } from '../../../quotes/domain/Quote.js';
+import { addDays, clinicDate, clinicTime, daysBetween } from './clinic-time.js';
+import { DOCTOR_AGENDA_TOOLS } from './doctor-agenda.tools.js';
 import {
-  addDays,
-  clinicDate,
-  clinicDayStart,
-  clinicTime,
-  clinicWeekday,
-  daysBetween,
-  normalizeText,
-} from './clinic-time.js';
+  DATE_PARAMETER,
+  doctorIdOf,
+  NOT_A_DOCTOR,
+  PATIENT_PARAMETER,
+  paymentMethodLabel,
+  round2,
+} from './doctor-common.js';
+import { DOCTOR_PATIENT_TOOLS } from './doctor-patient.tools.js';
+import { DOCTOR_PROPOSAL_TOOLS } from './doctor-proposal.tools.js';
 import {
-  AGENDA_STATUSES,
-  MyAgendaArgsDto,
+  BalanceScopeArgsDto,
+  DOCTOR_SCOPES,
   MyMonthArgsDto,
-  MyPatientsArgsDto,
-  MyPatientSummaryArgsDto,
+  PANEL_SCREENS,
+  PanelLinkArgsDto,
+  PaymentsReceivedArgsDto,
 } from './dto/doctor-tool-args.dto.js';
-import type { AgendaStatus } from './dto/doctor-tool-args.dto.js';
+import type { PanelScreen } from './dto/doctor-tool-args.dto.js';
+import { panelLinks, withButtons } from './panel-links.js';
+import {
+  ambiguousPatients,
+  loadPatients,
+  patientNotFound,
+  resolvePatient,
+  scopeFor,
+} from './patient-lookup.js';
 
 /**
- * Tools del odontólogo (CLI-92, ampliadas en CLI-234): solo SU agenda, SUS
- * pacientes asignados y SUS números. Decisión de la épica (CLI-81): en el
- * chat el doctor ve solo lo propio, aunque en la UI cualquier odontólogo vea
- * cualquier ficha. Ningún DTO acepta doctorId ni patientId: el doctor es
- * siempre `actor.userId` y un paciente se busca por nombre DENTRO de sus
- * asignados. Sin historia clínica (antecedentes, notas, odontograma).
+ * Tools del odontólogo (CLI-92, ampliadas en CLI-234 y con el asistente que
+ * actúa). Este archivo tiene sus números, los cobros y los botones al panel;
+ * la agenda, las consultas de un paciente y las propuestas van en sus propios
+ * archivos. En todas, el doctor es `actor.userId` y un paciente se busca por
+ * nombre: ningún DTO acepta doctorId ni patientId.
  */
-
-const NO_ARGS = Object;
-const NO_PARAMETERS: JsonSchema = {
-  type: 'object',
-  properties: {},
-  additionalProperties: false,
-};
-const MAX_AGENDA_DAYS = 31;
-/** Sin fechas: hoy y los 6 días siguientes ("¿qué tengo esta semana?"). */
-const DEFAULT_AGENDA_DAYS = 7;
-/** Las faltas siempre son pasadas: sin fechas se miran los últimos 30 días. */
-const DEFAULT_NO_SHOW_DAYS = 30;
-const MAX_AGENDA_ITEMS = 50;
-const DEFAULT_PATIENTS = 15;
-const MAX_CANDIDATES = 10;
-const MAX_SUMMARY_TREATMENTS = 10;
 const MAX_DEBTORS = 20;
 const TOP_TREATMENTS = 5;
-
-const NOT_A_DOCTOR = { error: 'not_a_doctor' };
-const PATIENT_NOT_FOUND = {
-  error: 'not_found',
-  note: 'Ningún paciente asignado a este odontólogo coincide con ese nombre. Solo se buscan sus pacientes asignados.',
-};
-
-/** Estados que ve el doctor; held/expired son reservas sin pagar, no citas. */
-const STATUS_LABEL: Record<string, string> = {
-  confirmed: 'confirmada',
-  attended: 'atendida',
-  cancelled: 'cancelada',
-  no_show: 'no asistió',
-};
-
-const QUOTE_STATUS_LABEL: Record<string, string> = {
-  pending: 'pendiente',
-  partially_paid: 'pago parcial',
-  paid: 'pagado',
-};
-
-function doctorIdOf(actor: ChatActor): string | null {
-  return actor.kind === 'user' ? actor.userId : null;
-}
-
-function round2(amount: number): number {
-  return Math.round(amount * 100) / 100;
-}
-
-/** Nombre del paciente, o del invitado si todavía no tiene ficha. */
-function patientName(appointment: AppointmentWithPatient): string {
-  const first = appointment.patientFirstName ?? appointment.guestFirstName;
-  const last =
-    appointment.patientLastNamePaternal ?? appointment.guestLastNamePaternal;
-  return [first, last].filter(Boolean).join(' ') || 'Paciente sin nombre';
-}
-
-function agendaView(appointment: AppointmentWithPatient, now: Date) {
-  // Una confirmada cuya hora ya pasó cuenta como atendida, igual que en los
-  // reportes (reportedAppointmentStatus).
-  const status =
-    reportedAppointmentStatus(
-      appointment.status,
-      appointment.appointmentDatetime,
-      now,
-    ) ?? appointment.status;
-  return {
-    date: clinicDate(appointment.appointmentDatetime),
-    weekday: clinicWeekday(appointment.appointmentDatetime),
-    time: clinicTime(appointment.appointmentDatetime),
-    patient: patientName(appointment),
-    phone: appointment.patientPhone ?? appointment.guestPhone,
-    status: STATUS_LABEL[status] ?? status,
-    ...(appointment.treatmentName && { treatment: appointment.treatmentName }),
-    durationMinutes: appointment.durationMinutes,
-  };
-}
-
-function visitView(appointment: PatientAppointment) {
-  return {
-    date: clinicDate(appointment.appointmentDatetime),
-    weekday: clinicWeekday(appointment.appointmentDatetime),
-    time: clinicTime(appointment.appointmentDatetime),
-    ...(appointment.treatmentName && { treatment: appointment.treatmentName }),
-  };
-}
-
-interface AssignedPatient {
-  patientId: string;
-  name: string;
-  phone: string | null;
-}
-
-/** Pacientes con ficha asignados al doctor (patients.assigned_doctor_id, CLI-58). */
-async function assignedPatients(
-  patientsService: PatientsService,
-  doctorId: string,
-): Promise<AssignedPatient[]> {
-  const rows = await patientsService.findAll(doctorId);
-  return rows.flatMap((row) =>
-    row.patient
-      ? [
-          {
-            patientId: row.patient.id,
-            name: [
-              row.patient.firstName,
-              row.patient.lastNamePaternal,
-              row.patient.lastNameMaternal,
-            ]
-              .filter(Boolean)
-              .join(' '),
-            phone: row.phone,
-          },
-        ]
-      : [],
-  );
-}
-
-/**
- * Pacientes cuyo nombre completo contiene todas las palabras buscadas, sin
- * importar tildes ni mayúsculas ("mendoza", "carla mendoza").
- */
-export function matchPatients(
-  patients: AssignedPatient[],
-  query: string,
-): AssignedPatient[] {
-  const words = normalizeText(query).split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  return patients.filter((p) => {
-    const name = normalizeText(p.name);
-    return words.every((word) => name.includes(word));
-  });
-}
+const MAX_PAYMENTS_DAYS = 92;
 
 function monthRange(month: string | undefined): {
   month: string;
@@ -178,254 +61,51 @@ function monthRange(month: string | undefined): {
   return { month: resolved, from, to };
 }
 
-function agendaRange(
-  args: MyAgendaArgsDto,
-  status: AgendaStatus,
-): { from: string; to: string } {
-  const today = clinicDate(new Date());
-  if (!args.from && !args.to && status === 'no_show') {
-    return { from: addDays(today, -(DEFAULT_NO_SHOW_DAYS - 1)), to: today };
-  }
-  const from = args.from ?? today;
-  const to =
-    args.to ?? (args.from ? from : addDays(from, DEFAULT_AGENDA_DAYS - 1));
-  return { from, to };
-}
-
-function quoteSummary(quote: Quote) {
-  return {
-    status: QUOTE_STATUS_LABEL[quote.status] ?? quote.status,
-    sharedWithPatient: quote.sharedAt !== null,
-    totalBob: round2(quote.totalAmount),
-    paidBob: round2(quote.totalPaid),
-    balanceBob: round2(quote.balance),
-    // Solo lo que falta hacer o pagar: lo realizado y pagado no aporta.
-    pendingLines: quote.lines
-      .filter((line) => line.performedAt === null || line.pending > 0)
-      .map((line) => ({
-        treatment: line.treatmentName,
-        ...(line.toothNumbers.length > 0 && { teeth: line.toothNumbers }),
-        pendingBob: round2(line.pending),
-        status: line.performedAt
-          ? `realizado el ${clinicDate(line.performedAt)}`
-          : 'por realizar',
-      })),
-  };
-}
-
 @Injectable()
-export class GetMyAgendaTool implements ChatTool<MyAgendaArgsDto> {
-  readonly name = 'get_my_agenda';
+export class GetMyPatientsWithBalanceTool implements ChatTool<BalanceScopeArgsDto> {
+  readonly name = 'get_my_patients_with_balance';
   readonly description =
-    'Citas de su agenda entre dos fechas, con paciente, tratamiento y estado. Sin fechas: hoy y 6 días más (no_show: los últimos 30 días); un solo día: from = to. Máx. 31 días.';
+    'Pacientes con saldo pendiente (quién debe), de mayor a menor. Por defecto los suyos; scope "all": los de toda la clínica.';
   readonly parameters: JsonSchema = {
     type: 'object',
     properties: {
-      from: { type: 'string', description: 'YYYY-MM-DD' },
-      to: { type: 'string', description: 'YYYY-MM-DD inclusive' },
-      status: {
+      scope: {
         type: 'string',
-        enum: [...AGENDA_STATUSES],
-        description: 'por defecto confirmed',
+        enum: [...DOCTOR_SCOPES],
+        description: 'por defecto mine',
       },
     },
     additionalProperties: false,
   };
-  readonly argsDto = MyAgendaArgsDto;
-
-  constructor(private readonly appointmentsService: AppointmentsService) {}
-
-  async execute(actor: ChatActor, args: MyAgendaArgsDto): Promise<unknown> {
-    const doctorId = doctorIdOf(actor);
-    if (!doctorId) return NOT_A_DOCTOR;
-    const status: AgendaStatus = args.status ?? 'confirmed';
-    const { from, to } = agendaRange(args, status);
-    const days = daysBetween(from, to);
-    if (days < 0 || days >= MAX_AGENDA_DAYS) {
-      return {
-        error: 'invalid_range',
-        note: 'Rango de 1 a 31 días, con from <= to.',
-      };
-    }
-    const now = new Date();
-    const appointments = (
-      await this.appointmentsService.getAgenda({
-        doctorId,
-        ...(status !== 'all' && { status }),
-        from: clinicDayStart(from),
-        to: clinicDayStart(addDays(to, 1)),
-      })
-    ).filter((a) => a.status in STATUS_LABEL);
-    return {
-      from,
-      to,
-      status,
-      total: appointments.length,
-      appointments: appointments
-        .slice(0, MAX_AGENDA_ITEMS)
-        .map((a) => agendaView(a, now)),
-    };
-  }
-}
-
-@Injectable()
-export class GetMyNextPatientTool implements ChatTool<object> {
-  readonly name = 'get_my_next_patient';
-  readonly description =
-    'Próximo paciente de este odontólogo: la siguiente cita confirmada desde ahora.';
-  readonly parameters = NO_PARAMETERS;
-  readonly argsDto = NO_ARGS;
-
-  constructor(private readonly appointmentsService: AppointmentsService) {}
-
-  async execute(actor: ChatActor): Promise<unknown> {
-    const doctorId = doctorIdOf(actor);
-    if (!doctorId) return NOT_A_DOCTOR;
-    const now = new Date();
-    const [next] = await this.appointmentsService.getAgenda({
-      doctorId,
-      status: 'confirmed',
-      from: now,
-    });
-    return next
-      ? agendaView(next, now)
-      : { none: true, note: 'No tiene citas confirmadas próximas.' };
-  }
-}
-
-@Injectable()
-export class GetMyPatientsTool implements ChatTool<MyPatientsArgsDto> {
-  readonly name = 'get_my_patients';
-  readonly description =
-    'Sus pacientes asignados: cuántos tiene, nombre y teléfono. search: nombre o apellido.';
-  readonly parameters: JsonSchema = {
-    type: 'object',
-    properties: {
-      search: { type: 'string', maxLength: 60 },
-      limit: { type: 'integer', minimum: 1, maximum: 30 },
-    },
-    additionalProperties: false,
-  };
-  readonly argsDto = MyPatientsArgsDto;
-
-  constructor(private readonly patientsService: PatientsService) {}
-
-  async execute(actor: ChatActor, args: MyPatientsArgsDto): Promise<unknown> {
-    const doctorId = doctorIdOf(actor);
-    if (!doctorId) return NOT_A_DOCTOR;
-    const patients = await assignedPatients(this.patientsService, doctorId);
-    const shown = args.search ? matchPatients(patients, args.search) : patients;
-    return {
-      total: patients.length,
-      ...(args.search && { matching: shown.length }),
-      patients: shown
-        .slice(0, args.limit ?? DEFAULT_PATIENTS)
-        .map(({ name, phone }) => ({ name, phone })),
-    };
-  }
-}
-
-@Injectable()
-export class GetMyPatientSummaryTool implements ChatTool<MyPatientSummaryArgsDto> {
-  readonly name = 'get_my_patient_summary';
-  readonly description =
-    'Resumen de UN paciente suyo por nombre: próxima cita, última visita, faltas, tratamientos hechos, presupuestos y saldo. Si varios coinciden, devuelve candidatos. Sin historia clínica.';
-  readonly parameters: JsonSchema = {
-    type: 'object',
-    properties: { name: { type: 'string', minLength: 2, maxLength: 60 } },
-    required: ['name'],
-    additionalProperties: false,
-  };
-  readonly argsDto = MyPatientSummaryArgsDto;
+  readonly argsDto = BalanceScopeArgsDto;
 
   constructor(
     private readonly patientsService: PatientsService,
-    private readonly appointmentsService: AppointmentsService,
     private readonly financesService: FinancesService,
   ) {}
 
   async execute(
     actor: ChatActor,
-    args: MyPatientSummaryArgsDto,
+    args: BalanceScopeArgsDto,
+    context: ToolContext,
   ): Promise<unknown> {
     const doctorId = doctorIdOf(actor);
     if (!doctorId) return NOT_A_DOCTOR;
-    const matches = matchPatients(
-      await assignedPatients(this.patientsService, doctorId),
-      args.name,
-    );
-    if (matches.length === 0) return PATIENT_NOT_FOUND;
-    if (matches.length > 1) {
-      return {
-        ambiguous: true,
-        candidates: matches.slice(0, MAX_CANDIDATES).map((p) => p.name),
-        note: 'Varios pacientes coinciden: pregunta a cuál se refiere (o responde por cada uno si lo pide).',
-      };
-    }
-    const [patient] = matches;
-    const [upcoming, visits, procedures, finance] = await Promise.all([
-      this.appointmentsService.getPatientAppointments(
-        patient.patientId,
-        'upcoming',
-        1,
-      ),
-      this.appointmentsService.getPatientVisits(patient.patientId),
-      this.patientsService.findToothProcedures(patient.patientId),
-      this.financesService.getPatientDetail(patient.patientId),
-    ]);
-    const attended = visits.filter((v) => v.status !== 'no_show');
-    const noShows = visits.filter((v) => v.status === 'no_show');
-    const treatments = [...procedures].sort(
-      (a, b) => b.procedureDate.getTime() - a.procedureDate.getTime(),
-    );
-    return {
-      name: patient.name,
-      phone: patient.phone,
-      nextAppointment: upcoming[0] ? visitView(upcoming[0]) : null,
-      lastVisit: attended[0] ? visitView(attended[0]) : null,
-      visits: attended.length,
-      missedAppointments: noShows.length,
-      ...(noShows[0] && { lastMissed: visitView(noShows[0]) }),
-      treatmentsDone: {
-        total: treatments.length,
-        latest: treatments.slice(0, MAX_SUMMARY_TREATMENTS).map((t) => ({
-          date: clinicDate(t.procedureDate),
-          treatment: t.treatmentName,
-          ...(t.toothNumber !== null && { tooth: t.toothNumber }),
-        })),
-      },
-      // CLI-265: pagado uno, lo siguiente va a otro presupuesto: van todos.
-      quotes: finance.quotes.map(quoteSummary),
-      note: 'missedAppointments = citas a las que "no asistió" (dilo así, no "no-show").',
-    };
-  }
-}
-
-@Injectable()
-export class GetMyPatientsWithBalanceTool implements ChatTool<object> {
-  readonly name = 'get_my_patients_with_balance';
-  readonly description =
-    'Sus pacientes con saldo pendiente (quién le debe), de mayor a menor.';
-  readonly parameters = NO_PARAMETERS;
-  readonly argsDto = NO_ARGS;
-
-  constructor(
-    private readonly patientsService: PatientsService,
-    private readonly financesService: FinancesService,
-  ) {}
-
-  async execute(actor: ChatActor): Promise<unknown> {
-    const doctorId = doctorIdOf(actor);
-    if (!doctorId) return NOT_A_DOCTOR;
+    // Las deudas de pacientes ajenos piden la misma certeza que el panel.
+    const everyone =
+      args.scope === 'all' && assuranceAtLeast(context.assurance, 'linked');
     const [patients, balances] = await Promise.all([
-      assignedPatients(this.patientsService, doctorId),
+      everyone
+        ? Promise.resolve([])
+        : loadPatients(this.patientsService, doctorId, 'assigned'),
       this.financesService.listPatients(),
     ]);
     const mine = new Set(patients.map((p) => p.patientId));
     const debtors = balances
-      .filter((b) => mine.has(b.patientId) && b.balance > 0)
-      .sort((a, b) => b.balance - a.balance);
+      .filter((b) => b.balance > 0 && (everyone || mine.has(b.patientId)))
+      .toSorted((a, b) => b.balance - a.balance);
     return {
+      scope: everyone ? 'toda la clínica' : 'sus pacientes asignados',
       total: debtors.length,
       totalBalanceBob: round2(debtors.reduce((sum, b) => sum + b.balance, 0)),
       patients: debtors.slice(0, MAX_DEBTORS).map((b) => ({
@@ -436,6 +116,64 @@ export class GetMyPatientsWithBalanceTool implements ChatTool<object> {
         }),
       })),
     };
+  }
+}
+
+@Injectable()
+export class GetPaymentsReceivedTool implements ChatTool<PaymentsReceivedArgsDto> {
+  readonly name = 'get_payments_received';
+  readonly description =
+    'Cobros registrados en la clínica entre dos días (sin fechas, los de hoy): total, y cada pago con paciente, monto, efectivo o QR y número de recibo.';
+  readonly parameters: JsonSchema = {
+    type: 'object',
+    properties: {
+      from: DATE_PARAMETER,
+      to: { type: 'string', description: 'YYYY-MM-DD inclusive' },
+    },
+    additionalProperties: false,
+  };
+  readonly argsDto = PaymentsReceivedArgsDto;
+
+  constructor(private readonly receiptsService: ReceiptsService) {}
+
+  async execute(
+    actor: ChatActor,
+    args: PaymentsReceivedArgsDto,
+    context: ToolContext,
+  ): Promise<unknown> {
+    if (!doctorIdOf(actor)) return NOT_A_DOCTOR;
+    const today = clinicDate(new Date());
+    const from = args.from ?? args.to ?? today;
+    const to = args.to ?? args.from ?? today;
+    const days = daysBetween(from, to);
+    if (days < 0 || days >= MAX_PAYMENTS_DAYS) {
+      return {
+        error: 'invalid_range',
+        note: 'Rango de 1 a 92 días, con from <= to.',
+      };
+    }
+    const receipts = await this.receiptsService.list({ from, to });
+    const data = {
+      from,
+      to,
+      totalPayments: receipts.total,
+      totalBob: round2(receipts.totalAmount),
+      // Los más recientes; si hay más, el resto se ve en la pantalla de recibos.
+      payments: receipts.items.map((receipt) => ({
+        date: clinicDate(receipt.issuedAt),
+        time: clinicTime(receipt.issuedAt),
+        patient: receipt.patientName,
+        amountBob: round2(receipt.amount),
+        method: paymentMethodLabel(receipt.paymentMethod),
+        receipt: receipt.number,
+      })),
+      ...(receipts.total > receipts.items.length && {
+        notShown: receipts.total - receipts.items.length,
+      }),
+    };
+    return context.channel === ChatChannel.WEB
+      ? withButtons(data, [panelLinks.receipts(context.locale, from, to)])
+      : data;
   }
 }
 
@@ -526,12 +264,106 @@ export class GetMyTopTreatmentsTool implements ChatTool<MyMonthArgsDto> {
   }
 }
 
+/** Pantallas que necesitan saber de qué paciente se habla. */
+const PATIENT_SCREENS: Partial<
+  Record<PanelScreen, (locale: ToolContext['locale'], id: string) => ChatLink>
+> = {
+  patient_file: panelLinks.patientFile,
+  patient_treatment: panelLinks.registerTreatment,
+  patient_quote: panelLinks.patientQuote,
+  patient_diagnosis: panelLinks.diagnosis,
+  patient_invite: panelLinks.invite,
+  patient_payments: panelLinks.patientFinances,
+};
+
+function generalLink(
+  screen: PanelScreen,
+  context: ToolContext,
+  date: string | undefined,
+): ChatLink {
+  switch (screen) {
+    case 'agenda':
+      return panelLinks.agenda(context.locale, date);
+    case 'new_patient':
+      return panelLinks.newPatient(context.locale);
+    case 'finances':
+      return panelLinks.finances(context.locale);
+    case 'receipts':
+      return panelLinks.receipts(context.locale, date, date);
+    case 'profile':
+      return panelLinks.profile(context.locale);
+    default:
+      return panelLinks.patients(context.locale);
+  }
+}
+
+@Injectable()
+export class GetPanelLinkTool implements ChatTool<PanelLinkArgsDto> {
+  readonly name = 'get_panel_link';
+  readonly description =
+    'Botón a la pantalla del panel donde se hace lo que aquí no se puede: cobrar en efectivo o con QR (patient_payments), registrar un tratamiento (patient_treatment), presupuesto (patient_quote), diagnóstico y odontograma (patient_diagnosis), ficha e historia clínica (patient_file), enviar su registro (patient_invite), paciente nuevo (new_patient), agenda, finanzas, recibos y perfil. Las pantallas patient_* piden el nombre del paciente.';
+  readonly parameters: JsonSchema = {
+    type: 'object',
+    properties: {
+      screen: { type: 'string', enum: [...PANEL_SCREENS] },
+      patient: PATIENT_PARAMETER,
+      date: {
+        type: 'string',
+        description: 'YYYY-MM-DD, para agenda y recibos',
+      },
+    },
+    required: ['screen'],
+    additionalProperties: false,
+  };
+  readonly argsDto = PanelLinkArgsDto;
+
+  constructor(private readonly patientsService: PatientsService) {}
+
+  async execute(
+    actor: ChatActor,
+    args: PanelLinkArgsDto,
+    context: ToolContext,
+  ): Promise<unknown> {
+    const doctorId = doctorIdOf(actor);
+    if (!doctorId) return NOT_A_DOCTOR;
+    const forPatient = PATIENT_SCREENS[args.screen];
+    if (!forPatient) {
+      return this.output(generalLink(args.screen, context, args.date));
+    }
+    if (!args.patient) {
+      return {
+        error: 'patient_required',
+        note: 'Esa pantalla es de un paciente: pregunta de cuál y llama otra vez con su nombre.',
+      };
+    }
+    const scope = scopeFor(context);
+    const resolution = resolvePatient(
+      await loadPatients(this.patientsService, doctorId, scope),
+      args.patient,
+    );
+    if (resolution.kind === 'none') return patientNotFound(scope);
+    if (resolution.kind === 'many') {
+      return ambiguousPatients(resolution.candidates, new Date());
+    }
+    return this.output(
+      forPatient(context.locale, resolution.patient.patientId),
+      resolution.patient.name,
+    );
+  }
+
+  /** El botón va debajo de la respuesta: el modelo solo sabe cómo se llama. */
+  private output(link: ChatLink, patient?: string): ToolOutputWithLinks {
+    return withButtons({ ...(patient && { patient }) }, [link]);
+  }
+}
+
 export const DOCTOR_TOOLS = [
-  GetMyAgendaTool,
-  GetMyNextPatientTool,
-  GetMyPatientsTool,
-  GetMyPatientSummaryTool,
+  ...DOCTOR_AGENDA_TOOLS,
+  ...DOCTOR_PATIENT_TOOLS,
   GetMyPatientsWithBalanceTool,
+  GetPaymentsReceivedTool,
   GetMyMonthlyStatsTool,
   GetMyTopTreatmentsTool,
+  GetPanelLinkTool,
+  ...DOCTOR_PROPOSAL_TOOLS,
 ];

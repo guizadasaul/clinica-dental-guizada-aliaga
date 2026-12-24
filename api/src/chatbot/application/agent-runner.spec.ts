@@ -13,11 +13,13 @@ import type {
 } from '../domain/ToolExecution';
 import { AgentRunner } from './agent-runner';
 import { fallbackReply } from './fallback-reply';
+import { actionReply, noProposalReply } from './reply-links';
 import {
   FakeLlmProvider,
   textResponse,
   toolCallResponse,
 } from './testing/fake-llm.provider';
+import { WEB_SESSION, WHATSAPP_LINKED } from './testing/tool-contexts';
 
 const patient: ChatActor = {
   kind: 'user',
@@ -41,13 +43,12 @@ function toolsPort(
     attachments: [],
   }),
 ) {
-  const port = {
+  return {
     definitionsFor: jest.fn(() => TOOL_DEFINITIONS),
     execute: jest.fn((_actor: ChatActor, call: LlmToolCall) =>
       Promise.resolve(execute(call)),
     ),
-  };
-  return port as typeof port & ToolExecutionPort;
+  } satisfies ToolExecutionPort;
 }
 
 function run(
@@ -57,6 +58,7 @@ function run(
 ) {
   return new AgentRunner(llm, tools).run({
     actor: patient,
+    context: WEB_SESSION,
     system: 'sistema',
     history: HISTORY,
     ...input,
@@ -101,7 +103,25 @@ describe('AgentRunner', () => {
     const tools = toolsPort();
     await run(new FakeLlmProvider([textResponse('ok')]), tools);
 
-    expect(tools.definitionsFor).toHaveBeenCalledWith(patient);
+    expect(tools.definitionsFor).toHaveBeenCalledWith(patient, WEB_SESSION);
+  });
+
+  it('pide las tools y las ejecuta con el canal del turno, no con uno fijo', async () => {
+    const tools = toolsPort();
+    const llm = new FakeLlmProvider([
+      toolCallResponse({ id: 'c1', name: 'get_my_balance' }),
+      textResponse('ok'),
+    ]);
+
+    await run(llm, tools, { context: WHATSAPP_LINKED });
+
+    expect(tools.definitionsFor).toHaveBeenCalledWith(patient, WHATSAPP_LINKED);
+    expect(tools.execute).toHaveBeenCalledWith(
+      patient,
+      expect.objectContaining({ name: 'get_my_balance' }),
+      WHATSAPP_LINKED,
+      undefined,
+    );
   });
 
   it('le pasa a cada tool la identidad de auditoría y registra su resultado', async () => {
@@ -127,6 +147,7 @@ describe('AgentRunner', () => {
     expect(tools.execute).toHaveBeenCalledWith(
       patient,
       expect.objectContaining({ name: 'get_clinic_financial_report' }),
+      WEB_SESSION,
       audit,
     );
     expect(result.toolCalls).toEqual([
@@ -195,6 +216,7 @@ describe('AgentRunner', () => {
     expect(tools.execute).toHaveBeenCalledWith(
       patient,
       { id: 'c1', name: 'get_my_balance', argumentsJson: '{}' },
+      WEB_SESSION,
       undefined,
     );
     expect(result.toolCalls).toEqual([
@@ -449,6 +471,152 @@ describe('AgentRunner', () => {
       ]);
 
       const result = await run(llm, qrPort());
+
+      expect(result.errorCode).toBe('llm_unavailable');
+      expect(result.attachments).toEqual([]);
+    });
+  });
+
+  describe('propuestas: la tarjeta que el doctor confirma', () => {
+    const doctor: ChatActor = {
+      kind: 'user',
+      userId: 'doctor-1',
+      role: UserRole.ODONTOLOGIST,
+      patientId: null,
+    };
+    const PROPOSAL = {
+      type: 'action' as const,
+      actionId: 'action-1',
+      kind: 'appointment_create',
+      title: 'Cita nueva',
+      lines: [{ label: 'Paciente', value: 'Ana Rojas' }],
+      note: 'Se avisa al paciente.',
+      confirmLabel: 'Agendar cita',
+      expiresAt: '2026-12-24T15:10:00.000Z',
+    };
+    const DOCTOR_DEFINITIONS = [
+      { name: 'get_my_agenda', description: 'agenda', parameters: {} },
+      { name: 'propose_appointment', description: 'agendar', parameters: {} },
+    ];
+
+    function proposalPort(ids: Record<string, string> = {}) {
+      const port = toolsPort((call) => ({
+        toolName: call.name,
+        status: 'ok',
+        content: JSON.stringify({
+          data: { status: 'awaiting_confirmation', saved: false },
+        }),
+        links: [],
+        attachments: call.name.startsWith('propose_')
+          ? [{ ...PROPOSAL, actionId: ids[call.id] ?? 'action-1' }]
+          : [],
+      }));
+      port.definitionsFor.mockReturnValue(DOCTOR_DEFINITIONS);
+      return port;
+    }
+
+    it('termina el turno con un texto fijo, sin volver a llamar al modelo', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'propose_appointment' }),
+        textResponse('Listo, la cita quedó agendada.'),
+      ]);
+
+      const result = await run(llm, proposalPort(), { actor: doctor });
+
+      expect(llm.requests).toHaveLength(1);
+      expect(result.reply).toBe(actionReply('es', 1));
+      expect(result.reply).not.toContain('agendada');
+      expect(result.attachments).toEqual([PROPOSAL]);
+      expect(result.errorCode).toBeNull();
+      expect(result.guardAction).toBe('none');
+      expect(result.toolNames).toEqual(['propose_appointment']);
+    });
+
+    it('el texto fijo va en el idioma del doctor', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'propose_appointment' }),
+      ]);
+
+      const result = await run(llm, proposalPort(), {
+        actor: doctor,
+        locale: 'en',
+      });
+
+      expect(result.reply).toBe(actionReply('en', 1));
+    });
+
+    it('con dos propuestas en el mismo turno lo dice en plural y van las dos tarjetas', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse(
+          { id: 'a', name: 'propose_appointment' },
+          { id: 'b', name: 'propose_appointment' },
+        ),
+      ]);
+
+      const result = await run(
+        llm,
+        proposalPort({ a: 'action-1', b: 'action-2' }),
+        { actor: doctor },
+      );
+
+      expect(result.reply).toBe(actionReply('es', 2));
+      expect(result.attachments.map((a) => a.type)).toEqual([
+        'action',
+        'action',
+      ]);
+    });
+
+    it('una consulta previa no corta el turno: recién la propuesta lo cierra', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'get_my_agenda' }),
+        toolCallResponse({ name: 'propose_appointment' }),
+        textResponse('no debería pedirse'),
+      ]);
+
+      const result = await run(llm, proposalPort(), { actor: doctor });
+
+      expect(llm.requests).toHaveLength(2);
+      expect(result.toolNames).toEqual([
+        'get_my_agenda',
+        'propose_appointment',
+      ]);
+      expect(result.reply).toBe(actionReply('es', 1));
+    });
+
+    it.each([
+      '[Propuesta: Cita nueva. Paciente: Ana Rojas. Estado: esperando que el doctor confirme en la tarjeta, todavía no se guardó.]',
+      'Revisa los datos y confirma.',
+      'Listo. Revisa los datos de cada tarjeta y confirma.',
+    ])(
+      'si el modelo anuncia una tarjeta que no existe (%p), responde que no la preparó',
+      async (invented) => {
+        const llm = new FakeLlmProvider([textResponse(invented)]);
+
+        const result = await run(llm, proposalPort(), { actor: doctor });
+
+        expect(result.reply).toBe(noProposalReply('es'));
+        expect(result.attachments).toEqual([]);
+        expect(result.errorCode).toBeNull();
+      },
+    );
+
+    it('a quien no puede proponer no se le cambia una frase parecida', async () => {
+      const llm = new FakeLlmProvider([
+        textResponse('Revisa los datos y confirma.'),
+      ]);
+
+      const result = await run(llm);
+
+      expect(result.reply).toBe('Revisa los datos y confirma.');
+    });
+
+    it('si el modelo falla antes de proponer, va el fallback sin tarjeta', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'get_my_agenda' }),
+        new LlmUnavailableError(),
+      ]);
+
+      const result = await run(llm, proposalPort(), { actor: doctor });
 
       expect(result.errorCode).toBe('llm_unavailable');
       expect(result.attachments).toEqual([]);

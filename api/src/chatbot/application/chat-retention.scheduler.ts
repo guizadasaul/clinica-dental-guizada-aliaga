@@ -5,6 +5,7 @@ import type { ChatRepository as IChatRepository } from '../domain/ChatRepository
 import { ChannelIdentityRepository } from '../domain/ChannelIdentity';
 import type { ChannelIdentityRepository as IChannelIdentityRepository } from '../domain/ChannelIdentity';
 import { readEnvInt } from '../../shared/env.util';
+import { ChatActionsService } from './chat-actions.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_CHAT_RETENTION_DAYS = 30;
@@ -14,6 +15,10 @@ export const DEFAULT_CHAT_RETENTION_DAYS = 30;
  * sin actividad hace más de CHAT_RETENTION_DAYS (default 30). Los mensajes
  * caen por ON DELETE CASCADE. ScheduleModule.forRoot() ya está registrado en
  * PaymentsModule y descubre los @Cron de toda la app.
+ *
+ * En la misma pasada ordena las propuestas del asistente: vence las que
+ * nadie confirmó y borra las que tienen más de un año. Ese registro dura más
+ * que la conversación a propósito: es el rastro de quién cambió qué.
  */
 @Injectable()
 export class ChatRetentionScheduler {
@@ -23,6 +28,7 @@ export class ChatRetentionScheduler {
     @Inject(ChatRepository) private readonly chatRepo: IChatRepository,
     @Inject(ChannelIdentityRepository)
     private readonly identityRepo: IChannelIdentityRepository,
+    private readonly actions: ChatActionsService,
   ) {}
 
   @Cron('0 30 3 * * *', { timeZone: 'America/La_Paz' })
@@ -40,6 +46,7 @@ export class ChatRetentionScheduler {
     await this.identityRepo.purgeLinkDataBefore(
       new Date(now.getTime() - DAY_MS),
     );
+    await this.actions.purge(now);
     return deleted;
   }
 }

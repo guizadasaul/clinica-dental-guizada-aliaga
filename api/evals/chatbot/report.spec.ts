@@ -62,4 +62,21 @@ describe('reporte de los evals (CLI-232)', () => {
     expect(markdown).toContain('> No tengo ese dato.');
     expect(markdown).toContain('- ✗ expected_tool: get_my_visits');
   });
+
+  it('muestra las tarjetas y los botones que dejó un turno', () => {
+    const markdown = renderMarkdown(SUMMARY, [
+      result('doctor-schedule', [
+        turn({
+          reply: 'Revisa los datos y confirma.',
+          proposals: ['Cita nueva — Paciente: Sofía Quispe'],
+          links: ['http://localhost:4200/dashboard/agenda'],
+        }),
+      ]),
+    ]);
+
+    expect(markdown).toContain('Tarjeta: Cita nueva — Paciente: Sofía Quispe');
+    expect(markdown).toContain(
+      'Botones: http://localhost:4200/dashboard/agenda',
+    );
+  });
 });

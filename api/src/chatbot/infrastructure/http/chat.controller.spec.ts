@@ -81,6 +81,8 @@ describe('chat controllers', () => {
       expect(chatService.handleMessage).toHaveBeenCalledWith({
         actor: patientActor,
         channel: 'web',
+        // Llegó con un token verificado: la identidad más cierta.
+        assurance: 'session',
         sessionId: 'session-1',
         text: 'hola',
         locale: 'es',
@@ -156,6 +158,8 @@ describe('chat controllers', () => {
       expect(chatService.handleMessage).toHaveBeenCalledWith({
         actor: { kind: 'anonymous' },
         channel: 'web',
+        // Sin sesión no hay identidad que comprobar.
+        assurance: 'none',
         anonToken: 'token-viejo',
         text: '¿horarios?',
         locale: undefined,

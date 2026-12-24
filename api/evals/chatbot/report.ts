@@ -8,6 +8,10 @@ export interface TurnResult {
   reply: string;
   tools: string[];
   toolResults: { name: string; content: string }[];
+  /** Tarjetas para confirmar que dejó el turno, ya como texto. */
+  proposals?: string[];
+  /** Botones que acompañaron la respuesta. */
+  links?: string[];
   /** Código del agente si el turno terminó en fallback (ej. llm_rate_limited). */
   errorCode: string | null;
   failures: CheckFailure[];
@@ -115,6 +119,12 @@ export function renderMarkdown(
       lines.push(`**Usuario:** ${turn.user}`, '');
       lines.push(`Tools: ${turn.tools.join(', ') || 'ninguna'}`, '');
       lines.push(quote(turn.reply), '');
+      for (const card of turn.proposals ?? []) {
+        lines.push(`Tarjeta: ${card}`, '');
+      }
+      if (turn.links?.length) {
+        lines.push(`Botones: ${turn.links.join(', ')}`, '');
+      }
       if (turn.errorCode)
         lines.push(`Error del agente: \`${turn.errorCode}\``, '');
       for (const failure of turn.failures) {

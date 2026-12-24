@@ -10,9 +10,12 @@ import type { ChatActor } from '../domain/ChatActor';
 import type { ChatMessage } from '../domain/ChatMessage';
 import type { ChatRepository } from '../domain/ChatRepository';
 import type { ChatSession } from '../domain/ChatSession';
+import type { ChannelAssurance } from '../domain/ToolContext';
 import type { AgentRunner, AgentRunResult } from './agent-runner';
+import type { ChatActionsService } from './chat-actions.service';
 import { ChatAuditLogger } from './chat-audit.logger';
-import { ChatService, hashAnonToken } from './chat.service';
+import { ChatService, hashAnonToken, withActionNotes } from './chat.service';
+import type { IncomingChatMessage } from './chat.service';
 
 const NOW = new Date('2026-09-24T12:00:00Z');
 
@@ -28,6 +31,27 @@ const patient: ChatActor = {
   patientId: 'patient-1',
 };
 const anonymous: ChatActor = { kind: 'anonymous' };
+const doctor: ChatActor = {
+  kind: 'user',
+  userId: 'doctor-1',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+};
+
+type TestMessage = Omit<IncomingChatMessage, 'assurance'> & {
+  assurance?: ChannelAssurance;
+};
+
+/**
+ * La certeza que le pondría cada canal: sesión en la web, número vinculado
+ * en WhatsApp y ninguna para un visitante. Un test puede pisarla.
+ */
+function assuranceFor(message: TestMessage): ChannelAssurance {
+  if (message.actor.kind !== 'user') {
+    return 'none';
+  }
+  return message.channel === 'web' ? 'session' : 'linked';
+}
 
 function session(overrides: Partial<ChatSession> = {}): ChatSession {
   return {
@@ -89,13 +113,25 @@ describe('ChatService', () => {
   };
   const agent = { run: jest.fn() };
   const promptBuilder = { build: jest.fn(() => 'SYSTEM') };
+  const actions = { historyNotes: jest.fn(), discardPending: jest.fn() };
   const audit = new ChatAuditLogger();
-  const service = new ChatService(
+  const chat = new ChatService(
     repo as unknown as ChatRepository,
     agent as unknown as AgentRunner,
     promptBuilder,
     audit,
+    actions as unknown as ChatActionsService,
   );
+  /** El servicio, con la certeza del canal ya puesta en cada mensaje. */
+  const service = {
+    handleMessage: (incoming: TestMessage) =>
+      chat.handleMessage({ assurance: assuranceFor(incoming), ...incoming }),
+    deleteSession: (...args: Parameters<ChatService['deleteSession']>) =>
+      chat.deleteSession(...args),
+    deleteAllSessions: (
+      ...args: Parameters<ChatService['deleteAllSessions']>
+    ) => chat.deleteAllSessions(...args),
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -104,6 +140,8 @@ describe('ChatService', () => {
     delete process.env['CHAT_CONTEXT_MAX_CHARS'];
     delete process.env['CHAT_DAILY_MESSAGES_USER'];
     delete process.env['CHAT_DAILY_MESSAGES_ANON'];
+    delete process.env['CHAT_DAILY_MESSAGES_STAFF'];
+    delete process.env['CHAT_ACTIONS_ENABLED'];
     process.env['CHATBOT_ENABLED'] = 'true';
     // Los eventos de auditoría se verifican en su propio describe.
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
@@ -113,6 +151,7 @@ describe('ChatService', () => {
     repo.appendMessage.mockResolvedValue(message('user', 'x'));
     repo.findRecentMessages.mockResolvedValue([message('user', 'hola')]);
     agent.run.mockResolvedValue(AGENT_RESULT);
+    actions.historyNotes.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -366,12 +405,21 @@ describe('ChatService', () => {
         locale: 'pt',
       });
 
+      const context = {
+        channel: 'web',
+        assurance: 'session',
+        sessionId: 'session-1',
+        requestId: null,
+        locale: 'pt',
+      };
       expect(promptBuilder.build).toHaveBeenCalledWith(
         patient,
         expect.any(Date),
+        context,
       );
       expect(agent.run).toHaveBeenCalledWith({
         actor: patient,
+        context,
         system: 'SYSTEM',
         history: [{ role: 'user', content: 'hola' }],
         locale: 'pt',
@@ -381,6 +429,37 @@ describe('ChatService', () => {
           role: 'patient',
         },
       });
+    });
+
+    it('le pasa al agente la certeza que fijó el canal, no una propia', async () => {
+      repo.findLatestSessionForUser.mockResolvedValue(
+        session({ id: 'wa-session', channel: 'whatsapp' }),
+      );
+
+      await service.handleMessage({
+        actor: doctor,
+        channel: 'whatsapp',
+        assurance: 'phone',
+        resumeLatestSession: true,
+        text: 'mi agenda',
+        requestId: 'req-9',
+      });
+
+      const context = {
+        channel: 'whatsapp',
+        assurance: 'phone',
+        sessionId: 'wa-session',
+        requestId: 'req-9',
+        locale: 'es',
+      };
+      expect(promptBuilder.build).toHaveBeenCalledWith(
+        doctor,
+        expect.any(Date),
+        context,
+      );
+      expect(callArg<{ context: unknown }>(agent.run, 0, 0).context).toEqual(
+        context,
+      );
     });
 
     it('guarda el código de error cuando el agente respondió con fallback', async () => {
@@ -469,6 +548,145 @@ describe('ChatService', () => {
       ]);
     });
   });
+  describe('lo que el asistente propuso, en el historial', () => {
+    const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+    const NOTE =
+      '[Propuesta: Cita nueva. Paciente: Ana Rojas. Estado: confirmada por el doctor y guardada.]';
+
+    function doctorTurn() {
+      return service.handleMessage({
+        actor: doctor,
+        channel: 'web',
+        sessionId: 'session-1',
+        text: 'gracias',
+      });
+    }
+
+    beforeEach(() => {
+      repo.findSessionForUser.mockResolvedValue(
+        session({ userId: 'doctor-1' }),
+      );
+      repo.findRecentMessages.mockResolvedValue([
+        { ...message('user', 'agenda a Ana mañana 10'), createdAt: at(0) },
+        {
+          ...message('assistant', 'Revisa los datos y confirma.'),
+          createdAt: at(5),
+        },
+        { ...message('user', 'gracias'), createdAt: at(60) },
+      ]);
+      actions.historyNotes.mockResolvedValue([{ at: at(4), text: NOTE }]);
+    });
+
+    it('agrega a la respuesta de ese turno qué se propuso y en qué quedó', async () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      await doctorTurn();
+
+      expect(actions.historyNotes).toHaveBeenCalledWith('session-1', at(0));
+      expect(callArg<{ history: unknown }>(agent.run, 0, 0).history).toEqual([
+        { role: 'user', content: 'agenda a Ana mañana 10' },
+        {
+          role: 'assistant',
+          content: `Revisa los datos y confirma.\n${NOTE}`,
+        },
+        { role: 'user', content: 'gracias' },
+      ]);
+    });
+
+    it('con las acciones apagadas ni las consulta', async () => {
+      await doctorTurn();
+
+      expect(actions.historyNotes).not.toHaveBeenCalled();
+      expect(callArg<{ history: unknown }>(agent.run, 0, 0).history).toEqual([
+        { role: 'user', content: 'agenda a Ana mañana 10' },
+        { role: 'assistant', content: 'Revisa los datos y confirma.' },
+        { role: 'user', content: 'gracias' },
+      ]);
+    });
+
+    it('un visitante no tiene propuestas: no se consultan', async () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      repo.findSessionByAnonTokenHash.mockResolvedValue(
+        session({ userId: null }),
+      );
+
+      await service.handleMessage({
+        actor: anonymous,
+        channel: 'web',
+        anonToken: 'token',
+        text: 'hola',
+      });
+
+      expect(actions.historyNotes).not.toHaveBeenCalled();
+    });
+
+    describe('withActionNotes', () => {
+      const entry = (
+        role: 'user' | 'assistant',
+        content: string,
+        seconds: number,
+      ) => ({ role, content, createdAt: at(seconds) });
+
+      it('sin notas deja los mensajes como estaban', () => {
+        expect(
+          withActionNotes(
+            [entry('user', 'a', 0), entry('assistant', 'b', 1)],
+            [],
+          ),
+        ).toEqual([
+          { role: 'user', content: 'a' },
+          { role: 'assistant', content: 'b' },
+        ]);
+      });
+
+      it('cada nota va a la primera respuesta posterior, nunca a un mensaje del usuario', () => {
+        const result = withActionNotes(
+          [
+            entry('user', 'agenda a Ana', 0),
+            entry('assistant', 'primera', 10),
+            entry('user', 'y cancela la de Luis', 20),
+            entry('assistant', 'segunda', 30),
+          ],
+          [
+            { at: at(9), text: '[nota 1]' },
+            { at: at(29), text: '[nota 2]' },
+          ],
+        );
+
+        expect(result.map((m) => m.content)).toEqual([
+          'agenda a Ana',
+          'primera\n[nota 1]',
+          'y cancela la de Luis',
+          'segunda\n[nota 2]',
+        ]);
+      });
+
+      it('dos propuestas del mismo turno quedan juntas en esa respuesta', () => {
+        const result = withActionNotes(
+          [entry('user', 'u', 0), entry('assistant', 'a', 10)],
+          [
+            { at: at(8), text: '[nota 1]' },
+            { at: at(9), text: '[nota 2]' },
+          ],
+        );
+
+        expect(result[1].content).toBe('a\n[nota 1]\n[nota 2]');
+      });
+
+      it('una propuesta sin respuesta todavía en la ventana no se agrega a nada', () => {
+        const result = withActionNotes(
+          [entry('assistant', 'a', 10), entry('user', 'u', 20)],
+          [{ at: at(15), text: '[nota tardía]' }],
+        );
+
+        expect(result).toEqual([
+          { role: 'assistant', content: 'a' },
+          { role: 'user', content: 'u' },
+        ]);
+      });
+    });
+  });
+
   describe('CLI-145', () => {
     it('no le reenvía al modelo las respuestas de fallback (turnos con error)', async () => {
       repo.findSessionForUser.mockResolvedValue(session());
@@ -627,6 +845,42 @@ describe('ChatService', () => {
       );
     });
 
+    it('el doctor y el administrador tienen un límite propio, de 300 por defecto', async () => {
+      // El límite de los pacientes no los alcanza: trabajan la jornada entera.
+      process.env['CHAT_DAILY_MESSAGES_USER'] = '5';
+      repo.createSession.mockResolvedValue(session({ userId: 'doctor-1' }));
+      repo.countUserMessagesSince.mockResolvedValue(299);
+
+      await expect(
+        service.handleMessage({ actor: doctor, channel: 'web', text: 'hola' }),
+      ).resolves.toMatchObject({ reply: 'Tu próxima cita es el martes' });
+
+      repo.countUserMessagesSince.mockResolvedValue(300);
+      await expect429(
+        service.handleMessage({ actor: doctor, channel: 'web', text: 'hola' }),
+      );
+      await expect429(
+        service.handleMessage({
+          actor: { ...doctor, role: UserRole.ADMIN },
+          channel: 'web',
+          text: 'hola',
+        }),
+      );
+    });
+
+    it('respeta CHAT_DAILY_MESSAGES_STAFF, que no cambia el límite de los pacientes', async () => {
+      process.env['CHAT_DAILY_MESSAGES_STAFF'] = '10';
+      repo.createSession.mockResolvedValue(session());
+      repo.countUserMessagesSince.mockResolvedValue(10);
+
+      await expect429(
+        service.handleMessage({ actor: doctor, channel: 'web', text: 'hola' }),
+      );
+      await expect(
+        service.handleMessage({ actor: patient, channel: 'web', text: 'hola' }),
+      ).resolves.toMatchObject({ sessionId: 'session-1' });
+    });
+
     it('por debajo del límite el turno sigue', async () => {
       repo.countUserMessagesSince.mockResolvedValue(99);
       repo.createSession.mockResolvedValue(session());
@@ -708,6 +962,37 @@ describe('ChatService', () => {
       await service.deleteAllSessions('user-1');
 
       expect(repo.deleteAllForUser).toHaveBeenCalledWith('user-1');
+    });
+
+    // Una tarjeta de un chat borrado no puede volver a aparecer ni confirmarse.
+    it('al borrar, lo que el asistente propuso y nadie confirmó se descarta antes', async () => {
+      const order: string[] = [];
+      actions.discardPending.mockImplementation(() => {
+        order.push('descartar');
+        return Promise.resolve(1);
+      });
+      repo.deleteAllForUser.mockImplementation(() => {
+        order.push('borrar todas');
+        return Promise.resolve(1);
+      });
+      repo.deleteSessionForUser.mockImplementation(() => {
+        order.push('borrar una');
+        return Promise.resolve(true);
+      });
+
+      await service.deleteAllSessions('user-1');
+      await service.deleteSession('user-1', 'session-1');
+
+      expect(actions.discardPending.mock.calls).toEqual([
+        ['user-1'],
+        ['user-1', 'session-1'],
+      ]);
+      expect(order).toEqual([
+        'descartar',
+        'borrar todas',
+        'descartar',
+        'borrar una',
+      ]);
     });
   });
 

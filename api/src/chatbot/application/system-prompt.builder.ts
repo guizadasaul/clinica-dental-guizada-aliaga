@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import { actorRole, ANONYMOUS_ROLE } from '../domain/ChatActor';
 import type { ActorRole, ChatActor } from '../domain/ChatActor';
+import { ChatChannel } from '../domain/ChatChannel';
+import { assuranceAtLeast } from '../domain/ToolContext';
+import type { ToolContext } from '../domain/ToolContext';
 import { CLINIC_TIMEZONE } from '../../appointments/domain/ClinicSchedule';
 import {
   CLINIC_ADDRESS,
@@ -10,6 +13,7 @@ import {
   CLINIC_WHATSAPP,
   doctorContactsText,
 } from '../domain/ClinicContacts';
+import { isFeatureEnabled } from './tool-features';
 
 const USER_TYPE_LABEL: Record<ActorRole, string> = {
   [ANONYMOUS_ROLE]: 'visitante (sin sesión)',
@@ -29,12 +33,46 @@ const NOW_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   hour12: false,
 });
 
+const ISO_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: CLINIC_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('es-BO', {
+  timeZone: 'UTC',
+  weekday: 'long',
+});
+
+const CALENDAR_DAYS_AHEAD = 7;
+
+/**
+ * Hoy y los próximos días con su día de la semana y su fecha: el modelo
+ * calculaba mal «el martes» o «pasado mañana» al armar los argumentos de una
+ * herramienta. Bolivia no tiene horario de verano, así que alcanza con
+ * sumar días de calendario.
+ */
+function calendarLine(now: Date): string {
+  const [year, month, day] = ISO_DATE_FORMATTER.format(now)
+    .split('-')
+    .map(Number);
+  const days: string[] = [];
+  for (let offset = 0; offset <= CALENDAR_DAYS_AHEAD; offset++) {
+    const date = new Date(Date.UTC(year, month - 1, day + offset));
+    days.push(
+      `${WEEKDAY_FORMATTER.format(date)} ${date.toISOString().slice(0, 10)}`,
+    );
+  }
+  return `Hoy y los próximos días: ${days.join(', ')}.`;
+}
+
 /**
  * Reglas fijas del asistente (CLI-86; tono y respuesta única de CLI-233).
  * Compactas: se mandan en cada request.
  */
 const RULES = `# Identidad
-Eres el asistente virtual de la Clínica Dental Guizada Aliaga y respondes en nombre de la clínica, como una recepcionista amable y atenta. No cancelas ni cambias citas.
+Eres el asistente virtual de la Clínica Dental Guizada Aliaga y respondes en nombre de la clínica, como una recepcionista amable y atenta.
 
 # Cómo respondes
 - En el idioma del usuario (por defecto, español neutro, siempre tuteando). Cálido y natural, como una persona: saluda solo al empezar la conversación, usa el nombre de la persona si lo sabes, muestra empatía si cuenta un problema y cierra ofreciendo el siguiente paso. Nada de frases de robot ("como asistente virtual", "según el sistema").
@@ -67,21 +105,59 @@ Los únicos contactos humanos son ${doctorContactsText()}:
 # Fuera de alcance
 Si piden algo ajeno a la clínica, aclara con amabilidad que solo ayudas con temas de la clínica y ofrece lo que sí puedes hacer.`;
 
+const NO_CHANGES = 'No cancelas ni cambias citas.';
+
 /**
  * Qué puede hacer cada tipo de usuario (CLI-233). Va solo el bloque del
  * actor, así el prompt no crece para los demás. Es guía para el modelo, no
  * un control: las tools que ve cada rol ya las limita la matriz de permisos.
+ * La del doctor depende del canal: ver doctorGuide.
  */
-const ROLE_GUIDE: Record<ActorRole, string> = {
-  [ANONYMOUS_ROLE]:
-    'Un visitante sin sesión. Puedes darle información de la clínica, servicios y precios, doctores, horarios libres y el link para reservar. Sus citas, saldos y pagos solo los ve si inicia sesión en la web con su cuenta: invítalo a hacerlo.',
-  [UserRole.PATIENT]:
-    'Un paciente con sesión iniciada: solo ves sus propios datos (citas, visitas, tratamientos, presupuesto y saldo). Si pide otra cita con "su" doctor, ese doctor sale de su próxima cita o su última visita: búscalo y consulta los horarios libres en ese mismo turno. Si pide pagar, genera su QR en ese mismo turno (create_my_qr_payment): di el monto, qué cubre y que vence en 30 minutos; si dice que pagó, verifícalo (check_my_qr_payment).',
-  [UserRole.ODONTOLOGIST]:
-    'Un odontólogo de la clínica: háblale de colega a colega, directo y cordial. Solo ves su agenda, sus pacientes asignados y sus números. La historia clínica (antecedentes, alergias, odontograma) y crear, cambiar o cancelar citas están en el panel, no aquí.',
-  [UserRole.ADMIN]:
-    'El administrador de la clínica: directo y cordial. Ves los reportes y la agenda de toda la clínica; los cambios se hacen desde el panel.',
+const ROLE_GUIDE: Record<Exclude<ActorRole, UserRole.ODONTOLOGIST>, string> = {
+  [ANONYMOUS_ROLE]: `Un visitante sin sesión. Puedes darle información de la clínica, servicios y precios, doctores, horarios libres y el link para reservar. Sus citas, saldos y pagos solo los ve si inicia sesión en la web con su cuenta: invítalo a hacerlo. ${NO_CHANGES}`,
+  [UserRole.PATIENT]: `Un paciente con sesión iniciada: solo ves sus propios datos (citas, visitas, tratamientos, presupuesto y saldo). Si pide otra cita con "su" doctor, ese doctor sale de su próxima cita o su última visita: búscalo y consulta los horarios libres en ese mismo turno. Si pide pagar, genera su QR en ese mismo turno (create_my_qr_payment): di el monto, qué cubre y que vence en 30 minutos; si dice que pagó, verifícalo (check_my_qr_payment). ${NO_CHANGES}`,
+  [UserRole.ADMIN]: `El administrador de la clínica: directo y cordial. Ves los reportes y la agenda de toda la clínica; los cambios se hacen desde el panel. ${NO_CHANGES}`,
 };
+
+// Los evals lo mostraron: sin esto lo derivaba a los teléfonos de urgencias
+// (él es quien atiende) y decía "no-show", el nombre interno del estado.
+const DOCTOR_INTRO =
+  'Un odontólogo de la clínica: háblale de colega a colega, directo y cordial. Es del personal: nunca lo derives a los contactos de la clínica. Di "no asistió", nunca "no-show".';
+const DOCTOR_PATIENTS =
+  'Al paciente lo buscas por nombre con la herramienta; si hay varios parecidos, muéstralos y pregunta cuál. Nunca pidas ni muestres identificadores.';
+const DOCTOR_PANEL_ONLY =
+  'cobrar, registrar un tratamiento, presupuestos, paciente nuevo y la historia clínica (antecedentes, alergias, odontograma)';
+const DOCTOR_PANEL_LINK =
+  'llama a get_panel_link y el sistema agrega el link a esa pantalla';
+
+/**
+ * La guía del doctor depende de por dónde escribe (es guía, no control: las
+ * herramientas que existen en cada caso las decide la matriz de permisos).
+ * - En su panel puede proponer cambios, que quedan en una tarjeta.
+ * - Por WhatsApp con el número vinculado consulta lo mismo y no cambia nada.
+ * - Por WhatsApp con el número del perfil ve lo de siempre.
+ */
+function doctorGuide(
+  context: Pick<ToolContext, 'channel' | 'assurance'>,
+): string {
+  if (!assuranceAtLeast(context.assurance, 'linked')) {
+    return `${DOCTOR_INTRO} Por este medio solo ves su agenda, sus pacientes asignados y sus números. Lo demás, y cualquier cambio, está en el panel: ${DOCTOR_PANEL_LINK}.`;
+  }
+  const reads = `Ves su agenda y la de la clínica y, de cualquier paciente, su resumen, tratamientos, presupuestos y pagos. ${DOCTOR_PATIENTS}`;
+  const canPropose =
+    context.channel === ChatChannel.WEB &&
+    context.assurance === 'session' &&
+    isFeatureEnabled('actions');
+  if (!canPropose) {
+    return `${DOCTOR_INTRO} Aquí solo consultas. ${reads} Agendar, cambiar o cancelar citas, ${DOCTOR_PANEL_ONLY} se hacen en el panel: ${DOCTOR_PANEL_LINK}.`;
+  }
+  return [
+    `${DOCTOR_INTRO} ${reads}`,
+    '- Para agendar, reprogramar, cancelar, marcar que no asistió o reservar un horario, llama en ese mismo turno a la herramienta propose_ que corresponda. Agendar pide paciente, día y hora; para cambiar o cancelar una cita basta el paciente: la cita la encuentra la herramienta. Él agenda cualquier día y hora, también fuera del horario de atención: no te niegues. Eso le muestra una tarjeta con un botón: nada queda guardado hasta que él lo toca. Nunca digas que algo quedó agendado, cancelado ni guardado.',
+    '- Las líneas "[Propuesta: ...]" del historial las pone el sistema y dicen en qué quedó cada tarjeta. Tú nunca las escribes: sin llamar a la herramienta no hay tarjeta.',
+    `- Solo en el panel, no aquí: ${DOCTOR_PANEL_ONLY}. Para eso ${DOCTOR_PANEL_LINK}.`,
+  ].join('\n');
+}
 
 /**
  * System prompt del agente (CLI-86). Mejora el comportamiento del modelo pero
@@ -92,18 +168,23 @@ const ROLE_GUIDE: Record<ActorRole, string> = {
  */
 @Injectable()
 export class SystemPromptBuilder {
-  build(actor: ChatActor, now: Date): string {
+  build(
+    actor: ChatActor,
+    now: Date,
+    context: Pick<ToolContext, 'channel' | 'assurance'>,
+  ): string {
     const role = actorRole(actor);
     // La fecha y la hora van al final: lo que va antes es igual en cada
     // turno del mismo rol y Groq lo sirve desde su caché (CLI-99).
-    const context = [
+    const lines = [
       '# Con quién hablas',
-      ROLE_GUIDE[role],
+      role === UserRole.ODONTOLOGIST ? doctorGuide(context) : ROLE_GUIDE[role],
       '',
       '# Contexto',
       `Tipo de usuario: ${USER_TYPE_LABEL[role]}. Las herramientas disponibles ya están limitadas por el sistema según este tipo de usuario.`,
+      calendarLine(now),
       `Fecha y hora actual en la clínica: ${NOW_FORMATTER.format(now)}.`,
     ].join('\n');
-    return `${RULES}\n\n${context}`;
+    return `${RULES}\n\n${lines}`;
   }
 }

@@ -16,8 +16,9 @@ import {
   viewChild,
 } from '@angular/core';
 import { Location, NgTemplateOutlet } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { firstValueFrom, forkJoin, map } from 'rxjs';
+import { filter, firstValueFrom, forkJoin, map } from 'rxjs';
 import { AppointmentsService } from '../../services/appointments.service';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { FALLBACK_DOCTOR_COLOR } from '../../../../shared/constants/doctor-colors';
@@ -42,6 +43,10 @@ import { PatientWizardComponent } from '../../../patients/components/patient-wiz
 import { ViewportService } from '../../../../shared/services/viewport.service';
 import { PatientsService } from '../../../patients/services/patients.service';
 import type { PatientWithUser } from '../../../patients/models/patient.model';
+import {
+  ChatActionEvents,
+  changesAgenda,
+} from '../../../chatbot/services/chat-action-events.service';
 
 const TIME_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
@@ -86,6 +91,9 @@ const MONTH_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
   month: 'long',
 });
+
+/** Un día como va en la URL (?dia=). */
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function laPazDateString(date: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/La_Paz' }).format(date);
@@ -662,6 +670,25 @@ export class DoctorAgendaComponent implements OnInit {
       { allowSignalWrites: true },
     );
     inject(DestroyRef).onDestroy(() => clearTimeout(this.noticeTimer));
+    // El asistente agendó, cambió o canceló algo desde el chat (o no pudo,
+    // porque lo que se ve acá ya estaba viejo): la agenda se vuelve a cargar.
+    inject(ChatActionEvents)
+      .settled$.pipe(
+        filter(({ kind }) => changesAgenda(kind)),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => void this.load());
+    // ?dia= cambió con la agenda ya abierta (el botón «Ver en la agenda» del
+    // asistente): se muestra ese día. Los cambios que hace esta pantalla no
+    // entran: `showDay` deja primero el día y recién después la URL.
+    effect(() => {
+      const day = this.dia();
+      untracked(() => {
+        if (this.syncUrl() && day && DAY_PATTERN.test(day) && day !== this.focusDate()) {
+          this.showDay(day);
+        }
+      });
+    });
     this.syncDetailWithUrl();
     // ?reprogramar=: apenas carga la cita, la agenda espera el horario nuevo.
     effect(() => {
@@ -704,7 +731,7 @@ export class DoctorAgendaComponent implements OnInit {
 
   ngOnInit(): void {
     const day = this.dia();
-    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    if (day && DAY_PATTERN.test(day)) {
       this.focusDate.set(day);
       this.selectedDate.set(mondayOf(day));
     }

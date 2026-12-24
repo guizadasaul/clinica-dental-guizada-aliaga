@@ -31,5 +31,7 @@ import { PrismaReceiptsRepository } from './infrastructure/persistence/prisma-re
       useClass: PrismaReceiptNumberingRepository,
     },
   ],
+  // El asistente del doctor consulta los cobros del día (get_payments_received).
+  exports: [ReceiptsService],
 })
 export class ReceiptsModule {}

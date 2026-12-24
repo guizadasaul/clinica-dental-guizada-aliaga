@@ -9,10 +9,17 @@ import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { ChatActor } from '../domain/ChatActor';
 import type { ChatTool } from '../domain/ChatTool';
 import type { LlmToolCall } from '../domain/LlmProvider';
+import type { ToolContext } from '../domain/ToolContext';
 import type { ToolName } from '../domain/toolPermissions';
 import { ClassValidatorToolArgsValidator } from '../infrastructure/tools/class-validator-tool-args.validator';
 import { IsIn } from 'class-validator';
 import { ChatAuditLogger } from './chat-audit.logger';
+import {
+  WEB_PUBLIC,
+  WEB_SESSION,
+  WHATSAPP_LINKED,
+  WHATSAPP_PHONE,
+} from './testing/tool-contexts';
 import { TOOL_DATA_NOTE, ToolExecutor } from './tool-executor';
 import { ToolRegistry } from './tool-registry';
 import { ToolOutputWithLinks } from '../domain/ChatLink';
@@ -31,12 +38,23 @@ const patient: ChatActor = {
   patientId: 'patient-1',
 };
 const anonymous: ChatActor = { kind: 'anonymous' };
+const doctor: ChatActor = {
+  kind: 'user',
+  userId: 'doctor-1',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+};
+
+/** Por dónde escribe cada actor si el test no dice otra cosa: la web. */
+function defaultContext(actor: ChatActor): ToolContext {
+  return actor.kind === 'user' ? WEB_SESSION : WEB_PUBLIC;
+}
 
 function tool(
   name: string,
   execute: ChatTool['execute'],
   argsDto: new () => object = NoArgs,
-): ChatTool & { execute: jest.Mock } {
+): Omit<ChatTool, 'execute'> & { execute: jest.Mock } {
   return {
     name: name as ToolName,
     description: `descripción de ${name}`,
@@ -83,17 +101,27 @@ describe('ToolExecutor', () => {
   let errorSpy: jest.SpyInstance;
 
   function executor(...extra: ChatTool[]) {
-    return new ToolExecutor(
+    const instance = new ToolExecutor(
       new ToolRegistry([clinicInfo, myAppointments, financialReport, ...extra]),
       new ClassValidatorToolArgsValidator(),
       new ChatAuditLogger(),
     );
+    return {
+      definitionsFor: (actor: ChatActor, context = defaultContext(actor)) =>
+        instance.definitionsFor(actor, context),
+      execute: (
+        actor: ChatActor,
+        toolCall: LlmToolCall,
+        context = defaultContext(actor),
+      ) => instance.execute(actor, toolCall, context),
+    };
   }
 
   beforeEach(() => {
     process.env = { ...originalEnv };
     delete process.env['CHAT_TOOL_TIMEOUT_MS'];
     delete process.env['CHAT_TOOL_RESULT_MAX_CHARS'];
+    delete process.env['CHAT_ACTIONS_ENABLED'];
     jest.clearAllMocks();
     warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     errorSpy = jest
@@ -141,7 +169,20 @@ describe('ToolExecutor', () => {
     expect(myAppointments.execute).toHaveBeenCalledWith(
       patient,
       expect.objectContaining({ scope: 'past' }),
+      WEB_SESSION,
     );
+  });
+
+  it('le pasa a la tool por dónde llegó el turno, tal como lo armó el backend', async () => {
+    const agenda = tool('get_my_agenda', () => Promise.resolve([]));
+
+    await executor(agenda).execute(
+      doctor,
+      call('get_my_agenda'),
+      WHATSAPP_PHONE,
+    );
+
+    expect(agenda.execute).toHaveBeenCalledWith(doctor, {}, WHATSAPP_PHONE);
   });
 
   it('acepta argumentos vacíos como objeto vacío', async () => {
@@ -193,6 +234,109 @@ describe('ToolExecutor', () => {
     expect(result.status).toBe('denied');
     expect(myAppointments.execute).not.toHaveBeenCalled();
     expect(warned(warnSpy)).toContain('"actor":"anon:new"');
+  });
+
+  describe('canal, certeza de la identidad e interruptores', () => {
+    const propose = tool('propose_appointment', () =>
+      Promise.resolve({ status: 'awaiting_confirmation' }),
+    );
+    const payments = tool('get_patient_payments', () =>
+      Promise.resolve({ payments: [] }),
+    );
+
+    it('no ofrece ni ejecuta una propuesta con el interruptor apagado', async () => {
+      const instance = executor(propose);
+
+      expect(
+        instance.definitionsFor(doctor).map((definition) => definition.name),
+      ).not.toContain('propose_appointment');
+      const result = await instance.execute(
+        doctor,
+        call('propose_appointment'),
+      );
+
+      expect(result.status).toBe('denied');
+      expect(parse(result.content)).toEqual({ error: 'not_allowed' });
+      expect(propose.execute).not.toHaveBeenCalled();
+      expect(warned(warnSpy)).toContain('"tool":"propose_appointment"');
+    });
+
+    it('con el interruptor encendido, el doctor propone desde su panel', async () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      const instance = executor(propose);
+
+      expect(
+        instance.definitionsFor(doctor).map((definition) => definition.name),
+      ).toContain('propose_appointment');
+      const result = await instance.execute(
+        doctor,
+        call('propose_appointment'),
+      );
+
+      expect(result.status).toBe('ok');
+      expect(propose.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['WhatsApp con número vinculado', WHATSAPP_LINKED],
+      ['WhatsApp con el número del perfil', WHATSAPP_PHONE],
+      ['la web sin sesión', WEB_PUBLIC],
+    ])(
+      'una propuesta pedida por %s NO se ejecuta y queda auditada',
+      async (_place, context) => {
+        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+        const result = await executor(propose).execute(
+          doctor,
+          call('propose_appointment'),
+          context,
+        );
+
+        expect(result.status).toBe('denied');
+        expect(propose.execute).not.toHaveBeenCalled();
+        const logged = warned(warnSpy);
+        expect(logged).toContain('"reason":"not_allowed"');
+        expect(logged).toContain('"tool":"propose_appointment"');
+      },
+    );
+
+    it.each([
+      ['un paciente', patient],
+      ['un visitante', anonymous],
+    ])(
+      'una propuesta pedida por %s NO se ejecuta aunque esté encendida',
+      async (_who, actor) => {
+        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+        const result = await executor(propose).execute(
+          actor,
+          call('propose_appointment'),
+          WEB_SESSION,
+        );
+
+        expect(result.status).toBe('denied');
+        expect(propose.execute).not.toHaveBeenCalled();
+      },
+    );
+
+    it('los pagos de un paciente piden sesión o un número vinculado', async () => {
+      const instance = executor(payments);
+
+      const byProfileNumber = await instance.execute(
+        doctor,
+        call('get_patient_payments'),
+        WHATSAPP_PHONE,
+      );
+      const byLinkedNumber = await instance.execute(
+        doctor,
+        call('get_patient_payments'),
+        WHATSAPP_LINKED,
+      );
+
+      expect(byProfileNumber.status).toBe('denied');
+      expect(byLinkedNumber.status).toBe('ok');
+      expect(payments.execute).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each(['no es json', '[1,2]', 'null', '"texto"'])(

@@ -25,6 +25,7 @@ import { PatientsModule } from '../patients/patients.module';
 import { QuotesModule } from '../quotes/quotes.module';
 import { ReportsModule } from '../reports/reports.module';
 import { FinancesModule } from '../finances/finances.module';
+import { ReceiptsModule } from '../receipts/receipts.module';
 import { ActorResolver } from './application/actor-resolver';
 import { ChatController } from './infrastructure/http/chat.controller';
 import { PublicChatController } from './infrastructure/http/public-chat.controller';
@@ -40,6 +41,13 @@ import { ChannelIdentityRepository } from './domain/ChannelIdentity';
 import { PrismaChannelIdentityRepository } from './infrastructure/persistence/prisma-channel-identity.repository';
 import { ChatAuditLogger } from './application/chat-audit.logger';
 import { ChatUsageService } from './application/chat-usage.service';
+import { ChatActionsService } from './application/chat-actions.service';
+import { CHAT_ACTION_HANDLERS } from './domain/ChatActionHandler';
+import type { ChatActionHandler } from './domain/ChatActionHandler';
+import { ChatActionRepository } from './domain/ChatActionRepository';
+import { APPOINTMENT_ACTION_HANDLERS } from './infrastructure/actions/appointment.handlers';
+import { ChatActionsController } from './infrastructure/http/chat-actions.controller';
+import { PrismaChatActionRepository } from './infrastructure/persistence/prisma-chat-action.repository';
 
 /** Todas las tools concretas; CHAT_TOOLS las junta para el ToolRegistry. */
 const TOOL_CLASSES = [
@@ -48,6 +56,12 @@ const TOOL_CLASSES = [
   ...DOCTOR_TOOLS,
   ...ADMIN_TOOLS,
 ];
+
+/**
+ * Lo que se ejecuta al confirmar cada tipo de propuesta; CHAT_ACTION_HANDLERS
+ * los junta para ChatActionsService.
+ */
+const ACTION_HANDLER_CLASSES = [...APPOINTMENT_ACTION_HANDLERS];
 
 /**
  * Chatbot con LLM + tool calling (épica CLI-81): contrato de dominio
@@ -60,6 +74,8 @@ const TOOL_CLASSES = [
  * auditoría con métricas de uso (CLI-98) y la vinculación de WhatsApp con
  * una cuenta (CLI-100) y el webhook de WhatsApp (CLI-101). Chatbot v2
  * (CLI-231): tools del doctor con resumen de paciente y deudores (CLI-234).
+ * El asistente que actúa: el doctor propone cambios desde el chat y los
+ * confirma en una tarjeta (ChatActionsService + ChatActionsController).
  */
 @Module({
   imports: [
@@ -68,6 +84,7 @@ const TOOL_CLASSES = [
     QuotesModule,
     ReportsModule,
     FinancesModule,
+    ReceiptsModule,
     TreatmentsModule,
     DoctorsModule,
     AppointmentsModule,
@@ -77,6 +94,7 @@ const TOOL_CLASSES = [
     PublicChatController,
     AdminChatbotUsageController,
     ChannelLinkingController,
+    ChatActionsController,
     WhatsappWebhookController,
   ],
   providers: [
@@ -89,6 +107,14 @@ const TOOL_CLASSES = [
       useFactory: (...tools: ChatTool[]) => tools,
       inject: TOOL_CLASSES,
     },
+    { provide: ChatActionRepository, useClass: PrismaChatActionRepository },
+    ...ACTION_HANDLER_CLASSES,
+    {
+      provide: CHAT_ACTION_HANDLERS,
+      useFactory: (...handlers: ChatActionHandler[]) => handlers,
+      inject: ACTION_HANDLER_CLASSES,
+    },
+    ChatActionsService,
     ToolRegistry,
     ToolExecutor,
     { provide: ToolExecutionPort, useExisting: ToolExecutor },

@@ -2,6 +2,12 @@ import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { ChatActor } from '../domain/ChatActor';
 import { CLINIC_ADDRESS, DOCTOR_CONTACTS } from '../domain/ClinicContacts';
 import { SystemPromptBuilder } from './system-prompt.builder';
+import {
+  WEB_PUBLIC,
+  WEB_SESSION,
+  WHATSAPP_LINKED,
+  WHATSAPP_PHONE,
+} from './testing/tool-contexts';
 
 // 23:30 UTC = 19:30 del mismo día en La Paz (UTC-4, sin horario de verano).
 const NOW = new Date('2026-09-24T23:30:00Z');
@@ -10,15 +16,37 @@ function userActor(role: UserRole): ChatActor {
   return { kind: 'user', userId: 'user-123', role, patientId: 'patient-456' };
 }
 
+const anonymous: ChatActor = { kind: 'anonymous' };
+const doctor = userActor(UserRole.ODONTOLOGIST);
+
 describe('SystemPromptBuilder', () => {
+  const originalEnv = process.env;
   const builder = new SystemPromptBuilder();
 
+  /** El prompt de cada actor en la web, que es donde escribe casi siempre. */
+  function build(actor: ChatActor, now = NOW): string {
+    return builder.build(
+      actor,
+      now,
+      actor.kind === 'user' ? WEB_SESSION : WEB_PUBLIC,
+    );
+  }
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env['CHAT_ACTIONS_ENABLED'];
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
   it('queda igual que el snapshot para un paciente', () => {
-    expect(builder.build(userActor(UserRole.PATIENT), NOW)).toMatchSnapshot();
+    expect(build(userActor(UserRole.PATIENT))).toMatchSnapshot();
   });
 
   it('incluye la fecha y hora en el huso de la clínica', () => {
-    const prompt = builder.build({ kind: 'anonymous' }, NOW);
+    const prompt = build(anonymous);
 
     expect(prompt).toContain('jueves');
     expect(prompt).toContain('24 de septiembre de 2026');
@@ -26,23 +54,23 @@ describe('SystemPromptBuilder', () => {
   });
 
   it.each([
-    [{ kind: 'anonymous' }, 'visitante'],
+    [anonymous, 'visitante'],
     [userActor(UserRole.PATIENT), 'paciente'],
-    [userActor(UserRole.ODONTOLOGIST), 'odontólogo'],
+    [doctor, 'odontólogo'],
     [userActor(UserRole.ADMIN), 'administrador'],
   ])('toma el tipo de usuario del actor', (actor, label) => {
-    expect(builder.build(actor, NOW)).toContain(`Tipo de usuario: ${label}`);
+    expect(build(actor)).toContain(`Tipo de usuario: ${label}`);
   });
 
   it('no incluye ids ni datos del usuario', () => {
-    const prompt = builder.build(userActor(UserRole.PATIENT), NOW);
+    const prompt = build(userActor(UserRole.PATIENT));
 
     expect(prompt).not.toContain('user-123');
     expect(prompt).not.toContain('patient-456');
   });
 
   it('incluye las reglas clave de comportamiento', () => {
-    const prompt = builder.build({ kind: 'anonymous' }, NOW);
+    const prompt = build(anonymous);
 
     expect(prompt).toContain('SOLO de una herramienta');
     expect(prompt).toContain('Nunca inventes');
@@ -53,13 +81,13 @@ describe('SystemPromptBuilder', () => {
     expect(prompt).toContain('sin Markdown');
     expect(prompt).toContain(CLINIC_ADDRESS);
     expect(prompt).toContain('nunca escribas otra dirección');
-    for (const doctor of DOCTOR_CONTACTS) {
-      expect(prompt).toContain(doctor.phone);
+    for (const contact of DOCTOR_CONTACTS) {
+      expect(prompt).toContain(contact.phone);
     }
   });
 
   it('incluye las reglas de tono y de respuesta única (CLI-233)', () => {
-    const prompt = builder.build({ kind: 'anonymous' }, NOW);
+    const prompt = build(anonymous);
 
     expect(prompt).toContain('siempre tuteando');
     expect(prompt).toContain('Todo en una sola respuesta');
@@ -69,14 +97,14 @@ describe('SystemPromptBuilder', () => {
   });
 
   it.each([
-    [{ kind: 'anonymous' }, 'inicia sesión en la web'],
+    [anonymous, 'inicia sesión en la web'],
     [userActor(UserRole.PATIENT), 'create_my_qr_payment'],
-    [userActor(UserRole.ODONTOLOGIST), 'de colega a colega'],
+    [doctor, 'de colega a colega'],
     [userActor(UserRole.ADMIN), 'agenda de toda la clínica'],
   ] as [ChatActor, string][])(
     'agrega solo la guía del rol del actor',
     (actor, guide) => {
-      const prompt = builder.build(actor, NOW);
+      const prompt = build(actor);
 
       expect(prompt).toContain(guide);
       const others = [
@@ -91,12 +119,150 @@ describe('SystemPromptBuilder', () => {
     },
   );
 
-  it('deja la fecha y la hora al final para no romper la caché del prefijo', () => {
-    const prompt = builder.build(userActor(UserRole.PATIENT), NOW);
+  describe('la guía del doctor según por dónde escribe', () => {
+    const NO_CHANGES = 'No cancelas ni cambias citas.';
+    const PROPOSES = 'propose_';
 
-    expect(prompt.trimEnd().split('\n').at(-1)).toMatch(
-      /^Fecha y hora actual en la clínica:/,
+    it('en su panel, con las acciones encendidas, propone y nunca afirma que guardó', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const prompt = build(doctor);
+
+      expect(prompt).toContain(PROPOSES);
+      expect(prompt).toContain('nada queda guardado hasta que él lo toca');
+      expect(prompt).toContain(
+        'Nunca digas que algo quedó agendado, cancelado ni guardado',
+      );
+      // El modelo lee esas líneas en el historial, pero no las escribe.
+      expect(prompt).toContain('"[Propuesta: ...]"');
+      expect(prompt).toContain('sin llamar a la herramienta no hay tarjeta');
+      expect(prompt).toContain('get_panel_link');
+      expect(prompt).not.toContain(NO_CHANGES);
+      expect(prompt).not.toContain('Aquí solo consultas');
+    });
+
+    // Lo que falló en los evals con el modelo real antes de estas reglas.
+    it('en su panel sabe qué pedir y qué no negar', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const prompt = build(doctor);
+
+      expect(prompt).toContain(
+        'para cambiar o cancelar una cita basta el paciente',
+      );
+      expect(prompt).toContain(
+        'también fuera del horario de atención: no te niegues',
+      );
+    });
+
+    it.each([WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE])(
+      'al doctor nunca lo deriva a los contactos de la clínica ni le dice "no-show" (%#)',
+      (context) => {
+        const prompt = builder.build(doctor, NOW, context);
+
+        expect(prompt).toContain(
+          'Es del personal: nunca lo derives a los contactos de la clínica',
+        );
+        expect(prompt).toContain('Di "no asistió", nunca "no-show"');
+      },
     );
+
+    it('en su panel con las acciones apagadas, solo consulta', () => {
+      const prompt = build(doctor);
+
+      expect(prompt).toContain('Aquí solo consultas');
+      expect(prompt).toContain('de cualquier paciente');
+      expect(prompt).toContain('get_panel_link');
+      expect(prompt).not.toContain(PROPOSES);
+    });
+
+    it('por WhatsApp con el número vinculado consulta todo y no propone, aunque estén encendidas', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const prompt = builder.build(doctor, NOW, WHATSAPP_LINKED);
+
+      expect(prompt).toContain('Aquí solo consultas');
+      expect(prompt).toContain('de cualquier paciente');
+      expect(prompt).not.toContain(PROPOSES);
+    });
+
+    it('por WhatsApp con el número del perfil, lo que ya veía y nada más', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const prompt = builder.build(doctor, NOW, WHATSAPP_PHONE);
+
+      expect(prompt).toContain(
+        'solo ves su agenda, sus pacientes asignados y sus números',
+      );
+      expect(prompt).toContain('get_panel_link');
+      expect(prompt).not.toContain('de cualquier paciente');
+      expect(prompt).not.toContain(PROPOSES);
+    });
+
+    it.each([
+      anonymous,
+      userActor(UserRole.PATIENT),
+      userActor(UserRole.ADMIN),
+    ] as ChatActor[])(
+      'a los demás les sigue diciendo que no cambian citas, y nunca les habla de proponer',
+      (actor) => {
+        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+        const prompt = build(actor);
+
+        expect(prompt).toContain(NO_CHANGES);
+        expect(prompt).not.toContain(PROPOSES);
+        expect(prompt).not.toContain('[Propuesta');
+      },
+    );
+  });
+
+  describe('el calendario de los próximos días', () => {
+    const CALENDAR = /^Hoy y los próximos días: (.+)\.$/m;
+
+    function calendar(now: Date): string[] {
+      return (CALENDAR.exec(build(anonymous, now))?.[1] ?? '').split(', ');
+    }
+
+    it('lista hoy y los 7 días siguientes con su día de la semana, cruzando el mes', () => {
+      expect(calendar(NOW)).toEqual([
+        'jueves 2026-09-24',
+        'viernes 2026-09-25',
+        'sábado 2026-09-26',
+        'domingo 2026-09-27',
+        'lunes 2026-09-28',
+        'martes 2026-09-29',
+        'miércoles 2026-09-30',
+        'jueves 2026-10-01',
+      ]);
+    });
+
+    it('«hoy» es el día de la clínica, no el de UTC', () => {
+      // 02:00 UTC del 25 todavía es el 24 a las 22:00 en La Paz.
+      expect(calendar(new Date('2026-09-25T02:00:00Z'))[0]).toBe(
+        'jueves 2026-09-24',
+      );
+      // 04:00 UTC ya es la medianoche del 25 en La Paz.
+      expect(calendar(new Date('2026-09-25T04:00:00Z'))[0]).toBe(
+        'viernes 2026-09-25',
+      );
+    });
+
+    it('cruza el fin de año', () => {
+      expect(calendar(new Date('2026-12-29T15:00:00Z')).slice(2, 5)).toEqual([
+        'jueves 2026-12-31',
+        'viernes 2027-01-01',
+        'sábado 2027-01-02',
+      ]);
+    });
+  });
+
+  it('deja la fecha y la hora al final para no romper la caché del prefijo', () => {
+    const lines = build(userActor(UserRole.PATIENT)).trimEnd().split('\n');
+
+    expect(lines.at(-1)).toMatch(/^Fecha y hora actual en la clínica:/);
+    // El calendario cambia una vez por día: va justo antes de la hora.
+    expect(lines.at(-2)).toMatch(/^Hoy y los próximos días:/);
   });
 
   // Tope: 600 → 650 en CLI-88 (reglas de contacto y urgencias) → 800 en
@@ -104,17 +270,37 @@ describe('SystemPromptBuilder', () => {
   // pasó en la prueba en vivo) → 1050 en CLI-233 (tono, respuesta única y la
   // guía de cada rol; el prefijo se cachea igual, ver CLI-99) → 1100 en
   // CLI-270 (el paciente que pide otra cita con "su" doctor: en los evals no
-  // consultaba nada e inventaba la doctora).
+  // consultaba nada e inventaba la doctora) → 1150 con el calendario de los
+  // próximos 8 días (unos 50 tokens: el modelo calculaba mal «el martes»).
   it.each([
-    { kind: 'anonymous' },
+    anonymous,
     userActor(UserRole.PATIENT),
-    userActor(UserRole.ODONTOLOGIST),
     userActor(UserRole.ADMIN),
   ] as ChatActor[])(
-    'se mantiene compacto (~1100 tokens como máximo)',
+    'se mantiene compacto (~1150 tokens como máximo)',
     (actor) => {
       // Aproximación de 4 caracteres por token.
-      expect(builder.build(actor, NOW).length / 4).toBeLessThanOrEqual(1100);
+      expect(build(actor).length / 4).toBeLessThanOrEqual(1150);
     },
   );
+
+  // El doctor ahora consulta a cualquier paciente: su guía explica cómo
+  // buscarlo y qué se hace solo en el panel (1200). Cuando además puede
+  // proponer, lleva las reglas de la tarjeta: unos 120 tokens más, solo en
+  // su panel y solo con las acciones encendidas (1300 → 1375 tras los evals
+  // con el modelo real: pedía la hora de la cita que había que cancelar, se
+  // negaba a agendar un domingo y derivaba al doctor a los teléfonos de
+  // urgencias).
+  it('la guía del doctor se mantiene compacta en cada canal', () => {
+    const tokens = (context: typeof WEB_SESSION) =>
+      builder.build(doctor, NOW, context).length / 4;
+
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1200);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1200);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1150);
+
+    process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1375);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1200);
+  });
 });
