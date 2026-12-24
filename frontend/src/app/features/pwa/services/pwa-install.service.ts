@@ -1,4 +1,5 @@
 import { DOCUMENT, DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { detectMobileBrowser } from '../utils/mobile-browser.util';
 
 /** El evento que Chrome y Edge disparan cuando la app se puede instalar. */
 interface BeforeInstallPromptEvent extends Event {
@@ -7,9 +8,11 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 /**
- * Instalar la app en la pantalla de inicio. Android, Chrome y Edge avisan
- * cuando se puede (`beforeinstallprompt`) y muestran su propia ventana; el
- * iPhone no: ahí solo se puede desde Compartir → «Agregar a inicio», y es la
+ * Instalar la app en la pantalla de inicio. En Android, los navegadores
+ * basados en Chrome avisan cuando se puede (`beforeinstallprompt`) y muestran
+ * su propia ventana; Firefox no avisa, y Chrome deja de hacerlo un tiempo si
+ * la persona la cierra: ahí quedan los pasos a mano. En el iPhone nunca hay
+ * ventana, en ningún navegador: solo Compartir → «Agregar a Inicio», y es la
  * única forma de recibir avisos.
  */
 @Injectable({ providedIn: 'root' })
@@ -20,7 +23,7 @@ export class PwaInstallService {
   /** true si se está usando la app instalada (no el navegador). */
   readonly isStandalone = signal(this.detectStandalone());
 
-  /** true en Android/Chrome/Edge cuando se puede ofrecer «Instalar app». */
+  /** true cuando el navegador deja ofrecer «Instalar» con su propia ventana. */
   readonly canPromptInstall = signal(false);
 
   /**
@@ -30,13 +33,16 @@ export class PwaInstallService {
   readonly isIos = this.detectIos();
 
   /** Celular o tablet: los aparatos para los que se pensó la app instalable. */
-  readonly isHandheld = this.isIos || /Android/.test(this.window?.navigator?.userAgent ?? '');
+  readonly isHandheld = this.isIos || /Android/.test(this.userAgent());
+
+  /** Con qué navegador se entró: cada uno tiene los pasos en otro lugar. */
+  readonly browser = detectMobileBrowser(this.userAgent(), this.isIos);
+
+  /** Cómo llamar al aparato en los textos. */
+  readonly deviceName = this.detectDeviceName();
 
   /** iPhone o iPad en el navegador: hay que instalar a mano para tener avisos. */
   readonly needsManualInstall = computed(() => this.isIos && !this.isStandalone());
-
-  /** Se puede instalar de alguna forma desde este navegador. */
-  readonly canInstall = computed(() => this.canPromptInstall() || this.needsManualInstall());
 
   constructor() {
     const win = this.window;
@@ -92,6 +98,17 @@ export class PwaInstallService {
     const iosStandalone =
       (win.navigator as Navigator & { standalone?: boolean }).standalone === true;
     return iosStandalone || win.matchMedia?.('(display-mode: standalone)').matches === true;
+  }
+
+  private userAgent(): string {
+    return this.window?.navigator?.userAgent ?? '';
+  }
+
+  private detectDeviceName(): 'iPhone' | 'iPad' | 'celular' {
+    if (!this.isIos) {
+      return 'celular';
+    }
+    return /iPhone|iPod/.test(this.userAgent()) ? 'iPhone' : 'iPad';
   }
 
   private detectIos(): boolean {
