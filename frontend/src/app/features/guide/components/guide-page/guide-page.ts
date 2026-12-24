@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  OnInit,
   computed,
   effect,
   inject,
@@ -41,7 +42,7 @@ import { GuidePushStepComponent } from '../guide-push-step/guide-push-step';
   templateUrl: './guide-page.html',
   styleUrl: './guide-page.scss',
 })
-export class GuidePageComponent {
+export class GuidePageComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly toasts = inject(ToastService);
@@ -95,7 +96,6 @@ export class GuidePageComponent {
   private readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
 
   constructor() {
-    void this.auth.markGuideSeen();
     // Al cambiar de paso, arriba y con el foco en lo nuevo; al abrir la guía, no.
     let opened = false;
     effect(() => {
@@ -106,6 +106,10 @@ export class GuidePageComponent {
       }
       opened = true;
     });
+  }
+
+  ngOnInit(): void {
+    void this.auth.markGuideSeen();
   }
 
   protected goTo(step: GuideStepId): void {
