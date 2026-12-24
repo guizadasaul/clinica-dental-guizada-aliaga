@@ -9,10 +9,11 @@ import type { QuoteLine } from '../../../quotes/models/quote.model';
 import { formatBs } from '../../../../shared/utils/money.util';
 import { AppointmentTicketComponent } from '../../../../shared/ui/appointment-ticket/appointment-ticket';
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
-import { CLINIC_TIME_ZONE } from '../../../../shared/utils/clinic-date.util';
 import { PatientAppointmentActionsComponent } from '../../../appointments/components/patient-appointment-actions/patient-appointment-actions';
 import { requestAppointmentHref } from '../../../appointments/utils/patient-whatsapp';
 import { clinicWhatsappHref } from '../../../../shared/utils/contact-links.util';
+import { firstNameOf, helloLine } from '../../utils/panel-text';
+import { patientHeadline } from '../../utils/patient-headline';
 
 /** Cuántos pendientes de cada tipo se listan en el inicio; el resto, en "Pagos". */
 const PENDING_LIMIT = 5;
@@ -26,14 +27,6 @@ function lineLabel(line: QuoteLine): string {
   const noun = teeth.length === 1 ? 'pieza' : 'piezas';
   return `${line.treatmentName} · ${noun} ${teeth.join(', ')}`;
 }
-
-// Siempre en hora de Bolivia, esté donde esté el paciente.
-const TODAY_FORMATTER = new Intl.DateTimeFormat('es-BO', {
-  timeZone: CLINIC_TIME_ZONE,
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-});
 
 @Component({
   selector: 'app-patient-dashboard',
@@ -49,7 +42,6 @@ export class PatientDashboardComponent {
   private readonly quotesService = inject(QuotesService);
 
   protected readonly user = this.authService.currentUser;
-
 
   /** CLI-153: próximas citas confirmadas (null mientras carga; si falla, como si no hubiera). */
   protected readonly upcoming = toSignal(
@@ -105,7 +97,6 @@ export class PatientDashboardComponent {
   /** CLI-267: el saldo se marca solo si debe algo. */
   protected readonly owes = computed(() => (this.balance() ?? 0) > 0);
 
-
   /** Una consulta cualquiera a la clínica. */
   protected readonly whatsappUrl = computed(() => {
     const name = this.user()?.displayName;
@@ -119,20 +110,10 @@ export class PatientDashboardComponent {
   /** "Pedir cita": la clínica le da el horario por WhatsApp. */
   protected readonly requestHref = computed(() => requestAppointmentHref(this.user()?.displayName));
 
-  protected readonly firstName = computed(() => {
-    const name = this.user()?.displayName;
-    return name ? name.split(' ')[0] : 'Paciente';
-  });
+  protected readonly hello = computed(() => helloLine(firstNameOf(this.user()?.displayName, 'Paciente')));
 
-  protected readonly greeting = computed(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) { return 'Buenos días'; }
-    if (hour < 19) { return 'Buenas tardes'; }
-    return 'Buenas noches';
-  });
-
-  protected readonly today = computed(() => {
-    const text = TODAY_FORMATTER.format(new Date());
-    return text.charAt(0).toUpperCase() + text.slice(1);
-  });
+  /** Lo primero que viene a mirar: cuándo es su próxima cita. null mientras carga. */
+  protected readonly headline = computed(() =>
+    this.upcoming() === null ? null : patientHeadline(this.nextAppointment()?.appointmentDatetime ?? null),
+  );
 }

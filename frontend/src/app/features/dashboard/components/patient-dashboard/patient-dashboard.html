@@ -1,12 +1,19 @@
 <div class="patient">
   <header class="patient__header">
-    <p class="patient__date">{{ today() }}</p>
-    <h1 class="patient__title">{{ greeting() }}, {{ firstName() }}</h1>
+    <p class="patient__hello">{{ hello() }}</p>
+    @if (headline(); as title) {
+      <h1 class="patient__title">{{ title }}</h1>
+    } @else {
+      <h1 class="patient__title patient__title--loading" aria-busy="true">
+        <span class="visually-hidden">Inicio</span>
+        <span class="patient__title-bar" aria-hidden="true"></span>
+      </h1>
+    }
   </header>
 
   <div class="patient__top">
-    <section class="patient__next" aria-labelledby="patient-next-title">
-      <h2 id="patient-next-title" class="patient__heading">Tu próxima cita</h2>
+    <!-- El titular ya dice cuándo es: aquí va con quién, cómo llegar y cómo cambiarla. -->
+    <section class="patient__next" aria-label="Tu próxima cita">
       @if (nextAppointment(); as next) {
         <app-appointment-ticket
           size="hero"
@@ -30,8 +37,8 @@
         <div class="patient-empty">
           <span class="material-symbols-outlined patient-empty__icon" aria-hidden="true">event_available</span>
           <div>
-            <p class="patient-empty__text">No tienes citas programadas</p>
-            <p class="patient-empty__sub">Pídela por WhatsApp y la clínica te da el horario.</p>
+            <p class="patient-empty__text">Pide tu cita por WhatsApp</p>
+            <p class="patient-empty__sub">La clínica te responde con el horario.</p>
             <a class="patient__cta" [href]="requestHref()" target="_blank" rel="noopener noreferrer">
               <app-whatsapp-icon class="patient__cta-icon" />
               Pedir cita
@@ -42,7 +49,7 @@
     </section>
 
     <section class="patient__summary" aria-label="Resumen">
-      <div class="kpi kpi--balance" [class.kpi--owes]="owes()">
+      <div class="kpi">
         <span class="kpi__label">Saldo pendiente</span>
         <span class="kpi__value">{{ account()?.balance ?? '—' }}</span>
         @if (owes()) {

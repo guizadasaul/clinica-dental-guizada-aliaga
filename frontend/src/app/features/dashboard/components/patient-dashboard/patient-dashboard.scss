@@ -9,13 +9,13 @@
   container: patient-home / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
-  max-width: 1080px;
-  padding: var(--space-10) var(--space-8) var(--space-12);
+  gap: var(--space-8);
+  max-width: 1120px;
+  padding: var(--space-8) var(--space-8) var(--space-12);
 
   @media (max-width: 767px) {
-    gap: var(--space-8);
-    padding: var(--space-6) var(--space-4) var(--space-10);
+    gap: var(--space-6);
+    padding: var(--space-5) var(--space-4) var(--space-10);
   }
 }
 
@@ -27,23 +27,24 @@
   gap: var(--space-2);
 }
 
-.patient__date {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+.patient__hello {
+  @extend %home-hello;
 }
 
 .patient__title {
-  @include panel.screen-title;
+  @extend %home-title;
 }
 
+.patient__title--loading {
+  @extend %home-title-loading;
+}
+
+.patient__title-bar {
+  @extend %home-title-bar;
+}
 
 .patient__heading {
-  margin: 0;
-  font-family: var(--font-headline);
-  font-size: var(--font-size-xl);
-  font-weight: 400;
-  color: var(--color-text);
+  @extend %block-title;
 }
 
 // ─── Próxima cita + resumen ──────────────────────────────────────────────────
@@ -51,7 +52,6 @@
 .patient__top {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  align-items: start;
   gap: var(--space-6);
 
   @container patient-home (max-width: 760px) {
@@ -75,6 +75,8 @@
 }
 
 .patient-empty {
+  // Llega hasta donde llegan las cifras de al lado.
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -115,11 +117,6 @@
   @container patient-home (max-width: 340px) {
     grid-template-columns: 1fr;
   }
-
-  // Al costado, alinea la primera cifra con la tarjeta (su título queda encima).
-  @container patient-home (min-width: 761px) {
-    padding-top: calc(var(--font-size-xl) * 1.5 + var(--space-4));
-  }
 }
 
 // Cifras como tipografía: la etiqueta chica arriba y el número grande.
@@ -147,10 +144,6 @@
   white-space: nowrap;
 }
 
-.kpi--owes .kpi__value {
-  color: var(--color-primary-dark);
-}
-
 // La cifra de visitas lleva a la lista de citas.
 .kpi--link {
   @extend %press;
@@ -160,7 +153,7 @@
   text-decoration: none;
 
   &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
+    outline: 2px solid var(--color-text);
     outline-offset: 2px;
   }
 }
@@ -177,32 +170,11 @@
 
 // La acción que se busca, como botón: "Pedir cita", "Pagar".
 .patient__cta {
+  @extend %panel-button-primary;
   @extend %press;
 
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
   align-self: flex-start;
-  min-height: 48px;
   margin-top: var(--space-3);
-  padding: 0 var(--space-6);
-  border-radius: var(--radius-lg);
-  background: var(--color-primary);
-  color: var(--color-text);
-  font-family: var(--font-body);
-  font-size: var(--font-size-base);
-  font-weight: 700;
-  text-decoration: none;
-
-  .material-symbols-outlined {
-    font-size: 1.25rem;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
-    outline-offset: 2px;
-  }
 }
 
 .patient__cta--pay {
@@ -328,25 +300,10 @@
 }
 
 .patient__whatsapp {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: var(--space-2) var(--space-5);
-  border-radius: var(--radius-full);
-  background: var(--color-text);
-  font-weight: 600;
-  color: #fff;
-  text-decoration: none;
+  @extend %panel-button;
+  @extend %press;
 
   .patient__whatsapp-icon {
     font-size: 1.125rem;
   }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
-    outline-offset: 3px;
-  }
-
-  @extend %press;
 }

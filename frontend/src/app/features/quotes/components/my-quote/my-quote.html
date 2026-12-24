@@ -18,7 +18,7 @@
         <p class="mq__muted">Cargando tus pagos...</p>
       }
       @case ('error') {
-        <p class="mq__error" role="alert">No pudimos cargar tus pagos. Intenta de nuevo en un momento.</p>
+        <p class="mq__error" role="alert">No pudimos cargar tus pagos. Inténtalo de nuevo en un momento.</p>
       }
       @default {
         @if (views().length === 0) {
@@ -202,7 +202,7 @@
       </p>
       <div class="qr-modal__save">
         <a
-          class="mq__btn mq__btn--ghost"
+          class="mq__btn"
           [href]="'data:image/png;base64,' + c.qrImageBase64"
           download="qr-pago-clinica-guizada-aliaga.png"
         >
@@ -210,7 +210,7 @@
           Descargar QR
         </a>
         @if (canShareQr()) {
-          <button type="button" class="mq__btn mq__btn--ghost" (click)="shareQr()">
+          <button type="button" class="mq__btn" (click)="shareQr()">
             <span class="material-symbols-outlined" aria-hidden="true">ios_share</span>
             Compartir
           </button>
@@ -228,7 +228,7 @@
         <p class="qr-modal__message" role="alert">{{ m }}</p>
       }
       <div class="qr-modal__actions">
-        <button type="button" class="mq__btn mq__btn--ghost" [disabled]="busy()" (click)="cancelQr()">Anular QR</button>
+        <button type="button" class="mq__btn" [disabled]="busy()" (click)="cancelQr()">Anular QR</button>
         <button type="button" class="mq__btn mq__btn--primary" [disabled]="busy()" (click)="verifyQr()">
           {{ busy() ? 'Verificando...' : 'Ya pagué, verificar' }}
         </button>
