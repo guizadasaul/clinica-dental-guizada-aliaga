@@ -118,7 +118,7 @@ function dataOf(output: unknown): Record<string, unknown> {
   const { buttons, buttonsNote, ...data } = raw as Record<string, unknown>;
   expect(buttons).toEqual(links.map((link) => link.label));
   expect(buttonsNote).toEqual(
-    expect.stringContaining('ya están debajo de tu respuesta'),
+    expect.stringContaining('debajo de este mensaje'),
   );
   return data;
 }

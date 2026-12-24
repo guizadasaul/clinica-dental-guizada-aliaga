@@ -122,6 +122,7 @@ describe('SystemPromptBuilder', () => {
   describe('la guía del doctor según por dónde escribe', () => {
     const NO_CHANGES = 'No cancelas ni cambias citas.';
     const PROPOSES = 'propose_';
+    const STAND_IN = 'agenda_change_link';
 
     it('en su panel, con las acciones encendidas, propone y nunca afirma que guardó', () => {
       process.env['CHAT_ACTIONS_ENABLED'] = 'true';
@@ -173,6 +174,7 @@ describe('SystemPromptBuilder', () => {
       expect(prompt).toContain('Aquí solo consultas');
       expect(prompt).toContain('de cualquier paciente');
       expect(prompt).toContain('get_panel_link');
+      expect(prompt).toContain(STAND_IN);
       expect(prompt).not.toContain(PROPOSES);
     });
 
@@ -183,6 +185,7 @@ describe('SystemPromptBuilder', () => {
 
       expect(prompt).toContain('Aquí solo consultas');
       expect(prompt).toContain('de cualquier paciente');
+      expect(prompt).toContain(STAND_IN);
       expect(prompt).not.toContain(PROPOSES);
     });
 
@@ -192,11 +195,50 @@ describe('SystemPromptBuilder', () => {
       const prompt = builder.build(doctor, NOW, WHATSAPP_PHONE);
 
       expect(prompt).toContain(
-        'solo ves su agenda, sus pacientes asignados y sus números',
+        'solo ves su agenda, sus pacientes asignados y sus números; lo demás está en el panel',
       );
       expect(prompt).toContain('get_panel_link');
+      expect(prompt).toContain(STAND_IN);
       expect(prompt).not.toContain('de cualquier paciente');
       expect(prompt).not.toContain(PROPOSES);
+    });
+
+    // En staging, con las acciones apagadas, «agéndala mañana a las 10» daba
+    // respuestas improvisadas: buscaba horarios, pedía confirmar una cita que
+    // no podía guardar o decía que la había agendado.
+    it.each([
+      ['su panel con las acciones apagadas', WEB_SESSION, undefined],
+      ['WhatsApp con el número vinculado', WHATSAPP_LINKED, 'true'],
+      ['WhatsApp con el número del perfil', WHATSAPP_PHONE, 'true'],
+    ] as const)(
+      'donde solo consulta (%s), un cambio en la agenda va a la herramienta que da el link',
+      (_where, context, actions) => {
+        if (actions) process.env['CHAT_ACTIONS_ENABLED'] = actions;
+
+        const prompt = builder.build(doctor, NOW, context);
+
+        expect(prompt).toContain(
+          'Si pide agendar, reprogramar o cancelar una cita, marcar que no asistió o reservar un horario, llama en ese mismo turno a agenda_change_link',
+        );
+        expect(prompt).toContain(
+          'no busques horarios libres ni le pidas más datos',
+        );
+        expect(prompt).toContain('nunca ofrezcas hacerlo tú');
+      },
+    );
+
+    it('donde propone no nombra la herramienta del link: ahí no existe', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(build(doctor)).not.toContain(STAND_IN);
+    });
+
+    it('la regla de reservar con el link de pago es de pacientes y visitantes, no del doctor', () => {
+      for (const actor of [doctor, userActor(UserRole.PATIENT), anonymous]) {
+        expect(build(actor)).toContain(
+          '- Para reservar (pacientes y visitantes): consulta los horarios libres.',
+        );
+      }
     });
 
     it.each([
@@ -212,6 +254,7 @@ describe('SystemPromptBuilder', () => {
 
         expect(prompt).toContain(NO_CHANGES);
         expect(prompt).not.toContain(PROPOSES);
+        expect(prompt).not.toContain(STAND_IN);
         expect(prompt).not.toContain('[Propuesta');
       },
     );
@@ -291,16 +334,21 @@ describe('SystemPromptBuilder', () => {
   // con el modelo real: pedía la hora de la cita que había que cancelar, se
   // negaba a agendar un domingo y derivaba al doctor a los teléfonos de
   // urgencias).
+  //
+  // Donde solo consulta: 1200 → 1275, y 1150 → 1225 con el número del
+  // perfil. Medido 1244 y 1206: la regla que manda los cambios de agenda a
+  // agenda_change_link (en staging improvisaba la respuesta) y, aparte, lo
+  // que solo se hace en el panel.
   it('la guía del doctor se mantiene compacta en cada canal', () => {
     const tokens = (context: typeof WEB_SESSION) =>
       builder.build(doctor, NOW, context).length / 4;
 
-    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1200);
-    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1200);
-    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1150);
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1275);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1275);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1225);
 
     process.env['CHAT_ACTIONS_ENABLED'] = 'true';
     expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1375);
-    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1200);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1275);
   });
 });

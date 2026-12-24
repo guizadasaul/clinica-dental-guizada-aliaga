@@ -85,7 +85,7 @@ export const panelLinks = {
 };
 
 const BUTTONS_NOTE =
-  'Esos botones ya están debajo de tu respuesta: nómbralos, no ofrezcas enviarlos ni escribas direcciones. Tú no abres pantallas ni registras nada ahí: lo hace él.';
+  'El sistema ya puso esos botones debajo de este mensaje: nómbralos entre comillas dentro de la frase, no ofrezcas enviarlos ni escribas direcciones. Tú no abres pantallas ni registras nada ahí: lo hace él.';
 
 /**
  * Los datos para el modelo más los botones que van debajo de su respuesta.

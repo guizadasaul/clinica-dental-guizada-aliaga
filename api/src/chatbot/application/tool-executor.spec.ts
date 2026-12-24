@@ -20,7 +20,7 @@ import {
   WHATSAPP_LINKED,
   WHATSAPP_PHONE,
 } from './testing/tool-contexts';
-import { TOOL_DATA_NOTE, ToolExecutor } from './tool-executor';
+import { NO_DATA_NOTE, TOOL_DATA_NOTE, ToolExecutor } from './tool-executor';
 import { ToolRegistry } from './tool-registry';
 import { ToolOutputWithLinks } from '../domain/ChatLink';
 
@@ -319,6 +319,99 @@ describe('ToolExecutor', () => {
       },
     );
 
+    describe('el link a la agenda, en lugar de las propuestas', () => {
+      const standIn = tool('agenda_change_link', () =>
+        Promise.resolve(
+          new ToolOutputWithLinks(
+            { answered: true },
+            [{ label: 'Abrir la agenda', url: 'http://localhost:4200/x' }],
+            [],
+            'Eso se hace en tu agenda del panel.',
+          ),
+        ),
+      );
+      const names = (
+        instance: ReturnType<typeof executor>,
+        actor: ChatActor,
+        context?: ToolContext,
+      ) =>
+        instance
+          .definitionsFor(actor, context)
+          .map((definition) => definition.name);
+
+      it('con las acciones apagadas se le ofrece al doctor y trae la respuesta del turno', async () => {
+        const instance = executor(standIn);
+
+        expect(names(instance, doctor)).toContain('agenda_change_link');
+        const result = await instance.execute(
+          doctor,
+          call('agenda_change_link'),
+        );
+
+        expect(result).toEqual({
+          toolName: 'agenda_change_link',
+          status: 'ok',
+          content: wrapped({ answered: true }),
+          links: [{ label: 'Abrir la agenda', url: 'http://localhost:4200/x' }],
+          attachments: [],
+          finalReply: 'Eso se hace en tu agenda del panel.',
+        });
+      });
+
+      it.each([
+        ['WhatsApp con número vinculado', WHATSAPP_LINKED],
+        ['WhatsApp con el número del perfil', WHATSAPP_PHONE],
+      ])(
+        'por %s se le ofrece aunque las acciones estén encendidas',
+        async (_place, context) => {
+          process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+          const instance = executor(standIn);
+
+          expect(names(instance, doctor, context)).toContain(
+            'agenda_change_link',
+          );
+          const result = await instance.execute(
+            doctor,
+            call('agenda_change_link'),
+            context,
+          );
+
+          expect(result.status).toBe('ok');
+        },
+      );
+
+      it('donde el doctor propone no existe: no se ofrece ni se ejecuta', async () => {
+        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+        const instance = executor(standIn);
+
+        expect(names(instance, doctor)).not.toContain('agenda_change_link');
+        const result = await instance.execute(
+          doctor,
+          call('agenda_change_link'),
+        );
+
+        expect(result.status).toBe('denied');
+        expect(standIn.execute).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['un paciente', patient],
+        ['un visitante', anonymous],
+      ])('%s nunca la recibe ni la ejecuta', async (_who, actor) => {
+        const instance = executor(standIn);
+
+        expect(names(instance, actor)).not.toContain('agenda_change_link');
+        const result = await instance.execute(
+          actor,
+          call('agenda_change_link'),
+        );
+
+        expect(result.status).toBe('denied');
+        expect(standIn.execute).not.toHaveBeenCalled();
+        expect(warned(warnSpy)).toContain('"tool":"agenda_change_link"');
+      });
+    });
+
     it('los pagos de un paciente piden sesión o un número vinculado', async () => {
       const instance = executor(payments);
 
@@ -408,8 +501,12 @@ describe('ToolExecutor', () => {
 
     const result = await executor(failing).execute(patient, call('get_faq'));
 
-    expect(result.content).toBe(JSON.stringify({ error: 'internal_error' }));
+    expect(parse(result.content)).toEqual({
+      error: 'internal_error',
+      note: NO_DATA_NOTE,
+    });
     expect(result.content).not.toContain('10.0.0.5');
+    expect(result.content).not.toContain('connection refused');
     expect(errorSpy).toHaveBeenCalled();
   });
 
@@ -425,8 +522,39 @@ describe('ToolExecutor', () => {
       call('list_doctors'),
     );
 
-    expect(parse(result.content)).toEqual({ error: 'timeout' });
+    expect(parse(result.content)).toEqual({
+      error: 'timeout',
+      note: NO_DATA_NOTE,
+    });
   });
+
+  // Con solo el código, ante un timeout de list_services el modelo contestó
+  // un precio inventado (5 de 5 en los evals con el modelo real).
+  it('cuando la consulta falla le dice al modelo que no tiene el dato y que no lo invente', () => {
+    expect(NO_DATA_NOTE).toContain('no trajo ningún dato');
+    expect(NO_DATA_NOTE).toContain('que lo intente de nuevo');
+    expect(NO_DATA_NOTE).toContain(
+      'No des precios, montos, fechas, horarios ni nombres',
+    );
+  });
+
+  it.each([
+    ['una tool inexistente', anonymous, call('query_database')],
+    ['una tool no permitida', anonymous, call('get_my_appointments')],
+    [
+      'argumentos inválidos',
+      patient,
+      call('get_my_appointments', '{"scope":"x"}'),
+    ],
+  ])(
+    '%s no lleva esa nota: ahí no falló ninguna consulta',
+    async (_what, actor, toolCall) => {
+      const result = await executor().execute(actor, toolCall);
+
+      expect(result.status).not.toBe('ok');
+      expect(parse(result.content)).not.toHaveProperty('note');
+    },
+  );
 
   it('trunca un resultado demasiado grande', async () => {
     process.env['CHAT_TOOL_RESULT_MAX_CHARS'] = '50';
@@ -469,6 +597,8 @@ describe('ToolExecutor', () => {
       links: [{ label: 'Reservar', url: 'http://localhost:4200/reservar?x=1' }],
       attachments: [],
     });
+    // Sin respuesta propia, el turno sigue y escribe el modelo.
+    expect(result).not.toHaveProperty('finalReply');
   });
 
   it('separa los adjuntos (el QR): la imagen y el chargeId nunca van al modelo', async () => {

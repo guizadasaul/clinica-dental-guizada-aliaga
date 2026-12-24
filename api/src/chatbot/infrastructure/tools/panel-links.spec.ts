@@ -145,9 +145,7 @@ describe('withButtons', () => {
       name: 'Ana Rojas',
       balanceBob: 120,
       buttons: ['Abrir la ficha', 'Ver sus pagos'],
-      buttonsNote: expect.stringContaining(
-        'ya están debajo de tu respuesta',
-      ) as unknown,
+      buttonsNote: expect.stringContaining('debajo de este mensaje') as unknown,
     });
     // Ni la dirección ni el id del paciente pasan por el modelo.
     const seen = JSON.stringify(output.data);

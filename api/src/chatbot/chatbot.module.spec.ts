@@ -79,6 +79,8 @@ const DOCTOR_PROPOSALS = [
   'propose_appointment_change',
   'propose_time_block',
 ];
+/** Donde no puede proponer: en su lugar, el link a la agenda. */
+const DOCTOR_STAND_IN = ['agenda_change_link'];
 
 function sorted(names: string[]): string[] {
   return names.toSorted((a, b) => a.localeCompare(b));
@@ -145,6 +147,11 @@ describe('ChatbotModule', () => {
   // perfil, 7096 con la identidad comprobada y 9848 cuando además propone.
   // Los topes suben a propósito, con un 5 % de margen. Los demás roles no
   // cambian: no reciben ninguna de las herramientas nuevas.
+  //
+  // Donde el doctor solo consulta se suma agenda_change_link (486 caracteres):
+  // sin ella, al pedir un cambio el modelo buscaba horarios y decía que había
+  // agendado. Medido: 6151 con el número del perfil y 7582 con la identidad
+  // comprobada. Cuando propone no la recibe, y sigue en 9848.
   it.each<[string, ChatActor, ToolContext, boolean, number]>([
     ['un visitante', ANONYMOUS, WEB_PUBLIC, false, 2100],
     ['un paciente', PATIENT, WEB_SESSION, true, 4900],
@@ -154,10 +161,10 @@ describe('ChatbotModule', () => {
       DOCTOR,
       WHATSAPP_PHONE,
       true,
-      5950,
+      6450,
     ],
-    ['el doctor por WhatsApp vinculado', DOCTOR, WHATSAPP_LINKED, true, 7450],
-    ['el doctor en el panel, solo consultas', DOCTOR, WEB_SESSION, false, 7450],
+    ['el doctor por WhatsApp vinculado', DOCTOR, WHATSAPP_LINKED, true, 7950],
+    ['el doctor en el panel, solo consultas', DOCTOR, WEB_SESSION, false, 7950],
     ['el doctor en el panel, con propuestas', DOCTOR, WEB_SESSION, true, 10350],
   ])(
     'las definiciones de tools de %s no superan su tope de caracteres',
@@ -213,9 +220,14 @@ describe('ChatbotModule', () => {
   });
 
   describe('tools del doctor', () => {
-    it('en el panel consulta todo; sin el interruptor no propone nada', () => {
+    it('en el panel consulta todo; sin el interruptor no propone nada y le queda el link a la agenda', () => {
       expect(toolNames(DOCTOR, WEB_SESSION)).toEqual(
-        sorted([...PUBLIC_FOR_STAFF, ...DOCTOR_BASIC, ...DOCTOR_VERIFIED]),
+        sorted([
+          ...PUBLIC_FOR_STAFF,
+          ...DOCTOR_BASIC,
+          ...DOCTOR_VERIFIED,
+          ...DOCTOR_STAND_IN,
+        ]),
       );
     });
 
@@ -236,7 +248,12 @@ describe('ChatbotModule', () => {
       process.env['CHAT_ACTIONS_ENABLED'] = 'true';
 
       expect(toolNames(DOCTOR, WHATSAPP_LINKED)).toEqual(
-        sorted([...PUBLIC_FOR_STAFF, ...DOCTOR_BASIC, ...DOCTOR_VERIFIED]),
+        sorted([
+          ...PUBLIC_FOR_STAFF,
+          ...DOCTOR_BASIC,
+          ...DOCTOR_VERIFIED,
+          ...DOCTOR_STAND_IN,
+        ]),
       );
     });
 
@@ -244,9 +261,26 @@ describe('ChatbotModule', () => {
       process.env['CHAT_ACTIONS_ENABLED'] = 'true';
 
       expect(toolNames(DOCTOR, WHATSAPP_PHONE)).toEqual(
-        sorted([...PUBLIC_FOR_STAFF, ...DOCTOR_BASIC]),
+        sorted([...PUBLIC_FOR_STAFF, ...DOCTOR_BASIC, ...DOCTOR_STAND_IN]),
       );
     });
+
+    it.each(['true', undefined])(
+      'el link a la agenda no lo recibe nadie más (acciones: %s)',
+      (actions) => {
+        if (actions) process.env['CHAT_ACTIONS_ENABLED'] = actions;
+
+        for (const [actor, context] of [
+          [ANONYMOUS, WEB_PUBLIC],
+          [PATIENT, WEB_SESSION],
+          [PATIENT, WHATSAPP_PHONE],
+          [ADMIN, WEB_SESSION],
+          [ADMIN, WHATSAPP_LINKED],
+        ] as [ChatActor, ToolContext][]) {
+          expect(toolNames(actor, context)).not.toContain(DOCTOR_STAND_IN[0]);
+        }
+      },
+    );
 
     it('no ve las del paciente ni las del administrador', () => {
       const doctorTools = toolNames(DOCTOR, WEB_SESSION);

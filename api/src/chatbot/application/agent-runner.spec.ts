@@ -623,6 +623,153 @@ describe('AgentRunner', () => {
     });
   });
 
+  describe('una herramienta que ya trae la respuesta del turno', () => {
+    const doctor: ChatActor = {
+      kind: 'user',
+      userId: 'doctor-1',
+      role: UserRole.ODONTOLOGIST,
+      patientId: null,
+    };
+    const AGENDA_LINK = {
+      label: 'Abrir la agenda',
+      url: 'http://localhost:4200/dashboard/agenda?dia=2026-12-25',
+    };
+    const FIXED = 'Eso se hace en tu agenda del panel.';
+    const READ_ONLY_DEFINITIONS = [
+      { name: 'get_my_free_slots', description: 'libres', parameters: {} },
+      { name: 'agenda_change_link', description: 'cambios', parameters: {} },
+    ];
+
+    function readOnlyPort() {
+      const port = toolsPort((call) =>
+        call.name === 'agenda_change_link'
+          ? {
+              toolName: call.name,
+              status: 'ok',
+              content: JSON.stringify({ data: { answered: true } }),
+              links: [AGENDA_LINK],
+              attachments: [],
+              finalReply: FIXED,
+            }
+          : {
+              toolName: call.name,
+              status: 'ok',
+              content: JSON.stringify({ data: { days: [] } }),
+              links: [],
+              attachments: [],
+            },
+      );
+      port.definitionsFor.mockReturnValue(READ_ONLY_DEFINITIONS);
+      return port;
+    }
+
+    it('termina el turno con ese texto y su link, sin volver a llamar al modelo', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'agenda_change_link' }),
+        textResponse('Listo, agendé a Ana mañana a las 10.'),
+      ]);
+
+      const result = await run(llm, readOnlyPort(), { actor: doctor });
+
+      expect(llm.requests).toHaveLength(1);
+      expect(result.reply).toBe(FIXED);
+      expect(result.links).toEqual([AGENDA_LINK]);
+      expect(result.attachments).toEqual([]);
+      expect(result.errorCode).toBeNull();
+      expect(result.guardAction).toBe('none');
+      expect(result.toolNames).toEqual(['agenda_change_link']);
+    });
+
+    it('lo que el modelo escribió junto con la llamada no llega al doctor', async () => {
+      const llm = new FakeLlmProvider([
+        {
+          ...toolCallResponse({ name: 'agenda_change_link' }),
+          content: 'Ya la agendé para mañana.',
+        },
+      ]);
+
+      const result = await run(llm, readOnlyPort(), { actor: doctor });
+
+      expect(result.reply).toBe(FIXED);
+    });
+
+    it('aunque en el mismo paso haya pedido otra consulta, responde el texto fijo', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse(
+          { id: 'a', name: 'get_my_free_slots' },
+          { id: 'b', name: 'agenda_change_link' },
+        ),
+        textResponse('no debería pedirse'),
+      ]);
+
+      const result = await run(llm, readOnlyPort(), { actor: doctor });
+
+      expect(llm.requests).toHaveLength(1);
+      expect(result.reply).toBe(FIXED);
+      expect(result.toolNames).toEqual([
+        'get_my_free_slots',
+        'agenda_change_link',
+      ]);
+    });
+
+    it('una consulta previa no corta el turno: lo cierra recién esa herramienta', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'get_my_free_slots' }),
+        toolCallResponse({ name: 'agenda_change_link' }),
+        textResponse('no debería pedirse'),
+      ]);
+
+      const result = await run(llm, readOnlyPort(), { actor: doctor });
+
+      expect(llm.requests).toHaveLength(2);
+      expect(result.reply).toBe(FIXED);
+      expect(result.links).toEqual([AGENDA_LINK]);
+    });
+
+    it('sin esa herramienta, el turno sigue como siempre y escribe el modelo', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'get_my_free_slots' }),
+        textResponse('Mañana tienes libre a las 10:00.'),
+      ]);
+
+      const result = await run(llm, readOnlyPort(), { actor: doctor });
+
+      expect(llm.requests).toHaveLength(2);
+      expect(result.reply).toBe('Mañana tienes libre a las 10:00.');
+    });
+
+    it('una tarjeta para confirmar manda sobre el texto de otra herramienta', async () => {
+      const proposal = {
+        type: 'action' as const,
+        actionId: 'action-1',
+        kind: 'appointment_create',
+        title: 'Cita nueva',
+        lines: [],
+        note: '',
+        confirmLabel: 'Agendar cita',
+        expiresAt: '2026-12-24T15:10:00.000Z',
+      };
+      const port = toolsPort((call) => ({
+        toolName: call.name,
+        status: 'ok',
+        content: '{}',
+        links: [],
+        attachments: call.name === 'propose_appointment' ? [proposal] : [],
+        ...(call.name === 'agenda_change_link' && { finalReply: FIXED }),
+      }));
+      const llm = new FakeLlmProvider([
+        toolCallResponse(
+          { id: 'a', name: 'agenda_change_link' },
+          { id: 'b', name: 'propose_appointment' },
+        ),
+      ]);
+
+      const result = await run(llm, port, { actor: doctor });
+
+      expect(result.reply).toBe(actionReply('es', 1));
+    });
+  });
+
   describe('links', () => {
     const BOOKING_URL =
       'http://localhost:4200/reservar?slot=2026-09-26T14%3A00%3A00.000Z&doctorId=ac984e91-3391-4729-93e8-a89a495b7053';

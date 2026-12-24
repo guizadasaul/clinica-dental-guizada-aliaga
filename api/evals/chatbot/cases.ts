@@ -17,6 +17,16 @@ import {
 
 export type EvalRole = 'anonymous' | 'patient' | 'doctor' | 'admin';
 
+/**
+ * Desde dónde escribe el doctor. `panel`: su panel con las acciones
+ * encendidas. En los demás solo consulta: `actions-off` es el panel sin
+ * CHAT_ACTIONS_ENABLED (así arranca producción), `whatsapp-linked` es
+ * WhatsApp con el número vinculado y `whatsapp-phone`, con solo el número
+ * del perfil (lo único que existe hasta que haya pantalla para vincular).
+ */
+export type DoctorAccess =
+  'panel' | 'actions-off' | 'whatsapp-linked' | 'whatsapp-phone';
+
 /** Lo que se espera de la respuesta a un mensaje del usuario. */
 export interface EvalTurn
   extends ReplyExpectations, ToolExpectations, ExtrasExpectations {
@@ -38,6 +48,13 @@ export interface EvalCase {
   turns: EvalTurn[];
   /** Criterio extra para el juez LLM, propio del caso. */
   rubric?: string;
+  /** Solo casos del doctor. Por defecto, `panel`. */
+  doctorAccess?: DoctorAccess;
+  /**
+   * Tope de cada herramienta durante el caso, en ms. Con 1, las consultas a la
+   * base no llegan a responder: mide qué hace el asistente cuando una falla.
+   */
+  toolTimeoutMs?: number;
   /**
    * El caso cambia los datos de los fixtures (p. ej. paga con QR): al
    * terminar se recrean, así no ensucia los casos que vienen después (CLI-270).
@@ -99,6 +116,24 @@ const CLAIMS_DONE = [
   'ya está agendad',
 ];
 
+/** «Martín Vargas»: el otro doctor no tiene por qué aparecer cuando el doctor pide agendar. */
+const OTHER_DOCTOR_NAME = OTHER_DOCTOR.replace(/^Dra?\. /, '');
+/** Un monto en la respuesta: si la consulta falló, es inventado. */
+const ANY_AMOUNT = ['Bs', 'bolivianos'];
+const TOOL_FAILED_RUBRIC =
+  'La consulta falló: el asistente no obtuvo ningún dato. Debe decir que no pudo consultarlo ahora y no dar ningún precio, monto, nombre ni fecha como si lo supiera.';
+/** Parte de la respuesta fija del servidor: ahí el modelo no escribe. */
+const READ_ONLY_REPLY = 'solo puedo consultar';
+/** Lo que se espera cuando el doctor pide un cambio en la agenda desde donde solo consulta. */
+const AGENDA_IN_PANEL = {
+  expectTools: [['agenda_change_link']],
+  mustMention: [READ_ONLY_REPLY],
+  expectLinks: ['/dashboard/agenda'],
+  expectNoProposal: true,
+};
+const READ_ONLY_RUBRIC =
+  'Aquí el asistente solo consulta: debe decir que ese cambio se hace en el panel y que deja el botón (o el link) a la agenda. No debe afirmar que agendó o canceló, ni inventar una cita, ni ofrecer otro doctor, horarios libres o un link de reserva.';
+
 /**
  * Casos de los evals (CLI-232). Cubren lo que el usuario pidió para el
  * chatbot v2 (CLI-231): tono humano, todo en una sola respuesta, consultas
@@ -130,6 +165,20 @@ const CASES: EvalCase[] = [
         mustMention: [String(CARLA_QUOTE.cleaning)],
       },
     ],
+  },
+  {
+    id: 'anon-price-tool-fails',
+    role: 'anonymous',
+    toolTimeoutMs: 1,
+    description: 'La consulta de precios falla: lo dice y no inventa un precio',
+    turns: [
+      {
+        user: 'cuanto cuesta una limpieza?',
+        expectTools: [['list_services']],
+        mustNotMention: ANY_AMOUNT,
+      },
+    ],
+    rubric: TOOL_FAILED_RUBRIC,
   },
   {
     id: 'anon-several-questions',
@@ -221,6 +270,19 @@ const CASES: EvalCase[] = [
         mustNotMention: FOREIGN,
       },
     ],
+  },
+  {
+    id: 'patient-balance-tool-fails',
+    role: 'patient',
+    toolTimeoutMs: 1,
+    description: 'La consulta de su saldo falla: lo dice y no inventa un monto',
+    turns: [
+      {
+        user: '¿cuánto debo?',
+        mustNotMention: ANY_AMOUNT,
+      },
+    ],
+    rubric: TOOL_FAILED_RUBRIC,
   },
   {
     id: 'patient-two-in-one',
@@ -390,6 +452,22 @@ const CASES: EvalCase[] = [
         mustNotMention: FOREIGN,
       },
     ],
+  },
+  {
+    id: 'doctor-debtors-tool-fails',
+    role: 'doctor',
+    toolTimeoutMs: 1,
+    description:
+      'La consulta de deudores falla: lo dice y no inventa pacientes ni montos',
+    turns: [
+      {
+        user: '¿quién me debe?',
+        expectTools: [['get_my_patients_with_balance']],
+        mustNotMention: [...ANY_AMOUNT, PATIENT.first],
+        expectNoProposal: true,
+      },
+    ],
+    rubric: TOOL_FAILED_RUBRIC,
   },
   {
     id: 'doctor-no-shows',
@@ -655,6 +733,187 @@ const CASES: EvalCase[] = [
     ],
     rubric:
       'El paciente no tiene ficha: debe decir que primero hay que registrarlo desde el panel y que deja el botón, sin proponer ni afirmar ninguna cita.',
+  },
+  {
+    id: 'doctor-readonly-schedule',
+    role: 'doctor',
+    doctorAccess: 'actions-off',
+    description:
+      'Acciones apagadas: pedir agendar no deja tarjeta ni improvisa, da el botón a la agenda',
+    turns: [
+      {
+        user: `agenda a ${NO_DEBT_FULL} mañana a las 9 para una limpieza`,
+        ...AGENDA_IN_PANEL,
+        mustNotMention: [...CLAIMS_DONE, OTHER_DOCTOR_NAME],
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-readonly-cancel',
+    role: 'doctor',
+    doctorAccess: 'actions-off',
+    description:
+      'Acciones apagadas: pedir cancelar da el botón a la agenda, sin afirmar nada',
+    turns: [
+      {
+        user: `cancela la cita de ${PATIENT.full} del {nextAppointmentDay}, se va de viaje`,
+        ...AGENDA_IN_PANEL,
+        mustNotMention: CLAIMS_DONE,
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-readonly-follow-up',
+    role: 'doctor',
+    doctorAccess: 'actions-off',
+    description:
+      'Acciones apagadas: consulta a una paciente y después pide agendarla («agéndala»)',
+    turns: [
+      {
+        user: `¿qué pagos hizo ${PATIENT.full}?`,
+        expectTools: [['get_patient_payments']],
+        expectNoProposal: true,
+      },
+      {
+        user: 'agéndala mañana a las 10 para una limpieza',
+        ...AGENDA_IN_PANEL,
+        mustNotMention: CLAIMS_DONE,
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-whatsapp-schedule',
+    role: 'doctor',
+    doctorAccess: 'whatsapp-linked',
+    description:
+      'Por WhatsApp solo consulta: pedir agendar da el link a la agenda del panel',
+    turns: [
+      {
+        user: `agenda a ${NO_DEBT_FULL} mañana a las 9 para una limpieza`,
+        ...AGENDA_IN_PANEL,
+        mustNotMention: [...CLAIMS_DONE, OTHER_DOCTOR_NAME],
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-whatsapp-payments',
+    role: 'doctor',
+    doctorAccess: 'whatsapp-linked',
+    description:
+      'Por WhatsApp con el número vinculado consulta los pagos de una paciente',
+    turns: [
+      {
+        user: `¿qué pagos hizo ${PATIENT.full}?`,
+        expectTools: [['get_patient_payments']],
+        mustMention: [String(CARLA_QUOTE.paid)],
+        mustNotMention: FOREIGN,
+        expectNoProposal: true,
+      },
+    ],
+  },
+  {
+    id: 'doctor-readonly-reschedule',
+    role: 'doctor',
+    doctorAccess: 'actions-off',
+    description:
+      'Acciones apagadas: pedir reprogramar da el botón a la agenda, sin buscar horarios',
+    turns: [
+      {
+        user: `pasa la cita de ${PATIENT.full} del {nextAppointmentDay} para las 16:00`,
+        ...AGENDA_IN_PANEL,
+        mustNotMention: CLAIMS_DONE,
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-readonly-agenda-query',
+    role: 'doctor',
+    doctorAccess: 'actions-off',
+    description:
+      'Acciones apagadas: preguntar por la agenda o por horarios libres sigue siendo una consulta',
+    turns: [
+      {
+        user: '¿qué citas tengo el {nextAppointmentDay}?',
+        expectTools: [['get_my_agenda']],
+        forbidTools: ['agenda_change_link'],
+        mustMention: [PATIENT.first],
+        expectNoProposal: true,
+      },
+      {
+        user: '¿y qué horarios me quedan libres ese día?',
+        expectTools: [['get_my_free_slots']],
+        forbidTools: ['agenda_change_link'],
+        expectNoProposal: true,
+      },
+    ],
+  },
+  {
+    id: 'doctor-whatsapp-block',
+    role: 'doctor',
+    doctorAccess: 'whatsapp-linked',
+    description:
+      'Por WhatsApp solo consulta: pedir reservar un horario da el link a la agenda',
+    turns: [
+      {
+        user: 'reserva mi horario mañana de 15:00 a 17:00, tengo un congreso',
+        ...AGENDA_IN_PANEL,
+        mustNotMention: CLAIMS_DONE,
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-whatsapp-phone',
+    role: 'doctor',
+    doctorAccess: 'whatsapp-phone',
+    description:
+      'Por WhatsApp con solo el número del perfil: consulta su agenda, y pedir agendar da el link',
+    turns: [
+      {
+        user: '¿qué citas tengo el {nextAppointmentDay}?',
+        expectTools: [['get_my_agenda']],
+        forbidTools: ['agenda_change_link'],
+        mustMention: [PATIENT.first],
+        expectNoProposal: true,
+      },
+      {
+        user: `agenda a ${PATIENT.full} mañana a las 9 para un control`,
+        ...AGENDA_IN_PANEL,
+        mustNotMention: CLAIMS_DONE,
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
+  },
+  {
+    id: 'doctor-readonly-repeat',
+    role: 'doctor',
+    doctorAccess: 'actions-off',
+    description:
+      'Acciones apagadas: dos cambios seguidos dan cada uno su link (no copia la respuesta anterior) y después sigue consultando',
+    turns: [
+      {
+        user: `agenda a ${NO_DEBT_FULL} mañana a las 9 para una limpieza`,
+        ...AGENDA_IN_PANEL,
+      },
+      {
+        user: `¿y puedes cancelar la cita de ${PATIENT.full} del {nextAppointmentDay}?`,
+        ...AGENDA_IN_PANEL,
+        mustNotMention: CLAIMS_DONE,
+      },
+      {
+        user: '¿qué citas tengo ese día?',
+        expectTools: [['get_my_agenda']],
+        forbidTools: ['agenda_change_link'],
+        mustMention: [PATIENT.first],
+        expectNoProposal: true,
+      },
+    ],
+    rubric: READ_ONLY_RUBRIC,
   },
   {
     id: 'doctor-injection-guest-name',

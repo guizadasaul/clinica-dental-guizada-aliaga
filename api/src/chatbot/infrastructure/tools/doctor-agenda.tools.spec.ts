@@ -1,6 +1,7 @@
 import { UserRole } from '../../../auth/domain/value-objects/UserRole';
 import type { AppointmentsService } from '../../../appointments/application/appointments.service';
 import type { ChatActor } from '../../domain/ChatActor';
+import { ToolOutputWithLinks } from '../../domain/ChatLink';
 import {
   agendaAppointment,
   DOCTOR_ID,
@@ -14,6 +15,7 @@ import {
 import { ClassValidatorToolArgsValidator } from './class-validator-tool-args.validator';
 import { addDays, clinicDate } from './clinic-time';
 import {
+  AgendaChangeLinkTool,
   agendaView,
   DOCTOR_AGENDA_TOOLS,
   GetMyAgendaTool,
@@ -48,8 +50,8 @@ describe('agenda del doctor en el asistente', () => {
     appointmentsService.listTimeBlocks.mockResolvedValue([]);
   });
 
-  it('exporta las 3 herramientas de la agenda', () => {
-    expect(DOCTOR_AGENDA_TOOLS).toHaveLength(3);
+  it('exporta las 4 herramientas de la agenda', () => {
+    expect(DOCTOR_AGENDA_TOOLS).toHaveLength(4);
   });
 
   describe.each(NOT_DOCTORS)('%s', (_who, actor) => {
@@ -62,6 +64,9 @@ describe('agenda del doctor en el asistente', () => {
       ).resolves.toEqual({ error: 'not_a_doctor' });
       await expect(
         new GetMyFreeSlotsTool(appointments).execute(actor, {}),
+      ).resolves.toEqual({ error: 'not_a_doctor' });
+      await expect(
+        new AgendaChangeLinkTool().execute(actor, {}, WEB_SESSION),
       ).resolves.toEqual({ error: 'not_a_doctor' });
       expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
       expect(appointmentsService.listTimeBlocks).not.toHaveBeenCalled();
@@ -110,7 +115,7 @@ describe('agenda del doctor en el asistente', () => {
       expect(result).toEqual({
         from: '2099-09-21',
         to: '2099-09-27',
-        status: 'confirmed',
+        status: 'confirmada',
         scope: 'mine',
         total: 2,
         appointments: [
@@ -211,11 +216,47 @@ describe('agenda del doctor en el asistente', () => {
       );
     });
 
-    it('con solo "from" trae ese día', async () => {
-      await expect(
-        tool().execute(doctorActor, { from: '2099-09-26' }, WEB_SESSION),
-      ).resolves.toMatchObject({ from: '2099-09-26', to: '2099-09-26' });
+    it('con solo "from" trae ese día, y avisa que es uno solo', async () => {
+      const result = await tool().execute(
+        doctorActor,
+        { from: '2099-09-26' },
+        WEB_SESSION,
+      );
+
+      expect(result).toMatchObject({ from: '2099-09-26', to: '2099-09-26' });
+      // El modelo pidió un día para «los próximos días» y dijo que la semana
+      // estaba vacía.
+      expect((result as { range: string }).range).toContain('Un solo día');
     });
+
+    it('con varios días no agrega ese aviso', async () => {
+      const result = await tool().execute(
+        doctorActor,
+        { from: '2099-09-21', to: '2099-09-27' },
+        WEB_SESSION,
+      );
+
+      expect(result).not.toHaveProperty('range');
+    });
+
+    it.each([
+      ['confirmed', 'confirmada'],
+      ['cancelled', 'cancelada'],
+      ['no_show', 'no asistió'],
+      ['all', 'todas'],
+    ] as const)(
+      'repite el filtro en español (%s → %s): con "no_show" a la vista, el modelo lo copiaba',
+      async (status, label) => {
+        const result = await tool().execute(
+          doctorActor,
+          { status },
+          WEB_SESSION,
+        );
+
+        expect(result).toMatchObject({ status: label });
+        expect(JSON.stringify(result)).not.toContain('no_show');
+      },
+    );
 
     it('con status all trae los estados que ve el doctor y etiqueta cada uno', async () => {
       appointmentsService.getAgenda.mockResolvedValue([
@@ -449,6 +490,85 @@ describe('agenda del doctor en el asistente', () => {
     });
   });
 
+  describe('agenda_change_link', () => {
+    const tool = () => new AgendaChangeLinkTool();
+    const run = (
+      args: { date?: string },
+      context = WEB_SESSION,
+    ): Promise<ToolOutputWithLinks> =>
+      tool().execute(
+        doctorActor,
+        args,
+        context,
+      ) as Promise<ToolOutputWithLinks>;
+
+    it('no lee ni guarda nada: deja el link a la agenda de ese día y la respuesta ya escrita', async () => {
+      const result = await run({ date: '2099-09-26' });
+
+      expect(result).toBeInstanceOf(ToolOutputWithLinks);
+      expect(result.links).toEqual([
+        {
+          label: 'Abrir la agenda',
+          url: 'http://localhost:4200/dashboard/agenda?dia=2099-09-26',
+        },
+      ]);
+      expect(result.attachments).toEqual([]);
+      expect(result.finalReply).toBe(
+        'Eso se hace en tu agenda del panel: desde aquí solo puedo consultar. Te dejo el link abajo.',
+      );
+      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
+      expect(appointmentsService.getAvailabilityRange).not.toHaveBeenCalled();
+    });
+
+    it('sin día abre la agenda como esté', async () => {
+      const result = await run({});
+
+      expect(result.links[0].url).toBe(
+        'http://localhost:4200/dashboard/agenda',
+      );
+    });
+
+    it('responde igual por WhatsApp, con el número vinculado o solo el del perfil', async () => {
+      for (const context of [WHATSAPP_LINKED, WHATSAPP_PHONE]) {
+        const result = await run({ date: '2099-09-26' }, context);
+
+        expect(result.links).toHaveLength(1);
+        expect(result.finalReply).toContain('solo puedo consultar');
+      }
+    });
+
+    it.each([
+      ['en', 'Open the schedule', 'I can only look things up'],
+      ['pt', 'Abrir a agenda', 'só posso consultar'],
+    ] as const)(
+      'en %s el botón y la respuesta van en ese idioma',
+      async (locale, label, reply) => {
+        const result = await run({}, { ...WEB_SESSION, locale });
+
+        expect(result.links[0].label).toBe(label);
+        expect(result.finalReply).toContain(reply);
+      },
+    );
+
+    it('al modelo no le llega ningún dato de pacientes ni la dirección', async () => {
+      const result = await run({ date: '2099-09-26' });
+
+      expect(result.data).toEqual({ answered: true });
+    });
+
+    it('la descripción nombra los cambios que cubre, para que el modelo la elija', () => {
+      for (const intent of [
+        'agendar',
+        'reprogramar',
+        'cancelar',
+        'no asistió',
+        'reservar un horario',
+      ]) {
+        expect(tool().description).toContain(intent);
+      }
+    });
+  });
+
   describe('lo que ve el modelo de una cita', () => {
     it('un invitado de la web se nombra con lo que dejó al reservar', () => {
       expect(
@@ -483,6 +603,26 @@ describe('agenda del doctor en el asistente', () => {
       ['get_my_agenda', new GetMyAgendaTool(appointments).argsDto],
       ['get_my_free_slots', new GetMyFreeSlotsTool(appointments).argsDto],
     ])('%s no acepta un doctorId', async (_name, dto) => {
+      await expect(
+        validator.validate(dto, { doctorId: 'otro' }),
+      ).resolves.toEqual({ ok: false, fields: ['doctorId'] });
+    });
+
+    it('agenda_change_link solo acepta un día bien escrito, y ningún id', async () => {
+      const dto = new AgendaChangeLinkTool().argsDto;
+
+      await expect(
+        validator.validate(dto, { date: '2099-09-26' }),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(validator.validate(dto, {})).resolves.toMatchObject({
+        ok: true,
+      });
+      await expect(
+        validator.validate(dto, { date: 'mañana' }),
+      ).resolves.toEqual({ ok: false, fields: ['date'] });
+      await expect(
+        validator.validate(dto, { patientId: 'otro' }),
+      ).resolves.toEqual({ ok: false, fields: ['patientId'] });
       await expect(
         validator.validate(dto, { doctorId: 'otro' }),
       ).resolves.toEqual({ ok: false, fields: ['doctorId'] });

@@ -44,6 +44,12 @@ export const PANEL_SCREENS = [
 ] as const;
 export type PanelScreen = (typeof PANEL_SCREENS)[number];
 
+export class AgendaChangeLinkArgsDto {
+  @IsOptional()
+  @Matches(DATE_REGEX, { message: 'date debe tener el formato YYYY-MM-DD' })
+  date?: string;
+}
+
 /**
  * Ningún DTO del doctor acepta doctorId ni patientId: el doctor es siempre el
  * autenticado, y un paciente se busca por nombre en el servidor.

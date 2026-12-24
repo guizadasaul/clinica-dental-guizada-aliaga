@@ -7,6 +7,8 @@ import {
   isKnownToolName,
   isProposalTool,
   isToolAllowed,
+  proposalsReachable,
+  replacedFeature,
   TOOL_NAMES,
   TOOL_REQUIREMENTS,
   toolFeature,
@@ -79,10 +81,13 @@ const DOCTOR_PROPOSAL_TOOLS = [
   'propose_appointment_change',
   'propose_time_block',
 ];
+/** Donde no se puede proponer: en su lugar, solo el link a la pantalla del panel. */
+const DOCTOR_STAND_IN_TOOLS = ['agenda_change_link'];
 const DOCTOR_TOOLS = [
   ...DOCTOR_BASIC_TOOLS,
   ...DOCTOR_VERIFIED_TOOLS,
   ...DOCTOR_PROPOSAL_TOOLS,
+  ...DOCTOR_STAND_IN_TOOLS,
 ];
 const ADMIN_TOOLS = [
   'get_clinic_operational_report',
@@ -196,14 +201,27 @@ describe('toolPermissions', () => {
           ...PUBLIC_TOOLS,
           ...DOCTOR_BASIC_TOOLS,
           ...DOCTOR_VERIFIED_TOOLS,
+          ...DOCTOR_STAND_IN_TOOLS,
         ]),
       );
     });
 
     it('keeps a doctor known only by the profile number to what they already had', () => {
       expect(sorted(toolsAllowedFor(doctor, WA_PHONE))).toEqual(
-        sorted([...PUBLIC_TOOLS, ...DOCTOR_BASIC_TOOLS]),
+        sorted([
+          ...PUBLIC_TOOLS,
+          ...DOCTOR_BASIC_TOOLS,
+          ...DOCTOR_STAND_IN_TOOLS,
+        ]),
       );
+    });
+
+    it('says the doctor can reach the proposals only from the panel with a session', () => {
+      for (const place of EVERY_PLACE) {
+        expect(proposalsReachable(place)).toBe(
+          place.channel === ChatChannel.WEB && place.assurance === 'session',
+        );
+      }
     });
 
     it.each(DOCTOR_VERIFIED_TOOLS)(
@@ -272,6 +290,23 @@ describe('toolPermissions', () => {
         const proposes = name.startsWith('propose_');
         expect(isProposalTool(name)).toBe(proposes);
         expect(toolFeature(name)).toBe(proposes ? 'actions' : null);
+      }
+    });
+
+    it('marks the tool that stands in for the proposals, and only that one', () => {
+      for (const name of TOOL_NAMES) {
+        expect(replacedFeature(name)).toBe(
+          DOCTOR_STAND_IN_TOOLS.includes(name) ? 'actions' : null,
+        );
+      }
+    });
+
+    it('lets the stand-in be called by the doctor from anywhere: it only gives a link', () => {
+      for (const name of DOCTOR_STAND_IN_TOOLS) {
+        expect(isProposalTool(name)).toBe(false);
+        for (const place of EVERY_PLACE) {
+          expect(isToolAllowed(doctor, name, place)).toBe(true);
+        }
       }
     });
 
