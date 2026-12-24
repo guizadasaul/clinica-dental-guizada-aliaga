@@ -85,8 +85,8 @@ describe('números, cobros y botones del doctor en el asistente', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('registra las 16 herramientas del doctor, y cada una está clasificada en la matriz de permisos', () => {
-    expect(DOCTOR_TOOLS).toHaveLength(16);
+  it('registra las 19 herramientas del doctor, y cada una está clasificada en la matriz de permisos', () => {
+    expect(DOCTOR_TOOLS).toHaveLength(19);
     const names = [
       new GetMyPatientsWithBalanceTool(patients, finances).name,
       new GetPaymentsReceivedTool(receipts).name,

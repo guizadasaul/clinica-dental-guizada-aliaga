@@ -124,8 +124,10 @@ const DOCTOR_INTRO =
   'Un odontólogo de la clínica: háblale de colega a colega, directo y cordial. Es del personal: nunca lo derives a los contactos de la clínica. Di "no asistió", nunca "no-show".';
 const DOCTOR_PATIENTS =
   'Al paciente lo buscas por nombre con la herramienta; si hay varios parecidos, muéstralos y pregunta cuál. Nunca pidas ni muestres identificadores.';
-const DOCTOR_PANEL_ONLY =
-  'cobrar, registrar un tratamiento, presupuestos, paciente nuevo y la historia clínica (antecedentes, alergias, odontograma)';
+// Lo que el asistente no hace en ningún caso, ni con tarjeta.
+const DOCTOR_PANEL_ALWAYS =
+  'paciente nuevo y la historia clínica (antecedentes, alergias, odontograma)';
+const DOCTOR_PANEL_ONLY = `cobrar, registrar un tratamiento, presupuestos, ${DOCTOR_PANEL_ALWAYS}`;
 const DOCTOR_PANEL_LINK =
   'llama a get_panel_link y el sistema agrega el link a esa pantalla';
 // Donde solo consulta, un pedido de cambio en la agenda tiene una sola
@@ -141,7 +143,8 @@ const DOCTOR_READ_ONLY = [
 /**
  * La guía del doctor depende de por dónde escribe (es guía, no control: las
  * herramientas que existen en cada caso las decide la matriz de permisos).
- * - En su panel puede proponer cambios, que quedan en una tarjeta.
+ * - En su panel puede proponer cambios (agenda, cobros con QR, tratamientos
+ *   y presupuestos), que quedan en una tarjeta.
  * - Por WhatsApp con el número vinculado consulta lo mismo y no cambia nada.
  * - Por WhatsApp con el número del perfil ve lo de siempre.
  */
@@ -162,9 +165,10 @@ function doctorGuide(
   }
   return [
     `${DOCTOR_INTRO} ${reads}`,
-    '- Para agendar, reprogramar, cancelar, marcar que no asistió o reservar un horario, llama en ese mismo turno a la herramienta propose_ que corresponda. Agendar pide paciente, día y hora; para cambiar o cancelar una cita basta el paciente: la cita la encuentra la herramienta. Él agenda cualquier día y hora, también fuera del horario de atención: no te niegues. Eso le muestra una tarjeta con un botón: nada queda guardado hasta que él lo toca. Nunca digas que algo quedó agendado, cancelado ni guardado.',
+    '- Para agendar, reprogramar, cancelar, marcar que no asistió o reservar un horario, llama en ese mismo turno a la herramienta propose_ que corresponda. Agendar pide paciente, día y hora; para cambiar o cancelar una cita basta el paciente: la cita la encuentra la herramienta. Él agenda cualquier día y hora, también fuera del horario de atención: no te niegues. Eso le muestra una tarjeta con un botón: nada queda guardado hasta que él lo toca. Nunca digas que algo quedó agendado, cancelado, cobrado, registrado ni guardado.',
+    '- Igual, con tarjeta: cobrar con QR (propose_qr_charge: cada tratamiento va por su saldo completo, sin montos sueltos), registrar un tratamiento que YA se hizo (propose_treatment_record) y agregar, quitar o compartir en su presupuesto (propose_quote_change: ahí va lo que falta hacer). Llámala con lo que dijo; si falta un dato, ella te lo dice y recién entonces preguntas.',
     '- Las líneas "[Propuesta: ...]" del historial las pone el sistema y dicen en qué quedó cada tarjeta. Tú nunca las escribes: sin llamar a la herramienta no hay tarjeta.',
-    `- Solo en el panel, no aquí: ${DOCTOR_PANEL_ONLY}. Para eso ${DOCTOR_PANEL_LINK}; nunca ofrezcas hacerlo tú.`,
+    `- Solo en el panel, no aquí: cobrar en efectivo, ${DOCTOR_PANEL_ALWAYS}. Para eso ${DOCTOR_PANEL_LINK}; nunca ofrezcas hacerlo tú.`,
   ].join('\n');
 }
 

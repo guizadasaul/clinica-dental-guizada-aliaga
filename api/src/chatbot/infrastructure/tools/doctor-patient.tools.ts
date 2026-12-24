@@ -46,7 +46,8 @@ import type { PatientCandidate } from './patient-lookup.js';
  */
 const DEFAULT_PATIENTS = 15;
 const MAX_SUMMARY_TREATMENTS = 10;
-const MAX_QUOTES = 5;
+/** Cuántos presupuestos se numeran: las propuestas usan los mismos números. */
+export const MAX_QUOTES = 5;
 const MAX_LINES_PER_QUOTE = 25;
 const DEFAULT_PAYMENTS = 10;
 
@@ -78,24 +79,50 @@ function lineStatus(line: QuoteLine): string {
     : 'por realizar';
 }
 
-function quoteSummary(quote: Quote) {
+/**
+ * Una línea con su número dentro del presupuesto. El número es el mismo en
+ * cada herramienta que la muestra: con ese número se cobra. En los evals,
+ * con una lista sin números, el modelo los inventaba y pedía cobrar otra línea.
+ */
+function numberedLine(line: QuoteLine, index: number) {
   return {
+    line: index + 1,
+    treatment: line.treatmentName,
+    ...(line.toothNumbers.length > 0 && {
+      teeth: teethLabel(line.toothNumbers),
+    }),
+  };
+}
+
+/** Lo que falta pagar de un presupuesto, línea por línea. */
+export function owedLines(quote: Quote) {
+  return quote.lines.flatMap((line, index) =>
+    line.pending > 0
+      ? [{ ...numberedLine(line, index), pendingBob: round2(line.pending) }]
+      : [],
+  );
+}
+
+function quoteSummary(quote: Quote, index: number) {
+  return {
+    quote: index + 1,
     status: QUOTE_STATUS_LABEL[quote.status] ?? quote.status,
     sharedWithPatient: quote.sharedAt !== null,
     totalBob: round2(quote.totalAmount),
     paidBob: round2(quote.totalPaid),
     balanceBob: round2(quote.balance),
     // Solo lo que falta hacer o pagar: lo realizado y pagado no aporta.
-    pendingLines: quote.lines
-      .filter((line) => line.performedAt === null || line.pending > 0)
-      .map((line) => ({
-        treatment: line.treatmentName,
-        ...(line.toothNumbers.length > 0 && {
-          teeth: teethLabel(line.toothNumbers),
-        }),
-        pendingBob: round2(line.pending),
-        status: lineStatus(line),
-      })),
+    pendingLines: quote.lines.flatMap((line, lineIndex) =>
+      line.performedAt === null || line.pending > 0
+        ? [
+            {
+              ...numberedLine(line, lineIndex),
+              pendingBob: round2(line.pending),
+              status: lineStatus(line),
+            },
+          ]
+        : [],
+    ),
   };
 }
 
@@ -110,11 +137,7 @@ function quoteDetail(quote: Quote, number: number) {
     paidBob: round2(quote.totalPaid),
     balanceBob: round2(quote.balance),
     lines: quote.lines.slice(0, MAX_LINES_PER_QUOTE).map((line, index) => ({
-      line: index + 1,
-      treatment: line.treatmentName,
-      ...(line.toothNumbers.length > 0 && {
-        teeth: teethLabel(line.toothNumbers),
-      }),
+      ...numberedLine(line, index),
       totalBob: round2(line.total),
       paidBob: round2(line.paid),
       pendingBob: round2(line.pending),
@@ -148,6 +171,9 @@ function withLinks(
 ): unknown {
   return context.channel === ChatChannel.WEB ? withButtons(data, links) : data;
 }
+
+const NOT_AMONG_MINE =
+  'Ninguno entre sus pacientes asignados. Puede ser de otro doctor o no tener ninguno: él trabaja con cualquier paciente de la clínica, así que busca otra vez sin onlyMine.';
 
 /** Base de las consultas sobre UN paciente: resuelve el nombre y delega. */
 abstract class PatientQueryTool<TArgs extends PatientArgsDto> {
@@ -216,6 +242,11 @@ export class FindPatientsTool implements ChatTool<FindPatientsArgsDto> {
     return {
       scope: scope === 'clinic' ? 'toda la clínica' : 'sus pacientes asignados',
       ...(query ? { matching: shown.length } : { total: patients.length }),
+      // Lo buscó solo entre los suyos y no está. En los evals el asistente
+      // se quedaba ahí y contestaba que no podía, con el paciente en la clínica.
+      ...(query &&
+        shown.length === 0 &&
+        scope !== scopeFor(context) && { note: NOT_AMONG_MINE }),
       patients: shown.slice(0, args.limit ?? DEFAULT_PATIENTS).map((p) => ({
         ...candidateView(p, now),
         phone: p.phone,

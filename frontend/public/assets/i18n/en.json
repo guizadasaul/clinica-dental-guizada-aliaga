@@ -356,7 +356,7 @@
       "guest": "Hi! I'm the clinic's assistant. I can tell you about opening hours, services and prices, and help you book an appointment.",
       "patient": "Hi! You can ask me about your appointments, your treatments and your balance, and pay by QR right here.",
       "doctor": "Hi! Ask me about your schedule, a patient (their treatments and payments), who owes you or today’s payments.",
-      "doctorActions": "Hi! Ask me about your schedule, a patient (their treatments and payments), who owes you or today’s payments. I can also schedule, change or cancel appointments and block time: nothing is saved until you confirm it.",
+      "doctorActions": "Hi! Ask me about your schedule, a patient (their treatments and payments), who owes you or today’s payments. I can also schedule or change appointments, charge by QR, record treatments and change quotes: nothing is saved until you confirm it.",
       "admin": "Hi! I can give you the clinic reports, today's schedule and the most performed treatments."
     },
     "suggestions": {
@@ -365,7 +365,11 @@
       "debts": "Who owes me?",
       "payments": "Today’s payments",
       "schedule": "Schedule an appointment",
-      "scheduleDraft": "Schedule "
+      "scheduleDraft": "Schedule ",
+      "charge": "Charge by QR",
+      "chargeDraft": "QR charge for ",
+      "record": "Record a treatment",
+      "recordDraft": "Record for "
     },
     "errors": {
       "limit": "You've reached the message limit for now. Please try again later.",
@@ -400,7 +404,16 @@
       "error": "I couldn’t check the payment. Please try again.",
       "statusPaid": "Payment received",
       "statusCancelled": "This QR is no longer valid.",
-      "paidMessage": "Done! We received your payment of Bs. {{amount}}. Thank you."
+      "paidMessage": "Done! We received your payment of Bs. {{amount}}. Thank you.",
+      "doctor": {
+        "title": "Charge to {{payer}}: Bs. {{amount}}",
+        "expires": "Show it to the patient so they scan it from their banking app. It expires in 30 minutes.",
+        "noRefund": "The clinic does not issue refunds.",
+        "check": "Verify payment",
+        "cancel": "Cancel QR",
+        "stillPending": "The payment has not arrived yet. Once the patient confirms in their app, verify again.",
+        "paidMessage": "Payment recorded: Bs. {{amount}} from {{payer}}."
+      }
     }
   }
 }

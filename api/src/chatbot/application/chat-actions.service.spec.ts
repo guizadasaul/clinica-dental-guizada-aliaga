@@ -361,6 +361,63 @@ describe('ChatActionsService', () => {
       expect(handler.execute).toHaveBeenCalledTimes(1);
     });
 
+    describe('cuando el manejador deja algo a la vista (el QR de un cobro)', () => {
+      const QR = {
+        type: 'qr_payment' as const,
+        chargeId: 'charge-1',
+        amountBob: 450,
+        imageBase64: 'iVBORw0KGgo=',
+        lines: [{ treatment: 'Resina simple', amountBob: 450 }],
+        origin: 'doctor' as const,
+        payer: 'Ana Rojas',
+      };
+
+      beforeEach(() => {
+        handler.execute.mockResolvedValue({
+          ref: 'charge-1',
+          links: [AGENDA_LINK],
+          attachments: [QR],
+        });
+      });
+
+      it('llega con el resultado de confirmar', async () => {
+        const card = await propose();
+
+        const outcome = await service.confirm(doctor, card.actionId);
+
+        expect(outcome).toEqual({
+          status: 'done',
+          message: SUMMARY.doneMessage,
+          links: [AGENDA_LINK],
+          attachments: [QR],
+        });
+      });
+
+      it('no se guarda con la propuesta: confirmar otra vez ya no lo trae', async () => {
+        const card = await propose();
+        await service.confirm(doctor, card.actionId);
+
+        const again = await service.confirm(doctor, card.actionId);
+
+        expect(again).not.toHaveProperty('attachments');
+        expect(JSON.stringify(repo.actions[0])).not.toContain('iVBORw0KGgo=');
+        expect(handler.execute).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('un resultado sin nada que mostrar no lleva adjuntos', async () => {
+      handler.execute.mockResolvedValue({
+        ref: 'appointment-1',
+        links: [],
+        attachments: [],
+      });
+      const card = await propose();
+
+      await expect(
+        service.confirm(doctor, card.actionId),
+      ).resolves.not.toHaveProperty('attachments');
+    });
+
     it('dos confirmaciones a la vez ejecutan una sola', async () => {
       const card = await propose();
 
@@ -882,6 +939,24 @@ describe('ChatActionsService', () => {
         );
       },
     );
+
+    // «Guardada» se leería como «el paciente pagó»: un QR generado no es un pago.
+    it('un cobro con QR confirmado dice que el pago todavía no está confirmado', async () => {
+      service = new ChatActionsService(
+        repo,
+        [{ ...handler, kind: 'qr_charge_create' }],
+        new ChatAuditLogger(),
+      );
+      const card = await propose(proposal({ kind: 'qr_charge_create' }));
+      await service.confirm(doctor, card.actionId);
+
+      const [note] = await service.historyNotes('session-1', since);
+
+      expect(note.text).toContain(
+        'Estado: el doctor generó el QR; el pago NO está confirmado todavía (se registra cuando el banco lo confirme).]',
+      );
+      expect(note.text).not.toContain('guardada');
+    });
 
     it('una que falló al guardar lo dice', async () => {
       handler.execute.mockRejectedValue(new ConflictException('Ocupado'));

@@ -12,6 +12,8 @@ import {
 } from '../../application/testing/tool-contexts';
 import { ToolOutputWithLinks } from '../../domain/ChatLink';
 import {
+  dictatedTeeth,
+  findCatalogTreatment,
   findPatient,
   findTreatment,
   floorToStep,
@@ -19,6 +21,8 @@ import {
   instantOf,
   isOnStep,
   line,
+  nameMatches,
+  splitTeeth,
   plusMinutes,
   summaryOf,
   whenLong,
@@ -239,6 +243,130 @@ describe('piezas comunes de las propuestas', () => {
         output: { error: 'treatment_not_found' },
       });
     });
+
+    it('la nota dice qué hacer cuando no está, según quién busca', async () => {
+      await expect(
+        findCatalogTreatment(service, 'implante', 'Pregunta cuál es.'),
+      ).resolves.toEqual({
+        ok: false,
+        output: {
+          error: 'treatment_not_found',
+          note: 'Ningún tratamiento del catálogo coincide con ese nombre. Pregunta cuál es.',
+        },
+      });
+    });
+
+    it.each([
+      'extracción simple de la pieza 48',
+      'Extracción simple (pieza 48)',
+      'extraccion simple 48',
+    ])(
+      'con la pieza pegada al nombre («%s») lo encuentra igual',
+      async (query) => {
+        await expect(findTreatment(service, query)).resolves.toMatchObject({
+          ok: true,
+          value: { id: 't4' },
+        });
+      },
+    );
+
+    it('sin las piezas del final, el nombre exacto sigue desempatando', async () => {
+      await expect(
+        findTreatment(service, 'resina de la pieza 16'),
+      ).resolves.toMatchObject({ ok: true, value: { id: 't2' } });
+    });
+
+    it('un nombre del catálogo que termina en número se encuentra entero, sin partirlo', async () => {
+      findActive.mockResolvedValue([
+        { id: 't5', name: 'Resina clase 2', estimatedMinutes: 30 },
+        { id: 't6', name: 'Resina clase 3', estimatedMinutes: 30 },
+      ]);
+
+      await expect(
+        findTreatment(service, 'resina clase 2'),
+      ).resolves.toMatchObject({ ok: true, value: { id: 't5' } });
+    });
+
+    it('lo que sobra y no habla de piezas no se descarta: no lo encuentra', async () => {
+      await expect(
+        findTreatment(service, 'extracción simple con sedación 48'),
+      ).resolves.toMatchObject({
+        ok: false,
+        output: { error: 'treatment_not_found' },
+      });
+    });
+  });
+
+  describe('splitTeeth', () => {
+    it.each<[string, string, number[]]>([
+      ['extracción simple de la pieza 48', 'extraccion simple', [48]],
+      ['Resina de las piezas 16 y 26', 'resina', [16, 26]],
+      ['endodoncia en el diente 36', 'endodoncia', [36]],
+      ['corona (muela 46)', 'corona', [46]],
+      ['resina simple 16', 'resina simple', [16]],
+      ['extraction on tooth 48', 'extraction', [48]],
+    ])('«%s» es «%s» sobre %p', (query, name, teeth) => {
+      expect(splitTeeth(query)).toEqual({ name, teeth });
+    });
+
+    it.each([
+      ['endodoncia'],
+      ['corona de porcelana'],
+      ['limpieza de la boca'],
+      ['2 limpiezas'],
+      ['16'],
+      ['de la pieza 16'],
+      [''],
+    ])('«%s» no termina nombrando piezas de un tratamiento', (query) => {
+      expect(splitTeeth(query)).toBeNull();
+    });
+  });
+
+  describe('dictatedTeeth', () => {
+    it('las piezas que vinieron aparte mandan', () => {
+      expect(
+        dictatedTeeth([26], 'resina de la pieza 16', 'Resina simple'),
+      ).toEqual([26]);
+    });
+
+    it('sin piezas aparte, toma las que se dijeron con el nombre', () => {
+      expect(
+        dictatedTeeth(
+          undefined,
+          'resina simple de la pieza 16',
+          'Resina simple',
+        ),
+      ).toEqual([16]);
+      expect(dictatedTeeth([], 'resina 16 y 26', 'Resina simple')).toEqual([
+        16, 26,
+      ]);
+    });
+
+    it('si el pedido es el nombre entero, sus números no son piezas', () => {
+      expect(
+        dictatedTeeth(undefined, 'resina clase 2', 'Resina clase 2'),
+      ).toBeUndefined();
+    });
+
+    it('sin piezas en ningún lado, queda como vino', () => {
+      expect(
+        dictatedTeeth(undefined, 'limpieza', 'Limpieza dental'),
+      ).toBeUndefined();
+      expect(dictatedTeeth([], 'endodoncia molar', 'Endodoncia')).toEqual([]);
+    });
+  });
+
+  describe('nameMatches', () => {
+    it('el nombre tiene que traer cada palabra, sin importar tildes, mayúsculas ni orden', () => {
+      expect(nameMatches('Extracción simple', 'extraccion')).toBe(true);
+      expect(nameMatches('Extracción simple', 'SIMPLE extracción')).toBe(true);
+      expect(nameMatches('Resina compuesta', 'resina comp')).toBe(true);
+    });
+
+    it('si una palabra no está, no coincide', () => {
+      expect(nameMatches('Resina simple', 'resina compuesta')).toBe(false);
+      expect(nameMatches('Limpieza dental', 'corona')).toBe(false);
+    });
   });
 
   describe('la tarjeta', () => {
@@ -300,6 +428,22 @@ describe('piezas comunes de las propuestas', () => {
         note: null,
         confirmLabel: 'Remover reserva',
         doneMessage: 'Reserva removida: x',
+      });
+    });
+
+    it('el botón puede llevar un dato más: cuánto se cobra', () => {
+      expect(
+        summaryOf(
+          'qr_charge_create',
+          'es',
+          [],
+          [],
+          'Bs. 450,00 · Ana Rojas',
+          'Bs. 450,00',
+        ),
+      ).toMatchObject({
+        confirmLabel: 'Generar QR de Bs. 450,00',
+        doneMessage: 'QR generado: Bs. 450,00 · Ana Rojas',
       });
     });
   });

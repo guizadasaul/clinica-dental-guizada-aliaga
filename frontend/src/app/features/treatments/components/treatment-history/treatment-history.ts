@@ -10,6 +10,10 @@ import {
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
+import {
+  changesTreatments,
+  onAssistantAction,
+} from '../../../chatbot/services/chat-action-events.service';
 import { TreatmentsService } from '../../services/treatments.service';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
 import type {
@@ -155,6 +159,25 @@ export class TreatmentHistoryComponent {
         });
       }
     }, { allowSignalWrites: true });
+    onAssistantAction(changesTreatments, () => this.refreshProcedures());
+  }
+
+  /**
+   * El asistente registró un tratamiento desde el chat: el historial lo
+   * muestra sin volver a pasar por «cargando». Si falla, queda lo que se veía.
+   */
+  private refreshProcedures(): void {
+    const id = this.patientId();
+    if (!id || this.mine()) { return; }
+    this.treatmentsService.getToothProcedures(id).subscribe({
+      next: (procedures) => {
+        if (id === this.patientId()) {
+          this.procedures.set(procedures);
+          this.loadError.set(false);
+        }
+      },
+      error: () => undefined,
+    });
   }
 
   protected getTreatmentName(treatmentId: string): string {

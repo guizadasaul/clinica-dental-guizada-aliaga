@@ -14,6 +14,10 @@ import { DecimalPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, debounceTime, map, merge, of, Subject, switchMap } from 'rxjs';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import {
+  changesPatientAccount,
+  onAssistantAction,
+} from '../../../chatbot/services/chat-action-events.service';
 import { FinancesService } from '../../services/finances.service';
 import type { PatientBalance } from '../../models/finance.model';
 import { PaginationComponent, PAGE_SIZE } from '../../../../shared/ui/pagination/pagination';
@@ -98,6 +102,8 @@ export class FinancesPageComponent {
         }
       });
     });
+    // El asistente cobró o registró algo desde el chat: cambió quién debe y cuánto.
+    onAssistantAction(changesPatientAccount, () => this.reloadList$.next());
   }
 
   protected onSearch(value: string): void {

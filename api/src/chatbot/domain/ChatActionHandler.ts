@@ -1,4 +1,5 @@
 import type { ChatActionKind } from './ChatAction';
+import type { ChatAttachment } from './ChatAttachment';
 import type { ChatLink } from './ChatLink';
 import type { ChatLocale } from './ChatLocale';
 
@@ -16,6 +17,8 @@ export interface ChatActionResult {
   ref: string | null;
   /** Botones para la tarjeta («Ver en la agenda»). */
   links: ChatLink[];
+  /** Lo que queda a la vista después de confirmar (el QR para cobrar). */
+  attachments?: ChatAttachment[];
 }
 
 /** El payload guardado no tiene la forma que el manejador espera. */

@@ -53,6 +53,18 @@ export const PATIENT_PARAMETER = {
     'Nombre del paciente tal como lo dijo el doctor; si hubo varios candidatos, nombre completo o con los últimos dígitos de su documento.',
 };
 
+/**
+ * El mismo dato, sin la explicación: cuando varios pacientes coinciden, la
+ * búsqueda ya le dice al modelo cómo elegir uno. Para las herramientas que
+ * se sumaron después, así cada mensaje lleva menos texto.
+ */
+export const PATIENT_NAME_PARAMETER = {
+  type: 'string',
+  minLength: 2,
+  maxLength: 80,
+  description: 'nombre del paciente, como lo dijo el doctor',
+};
+
 export const DATE_PARAMETER = { type: 'string', description: 'YYYY-MM-DD' };
 export const TIME_PARAMETER = {
   type: 'string',

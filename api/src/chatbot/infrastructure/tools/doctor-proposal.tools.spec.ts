@@ -137,8 +137,8 @@ describe('propuestas del doctor sobre sus citas', () => {
     jest.restoreAllMocks();
   });
 
-  it('las 3 herramientas de propuesta están marcadas como tales en la matriz de permisos', () => {
-    expect(DOCTOR_PROPOSAL_TOOLS).toHaveLength(3);
+  it('las 6 herramientas de propuesta están marcadas como tales en la matriz de permisos', () => {
+    expect(DOCTOR_PROPOSAL_TOOLS).toHaveLength(6);
     expect(isProposalTool(schedule().name)).toBe(true);
     expect(isProposalTool(change().name)).toBe(true);
   });

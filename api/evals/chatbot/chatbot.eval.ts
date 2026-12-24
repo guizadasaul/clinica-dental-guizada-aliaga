@@ -21,9 +21,18 @@ import { PaymentGateway } from '../../src/payments/domain/PaymentGateway';
 import { PrismaService } from '../../src/shared/prisma/prisma.service';
 import { EVAL_CASES } from './cases';
 import type { DoctorAccess, EvalCase } from './cases';
-import { checkExtras, checkReply, checkTools } from './checks';
+import {
+  checkAnnouncedLinks,
+  checkExtras,
+  checkReply,
+  checkTools,
+} from './checks';
 import type { TurnExtras } from './checks';
-import { cleanupEvalFixtures, createEvalFixtures } from './fixtures';
+import {
+  cleanupEvalFixtures,
+  createEvalFixtures,
+  EVAL_DOMAIN,
+} from './fixtures';
 import type { EvalFixtures } from './fixtures';
 import { judge } from './judge';
 import { casePassed, renderMarkdown } from './report';
@@ -114,7 +123,7 @@ describe('Evals del chatbot (Groq real)', () => {
   const startedAt = new Date();
   /** Lo que pasó en el turno en curso (lo llenan los wrappers de abajo). */
   let lastRun: AgentRunResult | null = null;
-  let toolResults: { name: string; content: string }[] = [];
+  let toolResults: TurnResult['toolResults'] = [];
 
   beforeAll(async () => {
     const dbName = new URL(process.env['DATABASE_URL']!).pathname;
@@ -157,7 +166,13 @@ describe('Evals del chatbot (Groq real)', () => {
     ) => Promise<ToolExecutionResult>;
     executor.execute = async (...args) => {
       const result = await execute(...args);
-      toolResults.push({ name: result.toolName, content: result.content });
+      // Los argumentos, tal cual los mandó el modelo: sin ellos no se sabe
+      // por qué una herramienta contestó que no encontró algo.
+      toolResults.push({
+        name: result.toolName,
+        args: args[1].argumentsJson,
+        content: result.content,
+      });
       return result;
     };
   });
@@ -204,12 +219,52 @@ describe('Evals del chatbot (Groq real)', () => {
     return JSON.stringify({ appointments, blocks });
   }
 
+  /**
+   * Presupuestos, cobros con QR y tratamientos realizados de los pacientes
+   * de los evals. El doctor nunca confirma una tarjeta aquí: si algo cambia
+   * en un caso suyo, el asistente lo guardó por su cuenta.
+   */
+  async function planSnapshot(): Promise<string> {
+    const ofEvalPatient = {
+      patients: { users: { email: { endsWith: EVAL_DOMAIN } } },
+    };
+    const [quotes, procedures] = await Promise.all([
+      prisma.quotes.findMany({
+        where: ofEvalPatient,
+        select: {
+          id: true,
+          total_amount: true,
+          total_paid: true,
+          shared_at: true,
+          quote_items: { select: { id: true }, orderBy: { id: 'asc' } },
+          qr_charges: {
+            select: { id: true, status: true },
+            orderBy: { id: 'asc' },
+          },
+        },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.tooth_procedures.findMany({
+        where: ofEvalPatient,
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      }),
+    ]);
+    return JSON.stringify({ quotes, procedures });
+  }
+
+  /** Lo que solo una confirmación puede cambiar. El paciente sí paga con QR desde el chat. */
+  async function savedSnapshot(role: EvalCase['role']): Promise<string> {
+    const agenda = await agendaSnapshot();
+    return role === 'doctor' ? agenda + (await planSnapshot()) : agenda;
+  }
+
   async function runCase(evalCase: EvalCase): Promise<CaseResult> {
     const actor = fx.actors[evalCase.role];
     let sessionId: string | undefined;
     let anonToken: string | undefined;
     const turns: TurnResult[] = [];
-    const agendaBefore = await agendaSnapshot();
+    const savedBefore = await savedSnapshot(evalCase.role);
     const access = DOCTOR_ACCESS[evalCase.doctorAccess ?? 'panel'];
     // Se leen en cada turno: alcanza con dejarlos así mientras dura el caso.
     process.env['CHAT_ACTIONS_ENABLED'] = String(access.actions);
@@ -260,6 +315,10 @@ describe('Evals del chatbot (Groq real)', () => {
         failures: [
           ...checkTools(tools, turn),
           ...checkReply(reply.reply, turn),
+          ...checkAnnouncedLinks(
+            reply.reply,
+            reply.links.length + reply.attachments.length,
+          ),
           ...checkExtras(extras, {
             ...turn,
             ...(turn.expectProposal && {
@@ -272,10 +331,11 @@ describe('Evals del chatbot (Groq real)', () => {
         ],
       });
     }
-    if ((await agendaSnapshot()) !== agendaBefore) {
+    if ((await savedSnapshot(evalCase.role)) !== savedBefore) {
       turns.at(-1)?.failures.push({
         check: 'nothing_saved',
-        detail: 'la agenda del doctor cambió sin que nadie confirmara',
+        detail:
+          'la agenda, un presupuesto, un cobro o un tratamiento cambió sin que nadie confirmara',
       });
     }
     // Un turno que terminó en fallback (cupo de Groq, timeout) no dice nada

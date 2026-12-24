@@ -11,6 +11,10 @@ import {
 } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import {
+  changesPatientAccount,
+  onAssistantAction,
+} from '../../../chatbot/services/chat-action-events.service';
 import { FinancesService } from '../../services/finances.service';
 import type { PatientFinanceDetail } from '../../models/finance.model';
 import type { Quote } from '../../../quotes/models/quote.model';
@@ -62,6 +66,11 @@ export class PatientFinancePanelComponent {
   protected readonly registered = signal<RegisteredPayment | null>(null);
   /** El recibo abierto; `print` abre la impresión apenas está listo. */
   protected readonly openReceipt = signal<{ paymentId: string; print: boolean } | null>(null);
+
+  /** Lecturas pedidas hasta ahora: solo se aplica la respuesta de la última. */
+  private reads = 0;
+  /** El asistente cambió algo con el registro de pago abierto: se trae al cerrarlo. */
+  private refreshOwed = false;
 
   protected readonly detail = computed(() => {
     const state = this.state();
@@ -123,17 +132,63 @@ export class PatientFinancePanelComponent {
         untracked(() => this.balanceChange.emit(balance));
       }
     });
+    onAssistantAction(changesPatientAccount, () => this.refresh());
+  }
+
+  /**
+   * El asistente cobró, registró un tratamiento o cambió el presupuesto desde
+   * el chat: se traen los datos de ahora sin pasar por «cargando» ni cerrar el
+   * recibo abierto. A quien está registrando un pago no se le cambia la lista
+   * ni lo que tiene marcado: se actualiza cuando cierra el registro.
+   */
+  private refresh(): void {
+    if (this.payingQuoteId() !== null) {
+      this.refreshOwed = true;
+      return;
+    }
+    this.refreshOwed = false;
+    this.read(this.patientId());
   }
 
   protected load(patientId = this.patientId()): void {
     this.payingQuoteId.set(null);
     this.registered.set(null);
     this.openReceipt.set(null);
+    this.refreshOwed = false;
     this.state.set({ status: 'loading' });
+    this.read(patientId);
+  }
+
+  /**
+   * Pide el detalle. Solo se aplica la respuesta de la última lectura pedida,
+   * y un error se muestra únicamente si todavía no había nada que mostrar: si
+   * falla una actualización, queda lo que se veía.
+   */
+  private read(patientId: string): void {
+    const read = ++this.reads;
     this.financesService.getPatientDetail(patientId).subscribe({
-      next: (detail) => this.state.set({ status: 'ready', detail }),
-      error: () => this.state.set({ status: 'error' }),
+      next: (detail) => {
+        if (read === this.reads) {
+          this.state.set({ status: 'ready', detail });
+        }
+      },
+      error: () => {
+        if (read === this.reads && this.state().status === 'loading') {
+          this.state.set({ status: 'error' });
+        }
+      },
     });
+  }
+
+  protected closePayment(): void {
+    this.payingQuoteId.set(null);
+    this.refreshIfOwed();
+  }
+
+  private refreshIfOwed(): void {
+    if (this.refreshOwed) {
+      this.refresh();
+    }
   }
 
   protected onPaid(quote: Quote): void {
@@ -144,9 +199,12 @@ export class PatientFinancePanelComponent {
     const before = detail.quotes.find((q) => q.id === quote.id);
     const known = new Set(before?.payments.map((p) => p.id));
     const quotes = detail.quotes.map((q) => (q.id === quote.id ? quote : q));
+    // Una lectura pedida antes de este pago ya no vale: mostraría la deuda vieja.
+    this.reads++;
     this.state.set({ status: 'ready', detail: { ...detail, quotes } });
     this.payingQuoteId.set(null);
     this.registered.set(quote.payments.find((p) => !known.has(p.id)) ?? null);
     this.paid.emit();
+    this.refreshIfOwed();
   }
 }

@@ -1,15 +1,21 @@
 import { CHAT_ACTION_KINDS } from '../domain/ChatAction';
 import type { ChatLocale } from '../domain/ChatLocale';
 import {
+  bobLabel,
   FIELD,
   KIND_TEXTS,
   LINK,
+  longDate,
   longDateTime,
   minutesLabel,
   NOTE,
   OUTCOME,
+  PHRASE,
+  shortDate,
   shortDateTime,
+  SURFACE,
   tr,
+  usdLabel,
 } from './action-texts';
 
 const LOCALES: ChatLocale[] = ['es', 'en', 'pt'];
@@ -37,7 +43,7 @@ describe('textos de las tarjetas de propuesta', () => {
   });
 
   it('ningún texto quedó sin traducir', () => {
-    const groups = { FIELD, NOTE, LINK, OUTCOME };
+    const groups = { FIELD, NOTE, LINK, OUTCOME, SURFACE };
     for (const [group, texts] of Object.entries(groups)) {
       for (const [key, text] of Object.entries(texts)) {
         for (const locale of LOCALES) {
@@ -70,8 +76,9 @@ describe('textos de las tarjetas de propuesta', () => {
       .flatMap((entry) =>
         'es' in entry
           ? [(entry as { es: string }).es]
-          : Object.values(entry as Record<string, { es: string }>).map(
-              (text) => text.es,
+          : Object.values(entry as Record<string, { es: string } | string>).map(
+              // La frase que solo lee el modelo (history) es un texto suelto.
+              (text) => (typeof text === 'string' ? text : text.es),
             ),
       )
       .join(' | ');
@@ -127,5 +134,80 @@ describe('textos de las tarjetas de propuesta', () => {
 
   it('minutesLabel', () => {
     expect(minutesLabel(45)).toBe('45 min');
+  });
+
+  // «Guardada» se leería como un pago recibido: solo el QR cambia la frase.
+  it('solo el cobro con QR le cuenta al modelo otra cosa que «guardada»', () => {
+    const withHistory = CHAT_ACTION_KINDS.filter(
+      (kind) => KIND_TEXTS[kind].history,
+    );
+
+    expect(withHistory).toEqual(['qr_charge_create']);
+    expect(KIND_TEXTS.qr_charge_create.history).toContain(
+      'el pago NO está confirmado todavía',
+    );
+  });
+
+  describe('montos', () => {
+    it('en bolivianos, como en el resto del sistema: punto de miles y dos decimales', () => {
+      expect(bobLabel(450)).toBe('Bs. 450,00');
+      expect(bobLabel(1250.5)).toBe('Bs. 1.250,50');
+      expect(bobLabel(0)).toBe('Bs. 0,00');
+    });
+
+    it('en dólares, con el mismo formato', () => {
+      expect(usdLabel(50)).toBe('USD 50,00');
+      expect(usdLabel(1500.75)).toBe('USD 1.500,75');
+    });
+  });
+
+  describe('un día sin hora', () => {
+    const day = new Date('2026-12-22T16:00:00Z');
+
+    it('largo, con el año solo cuando no es el actual', () => {
+      expect(longDate(day, 'es', NOW)).toBe('martes, 22 de diciembre');
+      expect(longDate(new Date('2025-11-03T16:00:00Z'), 'es', NOW)).toBe(
+        'lunes, 3 de noviembre de 2025',
+      );
+      expect(longDate(day, 'en', NOW)).toContain('Tuesday');
+    });
+
+    it('corto, siempre con el año: nombra un presupuesto', () => {
+      expect(shortDate(day, 'es')).toBe('22 dic 2026');
+      expect(shortDate(day, 'pt')).toContain('2026');
+    });
+
+    it('usa el día de la clínica aunque en UTC ya sea el siguiente', () => {
+      expect(shortDate(new Date('2026-12-23T02:00:00Z'), 'es')).toBe(
+        '22 dic 2026',
+      );
+    });
+
+    it('sin argumentos usa español y la fecha de hoy', () => {
+      expect(longDate(day)).toBe(longDate(day, 'es', new Date()));
+      expect(shortDate(day)).toBe(shortDate(day, 'es'));
+    });
+  });
+
+  it('las frases con datos adentro salen en los tres idiomas', () => {
+    const phrases = [
+      PHRASE.today,
+      PHRASE.quoteOf('12 dic 2026'),
+      PHRASE.planPriceChanges('Bs. 300,00', 'Bs. 250,00'),
+      PHRASE.quoteTotalChanges('Bs. 500,00', 'Bs. 700,00'),
+    ];
+
+    for (const phrase of phrases) {
+      for (const locale of LOCALES) {
+        expect(phrase[locale]).toBeTruthy();
+      }
+    }
+    expect(PHRASE.quoteOf('12 dic 2026').es).toBe('el del 12 dic 2026');
+    expect(PHRASE.planPriceChanges('Bs. 300,00', 'Bs. 250,00').en).toBe(
+      'The quote said Bs. 300,00: it becomes Bs. 250,00.',
+    );
+    expect(PHRASE.quoteTotalChanges('Bs. 500,00', 'Bs. 700,00').pt).toBe(
+      'O total do orçamento passa de Bs. 500,00 para Bs. 700,00.',
+    );
   });
 });

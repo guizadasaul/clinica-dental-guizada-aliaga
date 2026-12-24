@@ -26,6 +26,7 @@ import { QuotesModule } from '../quotes/quotes.module';
 import { ReportsModule } from '../reports/reports.module';
 import { FinancesModule } from '../finances/finances.module';
 import { ReceiptsModule } from '../receipts/receipts.module';
+import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
 import { ActorResolver } from './application/actor-resolver';
 import { ChatController } from './infrastructure/http/chat.controller';
 import { PublicChatController } from './infrastructure/http/public-chat.controller';
@@ -46,6 +47,7 @@ import { CHAT_ACTION_HANDLERS } from './domain/ChatActionHandler';
 import type { ChatActionHandler } from './domain/ChatActionHandler';
 import { ChatActionRepository } from './domain/ChatActionRepository';
 import { APPOINTMENT_ACTION_HANDLERS } from './infrastructure/actions/appointment.handlers';
+import { PLAN_ACTION_HANDLERS } from './infrastructure/actions/plan.handlers';
 import { ChatActionsController } from './infrastructure/http/chat-actions.controller';
 import { PrismaChatActionRepository } from './infrastructure/persistence/prisma-chat-action.repository';
 
@@ -61,7 +63,10 @@ const TOOL_CLASSES = [
  * Lo que se ejecuta al confirmar cada tipo de propuesta; CHAT_ACTION_HANDLERS
  * los junta para ChatActionsService.
  */
-const ACTION_HANDLER_CLASSES = [...APPOINTMENT_ACTION_HANDLERS];
+const ACTION_HANDLER_CLASSES = [
+  ...APPOINTMENT_ACTION_HANDLERS,
+  ...PLAN_ACTION_HANDLERS,
+];
 
 /**
  * Chatbot con LLM + tool calling (épica CLI-81): contrato de dominio
@@ -75,7 +80,8 @@ const ACTION_HANDLER_CLASSES = [...APPOINTMENT_ACTION_HANDLERS];
  * una cuenta (CLI-100) y el webhook de WhatsApp (CLI-101). Chatbot v2
  * (CLI-231): tools del doctor con resumen de paciente y deudores (CLI-234).
  * El asistente que actúa: el doctor propone cambios desde el chat y los
- * confirma en una tarjeta (ChatActionsService + ChatActionsController).
+ * confirma en una tarjeta (ChatActionsService + ChatActionsController):
+ * su agenda, cobros con QR, tratamientos realizados y presupuestos.
  */
 @Module({
   imports: [
@@ -88,6 +94,7 @@ const ACTION_HANDLER_CLASSES = [...APPOINTMENT_ACTION_HANDLERS];
     TreatmentsModule,
     DoctorsModule,
     AppointmentsModule,
+    ExchangeRateModule,
   ],
   controllers: [
     ChatController,

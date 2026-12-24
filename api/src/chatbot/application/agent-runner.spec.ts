@@ -11,7 +11,7 @@ import type {
   ToolExecutionPort,
   ToolExecutionResult,
 } from '../domain/ToolExecution';
-import { AgentRunner } from './agent-runner';
+import { AgentRunner, NO_CARD_YET } from './agent-runner';
 import { fallbackReply } from './fallback-reply';
 import { actionReply, noProposalReply } from './reply-links';
 import {
@@ -588,7 +588,7 @@ describe('AgentRunner', () => {
       'Revisa los datos y confirma.',
       'Listo. Revisa los datos de cada tarjeta y confirma.',
     ])(
-      'si el modelo anuncia una tarjeta que no existe (%p), responde que no la preparó',
+      'si el modelo anuncia una tarjeta que no existe (%p) y, avisado, insiste, responde que no la preparó',
       async (invented) => {
         const llm = new FakeLlmProvider([textResponse(invented)]);
 
@@ -597,8 +597,67 @@ describe('AgentRunner', () => {
         expect(result.reply).toBe(noProposalReply('es'));
         expect(result.attachments).toEqual([]);
         expect(result.errorCode).toBeNull();
+        // Una sola oportunidad más: no se queda pidiéndosela.
+        expect(llm.requests).toHaveLength(2);
       },
     );
+
+    describe('cuando anuncia una tarjeta sin haber llamado a la herramienta', () => {
+      const INVENTED =
+        '[Propuesta: Cobro con QR. Paciente: Ana Rojas. Total: Bs. 450,00.]';
+
+      it('se le avisa y, si entonces la llama, queda la tarjeta', async () => {
+        const llm = new FakeLlmProvider([
+          toolCallResponse({ name: 'get_my_agenda' }),
+          textResponse(INVENTED),
+          toolCallResponse({ name: 'propose_appointment' }),
+        ]);
+
+        const result = await run(llm, proposalPort(), { actor: doctor });
+
+        expect(result.reply).toBe(actionReply('es', 1));
+        expect(result.attachments.map((a) => a.type)).toEqual(['action']);
+        expect(result.toolNames).toEqual([
+          'get_my_agenda',
+          'propose_appointment',
+        ]);
+        // El aviso va al final, después de lo que el modelo había escrito, y
+        // con las herramientas todavía disponibles.
+        expect(llm.requests[2].messages.slice(-2)).toEqual([
+          { role: 'assistant', content: INVENTED },
+          { role: 'user', content: NO_CARD_YET },
+        ]);
+        expect(llm.requests[2].tools).not.toEqual([]);
+        // El aviso no cuenta como una vuelta de herramientas.
+        expect(result.iterations).toBe(2);
+      });
+
+      it('si, avisado, contesta con una pregunta, esa es la respuesta', async () => {
+        const llm = new FakeLlmProvider([
+          textResponse(INVENTED),
+          textResponse('¿Qué tratamiento quieres cobrarle?'),
+        ]);
+
+        const result = await run(llm, proposalPort(), { actor: doctor });
+
+        expect(result.reply).toBe('¿Qué tratamiento quieres cobrarle?');
+        expect(result.attachments).toEqual([]);
+      });
+
+      it('con el límite de vueltas alcanzado no hay segunda oportunidad', async () => {
+        process.env['CHAT_MAX_TOOL_ITERATIONS'] = '1';
+        const llm = new FakeLlmProvider([
+          toolCallResponse({ name: 'get_my_agenda' }),
+          textResponse(INVENTED),
+        ]);
+
+        const result = await run(llm, proposalPort(), { actor: doctor });
+
+        expect(result.reply).toBe(noProposalReply('es'));
+        expect(llm.requests).toHaveLength(2);
+        expect(llm.requests[1].tools).toEqual([]);
+      });
+    });
 
     it('a quien no puede proponer no se le cambia una frase parecida', async () => {
       const llm = new FakeLlmProvider([
@@ -847,6 +906,85 @@ describe('AgentRunner', () => {
 
       expect(result.errorCode).toBe('llm_unavailable');
       expect(result.links).toEqual([]);
+    });
+  });
+
+  describe('un link anunciado sin que haya ninguno', () => {
+    // Lo que contestó en staging a «¿qué citas tengo mañana?».
+    const PHANTOM =
+      'Mañana no tienes citas programadas. Si deseas agendar alguna, puedes hacerlo desde tu panel; el enlace está a continuación.';
+
+    it('saca la frase: el turno no dejó botón ni tarjeta', async () => {
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'get_my_agenda' }),
+        textResponse(PHANTOM),
+      ]);
+
+      const result = await run(llm);
+
+      expect(result.reply).toBe(
+        'Mañana no tienes citas programadas. Si deseas agendar alguna, puedes hacerlo desde tu panel.',
+      );
+      expect(result.links).toEqual([]);
+      expect(result.errorCode).toBeNull();
+    });
+
+    it('si el turno sí dejó un link, la frase queda como la escribió', async () => {
+      const link = {
+        label: 'Abrir la agenda',
+        url: 'http://x/dashboard/agenda',
+      };
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'get_panel_link' }),
+        textResponse(PHANTOM),
+      ]);
+      const tools = toolsPort((call) => ({
+        toolName: call.name,
+        status: 'ok',
+        content: '{}',
+        links: [link],
+        attachments: [],
+      }));
+
+      const result = await run(llm, tools);
+
+      expect(result.reply).toBe(PHANTOM);
+      expect(result.links).toEqual([link]);
+    });
+
+    it('si el turno dejó una tarjeta (el QR), tampoco se toca', async () => {
+      const qr = {
+        type: 'qr_payment' as const,
+        chargeId: 'charge-1',
+        amountBob: 450,
+        imageBase64: 'AAAA',
+        lines: [],
+      };
+      const text = 'Aquí tienes tu QR. Cuando pagues, toca el botón de abajo.';
+      const llm = new FakeLlmProvider([
+        toolCallResponse({ name: 'create_my_qr_payment' }),
+        textResponse(text),
+      ]);
+      const tools = toolsPort((call) => ({
+        toolName: call.name,
+        status: 'ok',
+        content: '{}',
+        links: [],
+        attachments: [qr],
+      }));
+
+      const result = await run(llm, tools);
+
+      expect(result.reply).toBe(text);
+    });
+
+    it('si la respuesta era solo el anuncio, va el fallback y no un mensaje vacío', async () => {
+      const llm = new FakeLlmProvider([textResponse('Te dejo el link abajo.')]);
+
+      const result = await run(llm);
+
+      expect(result.reply).toBe(fallbackReply('es'));
+      expect(result.errorCode).toBe('empty_response');
     });
   });
 });

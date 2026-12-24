@@ -78,6 +78,9 @@ const DOCTOR_PROPOSALS = [
   'propose_appointment',
   'propose_appointment_change',
   'propose_time_block',
+  'propose_qr_charge',
+  'propose_treatment_record',
+  'propose_quote_change',
 ];
 /** Donde no puede proponer: en su lugar, el link a la agenda. */
 const DOCTOR_STAND_IN = ['agenda_change_link'];
@@ -152,6 +155,12 @@ describe('ChatbotModule', () => {
   // sin ella, al pedir un cambio el modelo buscaba horarios y decía que había
   // agendado. Medido: 6151 con el número del perfil y 7582 con la identidad
   // comprobada. Cuando propone no la recibe, y sigue en 9848.
+  //
+  // Asistente del doctor (parte 2): 3 propuestas más en el panel (cobrar con
+  // QR, registrar un tratamiento y cambiar el presupuesto). Medido tras
+  // recortar sus descripciones: 12714 cuando propone → tope 13350. Donde solo
+  // consulta no cambia nada (7573 y 6142). Con askedAmount en el cobro (el
+  // monto que dijo el doctor, solo para compararlo): 12856, mismo tope.
   it.each<[string, ChatActor, ToolContext, boolean, number]>([
     ['un visitante', ANONYMOUS, WEB_PUBLIC, false, 2100],
     ['un paciente', PATIENT, WEB_SESSION, true, 4900],
@@ -165,7 +174,7 @@ describe('ChatbotModule', () => {
     ],
     ['el doctor por WhatsApp vinculado', DOCTOR, WHATSAPP_LINKED, true, 7950],
     ['el doctor en el panel, solo consultas', DOCTOR, WEB_SESSION, false, 7950],
-    ['el doctor en el panel, con propuestas', DOCTOR, WEB_SESSION, true, 10350],
+    ['el doctor en el panel, con propuestas', DOCTOR, WEB_SESSION, true, 13350],
   ])(
     'las definiciones de tools de %s no superan su tope de caracteres',
     (_who, actor, context, actionsEnabled, maxChars) => {

@@ -21,8 +21,10 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { ChatbotService, type ChatMode } from '../../services/chatbot.service';
-import { ChatActionEvents } from '../../services/chat-action-events.service';
+import { ChatActionEvents, QR_CHARGE_PAID } from '../../services/chat-action-events.service';
+import { FinancesService } from '../../../finances/services/finances.service';
 import { QuotesService } from '../../../quotes/services/quotes.service';
+import { formatAmount } from '../../../../shared/utils/money.util';
 import type {
   ChatActionOutcome,
   ChatActionProposal,
@@ -56,13 +58,51 @@ interface TextSegment {
 
 /**
  * Estado de la tarjeta del QR (CLI-237). `waiting`: el banco todavía no
- * acreditó el pago cuando el paciente presionó "Ya pagué".
+ * acreditó el pago cuando se presionó "Ya pagué" o "Verificar pago".
  */
 type QrState = 'pending' | 'busy' | 'waiting' | 'paid' | 'cancelled' | 'error';
 
 interface QrCard {
   payment: ChatQrPayment;
   state: QrState;
+}
+
+/** Los textos de la tarjeta del QR (claves de i18n), según quién lo generó. */
+interface QrTexts {
+  title: string;
+  hint: string;
+  /** Una regla que quien paga tiene que ver junto al QR, o null. */
+  rule: string | null;
+  check: string;
+  cancel: string;
+  stillPending: string;
+  paidMessage: string;
+}
+
+/** El QR que pidió el paciente: lo paga él mismo. */
+const PATIENT_QR_TEXTS: QrTexts = {
+  title: 'chatbot.qr.title',
+  hint: 'chatbot.qr.expires',
+  rule: null,
+  check: 'chatbot.qr.check',
+  cancel: 'chatbot.qr.cancel',
+  stillPending: 'chatbot.qr.stillPending',
+  paidMessage: 'chatbot.qr.paidMessage',
+};
+
+/** El QR que generó el doctor: se lo muestra al paciente y verifica el pago. */
+const DOCTOR_QR_TEXTS: QrTexts = {
+  title: 'chatbot.qr.doctor.title',
+  hint: 'chatbot.qr.doctor.expires',
+  rule: 'chatbot.qr.doctor.noRefund',
+  check: 'chatbot.qr.doctor.check',
+  cancel: 'chatbot.qr.doctor.cancel',
+  stillPending: 'chatbot.qr.doctor.stillPending',
+  paidMessage: 'chatbot.qr.doctor.paidMessage',
+};
+
+function isDoctorQr(payment: ChatQrPayment): boolean {
+  return payment.origin === 'doctor';
 }
 
 interface ChatEntry {
@@ -92,11 +132,16 @@ const DOCTOR_SUGGESTIONS: readonly Suggestion[] = [
   { key: 'chatbot.suggestions.debts' },
   { key: 'chatbot.suggestions.payments' },
 ];
-/** Agendar pide paciente, día y hora: enviar el atajo solo gastaría una vuelta. */
-const SCHEDULE_SUGGESTION: Suggestion = {
-  key: 'chatbot.suggestions.schedule',
-  draftKey: 'chatbot.suggestions.scheduleDraft',
-};
+/**
+ * Lo que el asistente puede dejar listo para confirmar. Cada uno pide al menos
+ * el paciente: enviar el atajo solo gastaría una vuelta, así que deja la frase
+ * empezada.
+ */
+const ACTION_SUGGESTIONS: readonly Suggestion[] = [
+  { key: 'chatbot.suggestions.schedule', draftKey: 'chatbot.suggestions.scheduleDraft' },
+  { key: 'chatbot.suggestions.charge', draftKey: 'chatbot.suggestions.chargeDraft' },
+  { key: 'chatbot.suggestions.record', draftKey: 'chatbot.suggestions.recordDraft' },
+];
 
 type ActionPatch = Partial<Omit<ChatActionCardState, 'proposal'>>;
 
@@ -171,6 +216,7 @@ export class ChatWidgetComponent {
   private readonly chatbot = inject(ChatbotService);
   private readonly actionEvents = inject(ChatActionEvents);
   private readonly quotes = inject(QuotesService);
+  private readonly finances = inject(FinancesService);
   private readonly auth = inject(AuthService);
   private readonly translate = inject(TranslateService);
   private readonly router = inject(Router);
@@ -223,7 +269,7 @@ export class ChatWidgetComponent {
       return [];
     }
     return this.actionsEnabled()
-      ? [...DOCTOR_SUGGESTIONS, SCHEDULE_SUGGESTION]
+      ? [...DOCTOR_SUGGESTIONS, ...ACTION_SUGGESTIONS]
       : DOCTOR_SUGGESTIONS;
   });
 
@@ -418,16 +464,20 @@ export class ChatWidgetComponent {
     void this.router.navigateByUrl(`${target.pathname}${target.search}${target.hash}`);
   }
 
-  /** "Ya pagué": le pregunta al banco (vía la API) si el QR se pagó. */
+  /** "Ya pagué" o "Verificar pago": le pregunta al banco (vía la API) si el QR se pagó. */
   protected async checkQr(entryId: number): Promise<void> {
     const card = this.qrOf(entryId);
     if (!card || card.state === 'busy') return;
     this.setQrState(entryId, 'busy');
+    const { chargeId } = card.payment;
     try {
-      const result = await firstValueFrom(this.quotes.verifyMyQrCharge(card.payment.chargeId));
+      const result = await firstValueFrom(
+        isDoctorQr(card.payment)
+          ? this.finances.verifyQrCharge(chargeId)
+          : this.quotes.verifyMyQrCharge(chargeId),
+      );
       if (result.status === 'paid') {
-        this.setQrState(entryId, 'paid');
-        this.pushNotice('chatbot.qr.paidMessage', { amount: card.payment.amountBob });
+        this.markQrPaid(entryId, card);
       } else {
         this.setQrState(entryId, result.status === 'cancelled' ? 'cancelled' : 'waiting');
       }
@@ -441,11 +491,17 @@ export class ChatWidgetComponent {
     const card = this.qrOf(entryId);
     if (!card || card.state === 'busy') return;
     this.setQrState(entryId, 'busy');
+    const { chargeId } = card.payment;
     try {
-      const result = await firstValueFrom(this.quotes.cancelMyQrCharge(card.payment.chargeId));
-      this.setQrState(entryId, result.status === 'paid' ? 'paid' : 'cancelled');
+      const result = await firstValueFrom(
+        isDoctorQr(card.payment)
+          ? this.finances.cancelQrCharge(chargeId)
+          : this.quotes.cancelMyQrCharge(chargeId),
+      );
       if (result.status === 'paid') {
-        this.pushNotice('chatbot.qr.paidMessage', { amount: card.payment.amountBob });
+        this.markQrPaid(entryId, card);
+      } else {
+        this.setQrState(entryId, 'cancelled');
       }
     } catch {
       this.setQrState(entryId, 'error');
@@ -454,6 +510,30 @@ export class ChatWidgetComponent {
 
   protected qrImage(card: QrCard): string {
     return `data:image/png;base64,${card.payment.imageBase64}`;
+  }
+
+  /** Los textos de la tarjeta: los del doctor o los del paciente. */
+  protected qrTexts(card: QrCard): QrTexts {
+    return isDoctorQr(card.payment) ? DOCTOR_QR_TEXTS : PATIENT_QR_TEXTS;
+  }
+
+  /** Un monto como en el resto del sistema: «1.250,00». */
+  protected amount(value: number): string {
+    return formatAmount(value);
+  }
+
+  /** El monto y, en el QR del doctor, a quién se le cobra. */
+  protected qrParams(card: QrCard): Record<string, unknown> {
+    return { amount: formatAmount(card.payment.amountBob), payer: card.payment.payer ?? '' };
+  }
+
+  private markQrPaid(entryId: number, card: QrCard): void {
+    this.setQrState(entryId, 'paid');
+    this.pushNotice(this.qrTexts(card).paidMessage, this.qrParams(card));
+    if (isDoctorQr(card.payment)) {
+      // El saldo del paciente cambió: Finanzas y su ficha vuelven a cargar.
+      this.actionEvents.notifySettled(QR_CHARGE_PAID);
+    }
   }
 
   private qrOf(entryId: number): QrCard | null {
@@ -480,8 +560,10 @@ export class ChatWidgetComponent {
       case 'done':
       case 'failed':
         this.patchAction(entryId, { status: outcome.status, ...settled }, outcome.links);
-        // La pantalla de atrás (la agenda) vuelve a cargar: o cambió recién, o
-        // no se pudo guardar porque lo que mostraba ya estaba viejo.
+        // Lo que la acción dejó para usar ahora: el QR del cobro.
+        this.pushAttachments(outcome.attachments ?? []);
+        // La pantalla de atrás (la agenda, Finanzas) vuelve a cargar: o cambió
+        // recién, o no se pudo guardar porque lo que mostraba ya estaba viejo.
         this.actionEvents.notifySettled(kind);
         break;
       case 'expired':
@@ -498,6 +580,17 @@ export class ChatWidgetComponent {
         break;
       default:
         this.patchAction(entryId, { status: 'pending', ...settled });
+    }
+  }
+
+  /**
+   * Entran como lo más nuevo del chat, igual que cualquier respuesta: así
+   * quedan a la vista aunque la tarjeta confirmada estuviera más arriba.
+   */
+  private pushAttachments(attachments: ChatAttachment[]): void {
+    const entries = attachments.flatMap((attachment) => this.attachmentEntries(attachment));
+    if (entries.length > 0) {
+      this.messages.update((list) => [...list, ...entries]);
     }
   }
 

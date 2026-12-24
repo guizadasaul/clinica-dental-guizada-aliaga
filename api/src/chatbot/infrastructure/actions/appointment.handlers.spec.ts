@@ -104,13 +104,16 @@ describe('manejadores de las propuestas sobre la agenda', () => {
     });
   });
 
-  it('hay un manejador por cada tipo de propuesta', () => {
+  it('hay un manejador por cada tipo de propuesta sobre la agenda', () => {
     const kinds = APPOINTMENT_ACTION_HANDLERS.map(
       (Handler) => new Handler(appointments).kind,
     );
 
     expect(kinds.toSorted((a, b) => a.localeCompare(b))).toEqual(
-      [...CHAT_ACTION_KINDS].toSorted((a, b) => a.localeCompare(b)),
+      CHAT_ACTION_KINDS.filter(
+        (kind) =>
+          kind.startsWith('appointment_') || kind.startsWith('time_block_'),
+      ).toSorted((a, b) => a.localeCompare(b)),
     );
   });
 

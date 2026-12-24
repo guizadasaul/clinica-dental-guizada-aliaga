@@ -58,9 +58,9 @@ export function actionReply(
 export const PROPOSAL_NOTE_PREFIX = '[Propuesta:';
 
 const NO_PROPOSAL_REPLIES: Record<ChatLocale, string> = {
-  es: 'No llegué a preparar la propuesta. Dime otra vez qué quieres hacer, con el paciente, el día y la hora.',
-  en: "I couldn't prepare the proposal. Tell me again what you want to do, with the patient, the day and the time.",
-  pt: 'Não consegui preparar a proposta. Diga de novo o que você quer fazer, com o paciente, o dia e a hora.',
+  es: 'No llegué a preparar la propuesta. Dime otra vez qué quieres hacer, con los datos completos.',
+  en: "I couldn't prepare the proposal. Tell me again what you want to do, with all the details.",
+  pt: 'Não consegui preparar a proposta. Diga de novo o que você quer fazer, com os dados completos.',
 };
 
 /**
@@ -130,6 +130,137 @@ export function removeUrls(text: string): string {
     )
     .join('\n')
     .trim();
+}
+
+/** Con qué palabras nombra el modelo un link o un botón del sistema. */
+const LINK_WORDS: ReadonlySet<string> = new Set([
+  'link',
+  'links',
+  'enlace',
+  'enlaces',
+  'boton',
+  'botones',
+  'button',
+  'buttons',
+  'botao',
+  'botoes',
+]);
+
+/** Con qué dice que ese link va junto a la respuesta (sin tildes ni mayúsculas). */
+const POINTS_AT_REPLY: readonly string[] = [
+  'abajo',
+  'debajo',
+  'a continuacion',
+  'aqui tienes',
+  'aqui esta',
+  'aqui estan',
+  'te dejo',
+  'te lo dejo',
+  'te los dejo',
+  'below',
+  'here is',
+  'here are',
+  'abaixo',
+  'a seguir',
+  'deixo',
+];
+
+/** Después de estas, un punto no cierra la frase («la Dra. Lucía», «Bs. 450»). */
+const ABBREVIATIONS: ReadonlySet<string> = new Set([
+  'dr',
+  'dra',
+  'sr',
+  'sra',
+  'srta',
+  'av',
+  'bs',
+  'lic',
+  'tel',
+  'nro',
+]);
+
+const CLAUSE_ENDS = '.!?;';
+
+/** Las palabras del texto, sin tildes ni mayúsculas. */
+function foldedWords(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+}
+
+/** true si la frase dice que un link o un botón acompaña la respuesta. */
+function announcesLink(clause: string): boolean {
+  const words = foldedWords(clause);
+  if (!words.some((word) => LINK_WORDS.has(word))) return false;
+  const padded = ` ${words.join(' ')} `;
+  return POINTS_AT_REPLY.some((phrase) => padded.includes(` ${phrase} `));
+}
+
+/** true si en `index` termina una frase (o una parte, tras un punto y coma). */
+function isClauseEnd(line: string, index: number): boolean {
+  if (!CLAUSE_ENDS.includes(line[index]) || line[index + 1] !== ' ') {
+    return false;
+  }
+  if (line[index] !== '.') return true;
+  // La palabra pegada al punto: en «Bs. 450.» el segundo punto sí cierra.
+  const before = line.slice(0, index).split(' ').at(-1) ?? '';
+  const next = line
+    .slice(index + 1)
+    .trimStart()
+    .charAt(0);
+  return (
+    !ABBREVIATIONS.has(before.toLowerCase()) && !(next >= '0' && next <= '9')
+  );
+}
+
+function clausesOf(line: string): string[] {
+  const clauses: string[] = [];
+  let start = 0;
+  for (let index = 0; index < line.length; index++) {
+    if (isClauseEnd(line, index)) {
+      clauses.push(line.slice(start, index + 1));
+      start = index + 1;
+    }
+  }
+  if (start < line.length) clauses.push(line.slice(start));
+  return clauses;
+}
+
+function lineWithoutAnnouncements(line: string): string {
+  const kept: string[] = [];
+  for (const clause of clausesOf(line)) {
+    if (!announcesLink(clause)) {
+      kept.push(clause);
+      continue;
+    }
+    // «…desde tu panel; el link está abajo.» queda en «…desde tu panel.»
+    const previous = kept.at(-1);
+    if (previous?.endsWith(';')) {
+      kept[kept.length - 1] = `${previous.slice(0, -1)}.`;
+    }
+  }
+  return kept.join('').trim();
+}
+
+/**
+ * Saca del texto las frases que anuncian un link o un botón («te dejo el
+ * link abajo»). Se usa solo cuando la respuesta NO lleva ninguno: en staging
+ * y en los evals el modelo cerró así una consulta sin haber pedido el link.
+ * Lineal en el largo del texto.
+ */
+export function withoutLinkAnnouncements(text: string): string {
+  const lines: string[] = [];
+  for (const line of text.split('\n')) {
+    const cleaned = lineWithoutAnnouncements(line);
+    // Una línea que era solo el anuncio desaparece, y no deja dos renglones
+    // en blanco seguidos donde estaba.
+    const repeatsBlank = !cleaned && lines.at(-1) === '';
+    if ((cleaned || !line.trim()) && !repeatsBlank) lines.push(cleaned);
+  }
+  return lines.join('\n').trim();
 }
 
 /** Une listas de links sin repetir URLs, en el orden en que llegaron. */

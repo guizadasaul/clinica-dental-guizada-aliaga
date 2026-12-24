@@ -26,6 +26,10 @@ import { PaginationComponent, PAGE_SIZE } from '../../../../shared/ui/pagination
 import { clampPage, pageSlice } from '../../../../shared/utils/pagination.util';
 import { PatientDeleteDialogComponent } from '../patient-delete-dialog/patient-delete-dialog';
 import { FinancesService } from '../../../finances/services/finances.service';
+import {
+  changesPatientAccount,
+  onAssistantAction,
+} from '../../../chatbot/services/chat-action-events.service';
 import { telHref } from '../../../../shared/utils/contact-links.util';
 
 /** Lo que la lista deja en la URL para volver a ella tal como estaba. */
@@ -123,6 +127,12 @@ export class PatientsListComponent implements OnInit {
       },
       { allowSignalWrites: true },
     );
+    // El asistente cobró o registró algo desde el chat: cambió lo que debe alguien.
+    onAssistantAction(changesPatientAccount, () => {
+      if (!this.readOnly()) {
+        void this.loadBalances();
+      }
+    });
   }
 
   ngOnInit(): void {

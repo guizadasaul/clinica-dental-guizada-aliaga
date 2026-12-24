@@ -5,8 +5,9 @@ export interface ChatLink {
 }
 
 /**
- * QR de pago que generó el asistente para el paciente (CLI-236). Lo arma el
- * backend, nunca el modelo: la imagen y el chargeId no pasan por el LLM.
+ * QR de pago que generó el asistente: el que pide el paciente (CLI-236) o el
+ * que genera el doctor al confirmar un cobro. Lo arma el backend, nunca el
+ * modelo: la imagen y el chargeId no pasan por el LLM.
  */
 export interface ChatQrPayment {
   type: 'qr_payment';
@@ -15,6 +16,13 @@ export interface ChatQrPayment {
   /** PNG en base64. */
   imageBase64: string;
   lines: { treatment: string; amountBob: number }[];
+  /**
+   * Quién lo generó. El del doctor se verifica y se anula con Finanzas; el
+   * del paciente (o si falta), con sus propios endpoints.
+   */
+  origin?: 'patient' | 'doctor';
+  /** A quién se le cobra: solo en el QR del doctor. */
+  payer?: string;
 }
 
 /** Una fila de la tarjeta de una propuesta: etiqueta y valor listos para mostrar. */
@@ -54,6 +62,8 @@ export interface ChatActionOutcome {
   /** Ya en el idioma del doctor: «Cita agendada: …» o el motivo por el que no se guardó. */
   message: string;
   links: ChatLink[];
+  /** Lo que queda a la vista después de confirmar: el QR de un cobro. */
+  attachments?: ChatAttachment[];
 }
 
 /** GET /chat/actions: lo que el chat del doctor pide al cargar. */

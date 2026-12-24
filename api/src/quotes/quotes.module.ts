@@ -43,6 +43,7 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
   ],
   // QuotesService lo usan las tools del paciente del chatbot (CLI-91).
   // QuoteRepository lo usa FinancesService para los cobros con QR (CLI-159).
-  exports: [QuotesService, QuoteRepository],
+  // TreatmentPlanService: el asistente del doctor registra tratamientos con él.
+  exports: [QuotesService, QuoteRepository, TreatmentPlanService],
 })
 export class QuotesModule {}
