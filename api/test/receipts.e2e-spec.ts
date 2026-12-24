@@ -5,6 +5,8 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
 import { AccessTokenVerifier } from '../src/auth/domain/AccessTokenVerifier';
+import { UserRepository } from '../src/auth/domain/UserRepository';
+import { UserRole } from '../src/auth/domain/value-objects/UserRole';
 import { PaymentGateway } from '../src/payments/domain/PaymentGateway';
 import { ReceiptBackfillService } from '../src/receipts/application/receipt-backfill.service';
 import { ReceiptRepository } from '../src/receipts/domain/ReceiptRepository';
@@ -85,7 +87,7 @@ describe('Recibos (e2e)', () => {
 
   async function createUser(
     key: string,
-    role: 'patient' | 'odontologist' | 'admin',
+    role: 'patient' | 'odontologist',
     displayName: string,
   ): Promise<string> {
     const authUserId = randomUUID();
@@ -99,6 +101,24 @@ describe('Recibos (e2e)', () => {
     });
     verifier.register(`token-receipts-${key}`, authUserId);
     return user.id;
+  }
+
+  /**
+   * La base admite un solo administrador (idx_one_admin_user) y otra suite ya
+   * crea el suyo: acá es un doctor al que el guard ve como administrador.
+   */
+  async function createAdmin(): Promise<void> {
+    const id = await createUser('admin', 'odontologist', 'Admin');
+    const users = app.get<UserRepository>(UserRepository);
+    const find = users.findByAuthUserId.bind(
+      users,
+    ) as UserRepository['findByAuthUserId'];
+    jest.spyOn(users, 'findByAuthUserId').mockImplementation(async (uid) => {
+      const user = await find(uid);
+      return user?.id === id
+        ? Object.assign(user, { role: UserRole.ADMIN })
+        : user;
+    });
   }
 
   /** Un presupuesto con una línea suelta, por ese monto. */
@@ -174,7 +194,7 @@ describe('Recibos (e2e)', () => {
     await cleanup();
 
     await createUser('doctor', 'odontologist', 'Dra. Prueba Recibos');
-    await createUser('admin', 'admin', 'Admin');
+    await createAdmin();
     const category = await prisma.treatment_categories.create({
       data: {
         code: CATEGORY_CODE,
@@ -497,13 +517,16 @@ describe('Recibos (e2e)', () => {
     });
 
     it('dos doctores cobrando a la vez nunca reciben el mismo', async () => {
-      const quote = await createQuote(patientId, 500, null);
-      const payments = await Promise.all(
-        Array.from({ length: 12 }, () =>
-          prisma.payments.create({ data: { quote_id: quote, amount: 1 } }),
-        ),
-      );
-      expect(new Set(payments.map((p) => p.receipt_number)).size).toBe(12);
+      const quotes: { id: string; key: string }[] = [];
+      for (let i = 0; i < 4; i++) {
+        const id = await createQuote(patientId, 90, null);
+        const res = await http().get(`/quotes/${id}`).set(as('doctor'));
+        quotes.push({ id, key: (res.body as QuoteBody).lines[0].key });
+      }
+
+      const payments = await Promise.all(quotes.map((q) => pay(q.id, [q.key])));
+
+      expect(new Set(payments.map((p) => p.receiptNumber)).size).toBe(4);
     });
 
     it('es solo del administrador, y pide un número entero de 1 a 999999', async () => {
