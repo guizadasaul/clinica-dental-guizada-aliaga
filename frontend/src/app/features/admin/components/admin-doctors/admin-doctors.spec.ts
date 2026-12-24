@@ -8,7 +8,7 @@ import { of, throwError } from 'rxjs';
 import { AdminDoctorsComponent } from './admin-doctors';
 import { AdminDoctorsService } from '../../services/admin-doctors.service';
 import { ToastService } from '../../../../shared/services/toast.service';
-import { UNSAVED_CHANGES_MESSAGE } from '../../../../core/guards/unsaved-changes.guard';
+import { UNSAVED_CHANGES_MESSAGE, unsavedChangesGuard } from '../../../../core/guards/unsaved-changes.guard';
 import type { AdminDoctorSummary } from '../../models/admin-doctor.model';
 import { doctorDetail, doctorSummary } from '../../testing/admin-doctor.fixtures';
 
@@ -44,7 +44,12 @@ async function setup(url = LIST_URL, doctors: AdminDoctorSummary[] = [ACTIVE, PE
     providers: [
       provideRouter(
         [
-          { path: 'dashboard/doctores', component: AdminDoctorsComponent },
+          {
+            path: 'dashboard/doctores',
+            component: AdminDoctorsComponent,
+            canDeactivate: [unsavedChangesGuard],
+            runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+          },
           { path: 'dashboard/agenda', component: BlankComponent },
         ],
         withComponentInputBinding(),
@@ -218,23 +223,45 @@ describe('AdminDoctorsComponent', () => {
       expect(root.querySelector('app-admin-doctor-invite-panel')?.textContent).toContain('Dra. Eva Luna');
     });
 
-    it('lo escrito se conserva al salir con Atrás, y «Volver» pregunta antes de perderlo', async () => {
+    it('salir con lo escrito pregunta una sola vez, por «Volver» o por Atrás', async () => {
       const { el, type, click, link, router, settle, component } = await setup(`${LIST_URL}?vista=nuevo`);
+      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
       type('#doctor-first-name', 'Eva');
       await settle();
       expect(component().hasUnsavedChanges()).toBe(true);
 
+      await click(link('Volver a doctores'));
       await router.navigateByUrl(LIST_URL);
       await settle();
-      expect(component().hasUnsavedChanges()).toBe(false);
-      await click(link('Nuevo doctor'));
+      expect(confirm.mock.calls).toEqual([[UNSAVED_CHANGES_MESSAGE], [UNSAVED_CHANGES_MESSAGE]]);
+      expect(router.url).toContain('vista=nuevo');
       expect(el<HTMLInputElement>('#doctor-first-name').value).toBe('Eva');
 
-      const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
-      await click(link('Volver a doctores'));
-      expect(confirm).toHaveBeenCalledWith(UNSAVED_CHANGES_MESSAGE);
-      expect(router.url).toContain('vista=nuevo');
+      confirm.mockReturnValue(true);
+      confirm.mockClear();
+      await router.navigateByUrl(LIST_URL);
+      await settle();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      await click(link('Nuevo doctor'));
+      expect(el<HTMLInputElement>('#doctor-first-name').value).toBe('');
     });
+  });
+
+  it('con una fila de la ficha a medio cambiar, Atrás y «Volver» preguntan una sola vez', async () => {
+    const { root, type, click, link, router, settle } = await setup(`${LIST_URL}?vista=editar&doctor=doctor-1`);
+    const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+    await click(root.querySelector<HTMLElement>('[data-toggle="email"]')!);
+    type('#email', 'otro@example.com');
+
+    await router.navigateByUrl(LIST_URL);
+    await settle();
+    expect(router.url).toContain('vista=editar');
+
+    confirm.mockReturnValue(true);
+    confirm.mockClear();
+    await click(link('Volver a doctores'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(router.url).toBe(LIST_URL);
   });
 
   describe('invitación', () => {

@@ -23,6 +23,9 @@ export const adminRoutes: Routes = [
     title: 'Doctores',
     data: { page: true },
     canDeactivate: [unsavedChangesGuard],
+    // La lista, la ficha y el alta son la misma ruta con otra ?vista=: así el
+    // Atrás del navegador también pregunta antes de perder lo escrito.
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
     loadComponent: () =>
       import('../../admin/components/admin-doctors/admin-doctors').then((c) => c.AdminDoctorsComponent),
   },

@@ -162,8 +162,16 @@ export class AdminDoctorFileComponent implements HasUnsavedChanges {
     }
   }
 
+  /** Al aceptar, la fila se cierra: la guarda de la ruta no vuelve a preguntar. */
   private mayDiscard(): boolean {
-    return !this.hasUnsavedChanges() || globalThis.confirm(UNSAVED_CHANGES_MESSAGE);
+    if (!this.hasUnsavedChanges()) {
+      return true;
+    }
+    const accepted = globalThis.confirm(UNSAVED_CHANGES_MESSAGE);
+    if (accepted) {
+      this.rows()?.discard();
+    }
+    return accepted;
   }
 
   private apply(doctor: AdminDoctorDetail): void {

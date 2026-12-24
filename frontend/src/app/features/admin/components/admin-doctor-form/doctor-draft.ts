@@ -10,10 +10,7 @@ export type DoctorTitle = 'Dr.' | 'Dra.';
 
 const SPECIALTY_MAX_LENGTH = 150;
 
-/**
- * Lo escrito en «Nuevo doctor». Vive en la pantalla de Doctores, no en el
- * formulario: si se sale con Atrás y se vuelve, sigue ahí.
- */
+/** Lo escrito en «Nuevo doctor». Vive en la pantalla de Doctores, que pregunta antes de perderlo. */
 export class DoctorDraft {
   readonly firstName = field<string>('', (v) => personNameError(v, 'El nombre', true));
   readonly lastNamePaternal = field<string>('', (v) => personNameError(v, 'El apellido paterno', true));

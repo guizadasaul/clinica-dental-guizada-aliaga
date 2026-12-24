@@ -97,7 +97,7 @@ export class AdminDoctorsComponent implements OnInit, HasUnsavedChanges {
   });
   protected readonly inviting = computed(() => this.doctors()?.find((d) => d.id === this.doctor()) ?? null);
 
-  /** Lo escrito en «Nuevo doctor»: se conserva si se sale con Atrás y se vuelve. */
+  /** Lo escrito en «Nuevo doctor»; al salir de esa pantalla se descarta (antes pregunta la guarda). */
   protected readonly draft = new DoctorDraft();
   private readonly file = viewChild(AdminDoctorFileComponent);
 
@@ -121,6 +121,9 @@ export class AdminDoctorsComponent implements OnInit, HasUnsavedChanges {
             replaceUrl: true,
           });
           return;
+        }
+        if (this.lastScreen === 'create' && screen !== 'create') {
+          this.draft.reset();
         }
         this.openedHere = screen !== 'list' && (this.openedHere || this.lastScreen === 'list');
         this.lastScreen = screen;
