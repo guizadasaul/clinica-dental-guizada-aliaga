@@ -3,8 +3,8 @@ import { Component, ChangeDetectionStrategy, computed, input } from '@angular/co
 type DeltaTrend = 'up' | 'down' | 'flat';
 
 /**
- * Tarjeta de un indicador con su variación contra el período anterior.
- * Presentacional: el valor llega ya formateado (Bs., %, conteo).
+ * Un indicador con su variación contra el período anterior. Plano: los separa
+ * la grilla de la página. El valor llega ya formateado (Bs., %, conteo).
  */
 @Component({
   selector: 'app-kpi-card',
@@ -16,12 +16,11 @@ type DeltaTrend = 'up' | 'down' | 'flat';
 export class KpiCardComponent {
   readonly label = input.required<string>();
   readonly value = input.required<string>();
-  readonly icon = input.required<string>();
   /** Variación porcentual; null = sin comparación (no se muestra o no hay base). */
   readonly delta = input<number | null>(null);
   /** true cuando que el número baje es lo bueno (ej. canceladas). */
   readonly lowerIsBetter = input(false);
-  /** Texto bajo el valor cuando no hay variación que mostrar (por defecto, que no hay con qué comparar). */
+  /** Texto bajo el valor cuando no hay variación que mostrar. */
   readonly hint = input<string | null>(null);
 
   protected readonly trend = computed<DeltaTrend | null>(() => {

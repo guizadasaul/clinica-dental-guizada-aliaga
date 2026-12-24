@@ -212,11 +212,14 @@ describe('ReportsPageComponent', () => {
     expect(cards[5]).toContain('-50%');
   });
 
-  it('el operativo muestra los gráficos de citas, estados, ocupación y tratamientos', async () => {
+  it('el operativo muestra los gráficos de citas, ocupación y tratamientos', async () => {
     const { fixture, root } = setup();
     await settle(fixture);
 
-    expect(chartOptions(fixture)).toHaveLength(4);
+    expect(chartOptions(fixture)).toHaveLength(3);
+    // La cuenta de cada estado va en la leyenda de las barras, no en otro gráfico.
+    const legend = [...root.querySelectorAll('.reports-page__legend li')].map((l) => l.textContent?.replace(/\s+/g, ' ').trim());
+    expect(legend).toEqual(['Confirmadas 1', 'Atendidas 3', 'Canceladas 2', 'No asistió 2']);
     expect(root.textContent).toContain('Citas por día');
     expect(root.textContent).toContain('Tratamientos más realizados');
   });

@@ -6,7 +6,6 @@ import {
   financialByDoctorOption,
   formatMoney,
   occupancyOption,
-  statusDonutOption,
   statusTotals,
   topTreatmentsOption,
 } from './report-charts';
@@ -66,21 +65,12 @@ describe('opciones de los gráficos', () => {
     expect(series[3].data).toEqual([0]);
   });
 
-  it('anillo de estados: suma por estado y omite los que están en cero', () => {
+  it('totales por estado: suma los doctores, y deja en cero lo que no hubo', () => {
     const totals = statusTotals([
       doctorRow('A', 0, { confirmed: 2, cancelled: 1 }),
       doctorRow('B', 0, { confirmed: 1 }),
     ]);
     expect(totals).toEqual({ confirmed: 3, attended: 0, cancelled: 1, no_show: 0 });
-    const option = statusDonutOption(totals);
-    const data = seriesOf(option)[0].data as { name: string; value: number }[];
-    expect(data.map((d) => [d.name, d.value])).toEqual([
-      ['Confirmadas', 3],
-      ['Canceladas', 1],
-    ]);
-    // El centro suma lo mismo que los trozos: 3 confirmadas + 1 cancelada.
-    const center = (seriesOf(option)[0] as unknown as { label: { formatter: string } }).label;
-    expect(center.formatter).toContain('{value|4}');
   });
 
   it('en el celular, más de 31 días se agrupan por semana', () => {

@@ -1,39 +1,27 @@
 <div class="admin">
-  <header class="admin__header">
-    <h1 class="admin__title">{{ greeting() }}, {{ firstName() }}</h1>
-  </header>
-
-  <!-- Lo que espera una decisión del administrador -->
-  <section class="admin__review" aria-labelledby="admin-review-title">
-    <h2 id="admin-review-title" class="section-title">Para revisar</h2>
-    @if (allClear()) {
-      <p class="admin__clear">
-        <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-        Nada pendiente: no hay comentarios por revisar ni doctores sin registrarse.
-      </p>
+  <header class="admin__head">
+    <p class="admin__hello">{{ hello() }}</p>
+    @if (headline(); as title) {
+      <h1 class="admin__title">
+        {{ title.lead }}
+        @if (title.rest) {
+          <span class="admin__title-rest">{{ title.rest }}</span>
+        }
+      </h1>
+      @if (title.actions.length > 0) {
+        <div class="admin__actions">
+          @for (action of title.actions; track action.route) {
+            <a class="admin__link" [routerLink]="action.route" [queryParams]="action.queryParams">{{ action.label }}</a>
+          }
+        </div>
+      }
     } @else {
-      <ul class="admin__review-list">
-        <li>
-          <a class="admin__review-item" routerLink="/dashboard/comentarios">
-            <span class="admin__review-count">{{ pendingComments() ?? '—' }}</span>
-            <span class="admin__review-label">
-              {{ pendingComments() === 1 ? 'comentario por revisar' : 'comentarios por revisar' }}
-            </span>
-            <span class="material-symbols-outlined admin__review-go" aria-hidden="true">chevron_right</span>
-          </a>
-        </li>
-        <li>
-          <a class="admin__review-item" routerLink="/dashboard/doctores">
-            <span class="admin__review-count">{{ pendingDoctors() ?? '—' }}</span>
-            <span class="admin__review-label">
-              {{ pendingDoctors() === 1 ? 'doctor sin registrarse' : 'doctores sin registrarse' }}
-            </span>
-            <span class="material-symbols-outlined admin__review-go" aria-hidden="true">chevron_right</span>
-          </a>
-        </li>
-      </ul>
+      <h1 class="admin__title admin__title--loading" aria-busy="true">
+        <span class="visually-hidden">Inicio</span>
+        <span class="admin__title-bar" aria-hidden="true"></span>
+      </h1>
     }
-  </section>
+  </header>
 
   <app-reports-page [embedded]="true" [initialFilters]="reportFilters()" (filtersChange)="rememberFilters($event)" />
 </div>

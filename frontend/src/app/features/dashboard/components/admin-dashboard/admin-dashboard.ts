@@ -5,13 +5,16 @@ import { catchError, map, of } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { ReportsPageComponent, type ReportFilters } from '../../../reports/components/reports-page/reports-page';
 import { AdminDoctorsService } from '../../../admin/services/admin-doctors.service';
+import { doctorStatus } from '../../../admin/utils/doctor-status';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
+import { adminHeadline } from '../../utils/admin-headline';
+import { firstNameOf, helloLine } from '../../utils/panel-text';
 
 /**
- * Inicio del administrador: lo que espera una decisión suya ("Para revisar")
- * y, debajo, los reportes completos. Antes el inicio repetía los seis números
- * de Reportes y no ofrecía nada para hacer; ahora son una sola pantalla.
- * Los filtros de los reportes van en la URL.
+ * Inicio del administrador, con la misma forma que el del doctor: la línea del
+ * saludo, un titular que dice lo que espera una decisión suya (con el enlace
+ * que lo resuelve) y, debajo, cómo va la clínica. Los filtros de los reportes
+ * van en la URL.
  */
 @Component({
   selector: 'app-admin-dashboard',
@@ -33,38 +36,27 @@ export class AdminDashboardComponent {
   readonly doctor = input<string | undefined>(undefined);
   readonly pestana = input<string | undefined>(undefined);
 
-  protected readonly firstName = computed(() => {
-    const name = this.authService.currentUser()?.displayName;
-    return name ? name.split(' ')[0] : 'Administrador';
-  });
+  protected readonly hello = computed(() =>
+    helloLine(firstNameOf(this.authService.currentUser()?.displayName, 'Administrador')),
+  );
 
-  protected readonly greeting = computed(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) {
-      return 'Buenos días';
-    }
-    if (hour < 19) {
-      return 'Buenas tardes';
-    }
-    return 'Buenas noches';
-  });
-
-  protected readonly pendingComments = this.testimonials.pendingCount;
-
-  /** Doctores dados de alta que todavía no usaron su invitación (null mientras carga o si falla). */
-  protected readonly pendingDoctors = toSignal(
+  /** Dados de alta que todavía no usaron su invitación: undefined mientras carga, null si falló. */
+  private readonly pendingDoctors = toSignal(
     inject(AdminDoctorsService)
       .getAll()
       .pipe(
-        map((doctors) => doctors.filter((d) => d.isActive && d.registrationStatus === 'pending').length),
+        map((doctors) => doctors.filter((doctor) => doctorStatus(doctor) === 'pending')),
         catchError(() => of(null)),
       ),
-    { initialValue: null },
   );
 
-  protected readonly allClear = computed(
-    () => this.pendingComments() === 0 && this.pendingDoctors() === 0,
-  );
+  /** null mientras carga: nunca "estás al día" antes de saberlo. */
+  protected readonly headline = computed(() => {
+    const comments = this.testimonials.pendingCount();
+    const doctors = this.pendingDoctors();
+    const loading = doctors === undefined || (comments === null && !this.testimonials.pendingFailed());
+    return loading ? null : adminHeadline(comments, doctors);
+  });
 
   protected readonly reportFilters = computed<Partial<ReportFilters>>(() => ({
     preset: this.periodo() as ReportFilters['preset'] | undefined,
