@@ -57,6 +57,7 @@ const DOCTOR_PROFILE_PATH = '/dashboard/perfil';
 
 const ADMIN_NAV: NavItem[] = [
   HOME,
+  { icon: 'calendar_month', label: 'Agenda', path: '/dashboard/agenda' },
   { icon: 'stethoscope', label: 'Doctores', path: '/dashboard/doctores' },
   { icon: 'rate_review', label: 'Comentarios', path: '/dashboard/comentarios', badge: 'testimonials' },
   { icon: 'receipt_long', label: 'Recibos', path: '/dashboard/recibos' },

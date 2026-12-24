@@ -1,0 +1,14 @@
+<app-doctor-agenda
+  [readOnly]="true"
+  [syncUrl]="true"
+  [dia]="dia()"
+  [allDoctors]="doctorId() === null"
+  [doctorId]="doctorId()"
+>
+  <select agendaActions class="admin-agenda__doctor" aria-label="De quién es la agenda" (change)="choose($event)">
+    <option value="" [selected]="doctorId() === null">Todos los doctores</option>
+    @for (d of doctors(); track d.id) {
+      <option [value]="d.id" [selected]="d.id === doctorId()">{{ optionLabel(d) }}</option>
+    }
+  </select>
+</app-doctor-agenda>

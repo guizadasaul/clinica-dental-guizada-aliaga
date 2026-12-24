@@ -24,6 +24,8 @@
         </button>
       </div>
     }
+    <!-- Lo que agrega quien la usa: el administrador, el selector de doctor. -->
+    <ng-container ngProjectAs="[actions]"><ng-content select="[agendaActions]" /></ng-container>
   </app-page-header>
 
   <ng-template #slotTpl let-appt>

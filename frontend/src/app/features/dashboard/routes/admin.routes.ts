@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
 
-/** Panel del administrador: Inicio (con los reportes) · Doctores · Comentarios · Recibos. */
+/** Panel del administrador: Inicio (con los reportes) · Agenda · Doctores · Comentarios · Recibos. */
 export const adminRoutes: Routes = [
   {
     path: '',
@@ -11,6 +11,13 @@ export const adminRoutes: Routes = [
   },
   // Reportes se unió con el inicio: los enlaces viejos llevan ahí.
   { path: 'reportes', redirectTo: '' },
+  {
+    path: 'agenda',
+    title: 'Agenda',
+    data: { page: true },
+    loadComponent: () =>
+      import('../../admin/components/admin-agenda/admin-agenda').then((c) => c.AdminAgendaComponent),
+  },
   {
     path: 'doctores',
     title: 'Doctores',
