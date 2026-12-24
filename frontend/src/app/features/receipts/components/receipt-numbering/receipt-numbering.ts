@@ -3,6 +3,7 @@ import {
   Component,
   ElementRef,
   Injector,
+  OnInit,
   afterNextRender,
   computed,
   inject,
@@ -31,7 +32,7 @@ const SAVE_FAILED = 'No pudimos guardar el n√∫mero. Lo que escribiste sigue aqu√
   templateUrl: './receipt-numbering.html',
   styleUrl: './receipt-numbering.scss',
 })
-export class ReceiptNumberingComponent {
+export class ReceiptNumberingComponent implements OnInit {
   private readonly service = inject(ReceiptNumberingService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -66,7 +67,7 @@ export class ReceiptNumberingComponent {
     return value !== null && last !== null && value < last;
   });
 
-  constructor() {
+  ngOnInit(): void {
     void this.load();
   }
 
