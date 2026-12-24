@@ -40,13 +40,85 @@ jobs:
               ;;
           esac
 
+  # Decide qué jobs pesados hacen falta. api, frontend y e2e corren en el
+  # runner propio (la Mac de desarrollo): cada uno reinstala dependencias y la
+  # tiene trabajando varios minutos. En un pull request se miran TODOS los
+  # archivos del PR, no solo los del último push, y un job se saltea
+  # únicamente si ninguno lo afecta:
+  #   - api y e2e: el PR solo toca frontend/ o documentación.
+  #   - frontend:  el PR solo toca api/ o documentación.
+  # Documentación es docs/ y los .md que no están dentro de api/ ni frontend/.
+  # Cualquier otra ruta (este workflow, deploy/, scripts/, docker-compose.yml)
+  # hace correr los tres, igual que un push a develop o main. Para GitHub, un
+  # job salteado por su `if` cuenta como aprobado en los checks obligatorios.
+  # Runner de GitHub: no necesita nada de la máquina del runner propio.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - name: Ver qué carpetas toca el PR
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          run_all() {
+            echo "$1 Corren api, frontend y e2e."
+            { echo "api=true"; echo "frontend=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          [ "$EVENT_NAME" = "pull_request" ] || run_all "Evento $EVENT_NAME."
+
+          # previous_filename cubre los archivos movidos: sacar un archivo de
+          # api/ también es un cambio en api/.
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')" ||
+            run_all "::warning::No se pudo leer la lista de archivos del PR."
+
+          # La API lista como mucho 3000 archivos por PR. Con una lista vacía
+          # o que puede estar cortada no se saltea nada.
+          total="$(printf '%s\n' "$files" | grep -c . || true)"
+          if [ "$total" -eq 0 ] || [ "$total" -ge 3000 ]; then
+            run_all "Lista de rutas vacía o posiblemente incompleta ($total)."
+          fi
+
+          api=false
+          frontend=false
+          while IFS= read -r file; do
+            case "$file" in
+              api/*) api=true ;;
+              frontend/*) frontend=true ;;
+              docs/* | *.md) ;;
+              *)
+                api=true
+                frontend=true
+                ;;
+            esac
+          done <<< "$files"
+
+          echo "Rutas tocadas por el PR: $total. api y e2e: $api. frontend: $frontend."
+          { echo "api=$api"; echo "frontend=$frontend"; } >> "$GITHUB_OUTPUT"
+
   api:
+    needs: changes
     runs-on: self-hosted
     # Corre en el runner propio (la Mac de desarrollo): nunca con código de un
     # fork. En un PR desde un fork este job se saltea; solo corre en PRs de
     # ramas del propio repo y en push a develop/main. Además, Settings →
     # Actions exige aprobación manual para cualquier contribuidor externo.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # También se saltea cuando el PR no toca nada que lo afecte, y solo si el
+    # job changes lo dice expresamente (api == 'false'). El !cancelled() hace
+    # que corra aunque changes falle: ante la duda se prueba todo.
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && needs.changes.outputs.api != 'false'
+      && !cancelled()
     env:
       SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_API }}
@@ -69,12 +141,19 @@ jobs:
         run: npm run sonar -- -Dsonar.qualitygate.wait=true
 
   frontend:
+    needs: changes
     runs-on: self-hosted
     # Corre en el runner propio (la Mac de desarrollo): nunca con código de un
     # fork. En un PR desde un fork este job se saltea; solo corre en PRs de
     # ramas del propio repo y en push a develop/main. Además, Settings →
     # Actions exige aprobación manual para cualquier contribuidor externo.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # También se saltea cuando el PR no toca nada que lo afecte, y solo si el
+    # job changes lo dice expresamente (frontend == 'false'). El !cancelled()
+    # hace que corra aunque changes falle: ante la duda se prueba todo.
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && needs.changes.outputs.frontend != 'false'
+      && !cancelled()
     env:
       SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_FRONTEND }}
@@ -95,12 +174,19 @@ jobs:
         run: npm run sonar -- -Dsonar.qualitygate.wait=true
 
   e2e:
+    needs: changes
     runs-on: self-hosted
     # Corre en el runner propio (la Mac de desarrollo): nunca con código de un
     # fork. En un PR desde un fork este job se saltea; solo corre en PRs de
     # ramas del propio repo y en push a develop/main. Además, Settings →
     # Actions exige aprobación manual para cualquier contribuidor externo.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Prueba la API, así que se saltea igual que el job api: solo si changes
+    # dice expresamente que el PR no la toca (api == 'false'). El !cancelled()
+    # hace que corra aunque changes falle.
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && needs.changes.outputs.api != 'false'
+      && !cancelled()
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5444/cga_e2e_ci?schema=public
       # Placeholder, no un proyecto real de Supabase — SupabaseJwtVerifier

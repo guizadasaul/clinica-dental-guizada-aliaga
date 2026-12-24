@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <!--
+    Página estática a propósito, fuera de Angular: Meta y los buscadores la leen sin JavaScript.
+    Es la URL de política de privacidad y de eliminación de datos (#eliminar-datos) de la app de
+    WhatsApp en Meta: no cambiar la dirección ni ese id sin actualizarlos allá.
+    Si cambia qué datos se guardan, un proveedor o un plazo (CHAT_RETENTION_DAYS, copias de
+    seguridad), actualizar el texto y la fecha.
+  -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Política de Privacidad — Clínica Dental Guizada-Aliaga</title>
+  <meta name="description" content="Qué datos guarda la Clínica Dental Guizada-Aliaga, para qué los usa, con quién los comparte y cómo pedir que los borre.">
+  <link rel="canonical" href="https://guizadaaliaga.com/privacidad.html">
+  <meta name="theme-color" content="#fff9ed">
+  <link rel="icon" type="image/png" href="/assets/images/ClinicaIcono.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    /* Mismos valores que src/styles/_tokens.scss. */
+    :root {
+      --surface: #fff9ed;
+      --line: #e8e2d6;
+      --ink: #1c1b1f;
+      --muted: #4d4640;
+      --orange: #ff8902;
+      --headline: 'Libre Caslon Text', Georgia, serif;
+      --body: 'Source Sans 3', system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--surface); color: var(--ink); font: 400 1.0625rem/1.65 var(--body); }
+    a { color: inherit; text-decoration: underline; text-decoration-color: var(--orange); text-decoration-thickness: 2px; text-underline-offset: 0.2em; overflow-wrap: anywhere; }
+    a:hover { text-decoration-thickness: 3px; }
+    a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+    .wrap { max-width: 45rem; margin-inline: auto; padding-inline: 1.5rem; }
+    .skip { position: absolute; left: -999px; }
+    .skip:focus { left: 1.5rem; top: 1rem; background: var(--surface); padding: 0.5rem 0.75rem; }
+
+    .top { border-bottom: 1px solid var(--line); }
+    .top .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; min-height: 4.5rem; padding-block: 0.5rem; }
+    .top img { display: block; width: auto; height: auto; max-width: 100%; max-height: 2rem; }
+    .top__back { padding-block: 0.625rem; white-space: nowrap; }
+
+    .intro { padding-block: 3rem 2.5rem; }
+    h1, h2 { font-family: var(--headline); font-weight: 400; text-wrap: balance; margin: 0; }
+    h1 { font-size: min(clamp(2.25rem, 1.6rem + 2.8vw, 3.25rem), 13vw); line-height: 1.15; }
+    .intro__lead { font-size: 1.25rem; line-height: 1.5; max-width: 38rem; margin: 1.25rem 0 0; }
+    .intro__date, .toc, .foot { font-size: 0.9375rem; color: var(--muted); }
+    .intro__date { margin: 1rem 0 0; }
+
+    .toc { border-block: 1px solid var(--line); padding-block: 1.25rem; }
+    .toc p { margin: 0 0 0.5rem; font-weight: 600; color: var(--ink); }
+    .toc ul { list-style: none; margin: 0; padding: 0; }
+    .toc a { display: block; padding-block: 0.625rem; text-decoration: none; }
+    .toc a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--orange); text-decoration-thickness: 2px; }
+
+    main { max-width: 42rem; padding-bottom: 5rem; }
+    section { padding-top: 3rem; }
+    h2 { font-size: 1.5rem; line-height: 1.3; margin-bottom: 1rem; }
+    p { margin: 0 0 1rem; }
+    main ul, main ol { margin: 0 0 1rem; padding-left: 1.25rem; }
+    main li { margin-bottom: 0.625rem; }
+    main li::marker { color: var(--muted); }
+    strong { font-weight: 600; }
+    dl { margin: 0 0 1rem; border-top: 1px solid var(--line); }
+    dl div { padding-block: 0.75rem; border-bottom: 1px solid var(--line); }
+    dt { font-weight: 600; }
+    dd { margin: 0; }
+
+    .foot { border-top: 1px solid var(--line); padding-block: 2rem; }
+    .foot p { margin: 0; }
+
+    @media (min-width: 24rem) { .top img { max-height: 2.25rem; } }
+    @media (min-width: 60rem) {
+      .wrap { max-width: 65rem; }
+      .intro { padding-block: 5rem 3.5rem; }
+      .cols { display: grid; grid-template-columns: 15rem minmax(0, 42rem); gap: 5rem; align-items: start; border-top: 1px solid var(--line); }
+      .toc { position: sticky; top: 0; border: 0; padding-block: 3rem; }
+      dl div { display: grid; grid-template-columns: 13rem 1fr; gap: 1rem; }
+    }
+    @media print { .top__back, .toc { display: none; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#contenido">Ir al contenido</a>
+
+  <header class="top">
+    <div class="wrap">
+      <a href="/"><img src="/assets/images/LogoHorizontal.png" width="1282" height="295" alt="Clínica Dental Guizada-Aliaga, ir al inicio"></a>
+      <a class="top__back" href="/">Volver al inicio</a>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="intro">
+      <h1>Política de Privacidad</h1>
+      <p class="intro__lead">Qué datos tuyos guarda la Clínica Dental Guizada-Aliaga, para qué los usa y cómo pedir que los borre.</p>
+      <p class="intro__date">Actualizada el 24 de diciembre de 2026</p>
+    </div>
+
+    <div class="cols">
+      <nav class="toc" aria-label="Contenido de la política">
+        <p>En esta página</p>
+        <ul>
+          <li><a href="#quienes-somos">Quiénes somos</a></li>
+          <li><a href="#que-guardamos">Qué datos guardamos</a></li>
+          <li><a href="#para-que">Para qué los usamos</a></li>
+          <li><a href="#asistente">El asistente de WhatsApp y de la web</a></li>
+          <li><a href="#con-quien">Con quién los compartimos</a></li>
+          <li><a href="#cuanto-tiempo">Cuánto tiempo los guardamos</a></li>
+          <li><a href="#menores">Datos de menores</a></li>
+          <li><a href="#eliminar-datos">Cómo pedir que borremos tus datos</a></li>
+          <li><a href="#cambios">Cambios en esta política</a></li>
+        </ul>
+      </nav>
+
+      <main id="contenido">
+        <section id="quienes-somos">
+          <h2>Quiénes somos</h2>
+          <p>Somos la Clínica Dental Guizada-Aliaga. Atendemos en el Edificio Guizada, 1er piso, calle Carmela Serruto entre Suárez Miranda y Waldo Ballivián, Quillacollo, Cochabamba, Bolivia.</p>
+          <p>Esta política vale para guizadaaliaga.com, para la app que se instala desde esa web y para nuestro WhatsApp, +591 57744250. Si tienes una duda sobre tus datos, escríbenos a <a href="mailto:clinicadentalguizadaaliaga@gmail.com">clinicadentalguizadaaliaga@gmail.com</a>.</p>
+        </section>
+
+        <section id="que-guardamos">
+          <h2>Qué datos guardamos</h2>
+          <ul>
+            <li><strong>Si reservas una cita:</strong> tu nombre, teléfono y correo, el día y la hora, y si el pago se acreditó.</li>
+            <li><strong>Si tienes una cuenta:</strong> tu correo o teléfono. Si entras con Google, también el nombre y la foto de tu cuenta de Google.</li>
+            <li><strong>Si te atiendes en la clínica:</strong> tu ficha (documento de identidad, fecha de nacimiento, dirección y contacto de emergencia) y tu historia clínica: enfermedades, medicamentos, exámenes, radiografías, tratamientos y presupuestos.</li>
+            <li><strong>Si haces un pago:</strong> el monto, la fecha, la forma de pago y el recibo. No guardamos números de tarjeta ni claves de tu banco.</li>
+            <li><strong>Si nos escribes por WhatsApp o por el chat de la web:</strong> lo que escribes y, en WhatsApp, tu número.</li>
+            <li><strong>Si dejas un testimonio:</strong> el nombre y el comentario que escribas. Se pueden ver en la web cuando la clínica los aprueba.</li>
+            <li><strong>Si activas las notificaciones:</strong> un identificador de tu teléfono para poder enviártelas.</li>
+          </ul>
+        </section>
+
+        <section id="para-que">
+          <h2>Para qué los usamos</h2>
+          <ul>
+            <li>Reservar tus citas y avisarte sobre ellas.</li>
+            <li>Atenderte y llevar tu historia clínica.</li>
+            <li>Registrar tus pagos y darte tus recibos.</li>
+            <li>Responder lo que nos preguntas.</li>
+          </ul>
+          <p>No vendemos tus datos ni los usamos para publicidad. La web no tiene cookies de publicidad ni de seguimiento.</p>
+        </section>
+
+        <section id="asistente">
+          <h2>El asistente de WhatsApp y de la web</h2>
+          <p>Quien te responde primero en WhatsApp y en el chat de la web es un asistente con inteligencia artificial, no una persona. Para preparar la respuesta, lo que escribes se envía a Groq, la empresa que procesa el texto. Si vinculas tu cuenta, el asistente también puede consultar tus datos de paciente para responderte.</p>
+          <p>El asistente no hace diagnósticos y puede equivocarse. Tu diagnóstico y tu tratamiento los decide siempre un doctor.</p>
+        </section>
+
+        <section id="con-quien">
+          <h2>Con quién los compartimos</h2>
+          <p>Solo con las empresas que hacen funcionar el servicio, y cada una recibe lo que necesita para su parte:</p>
+          <dl>
+            <div><dt>Meta (WhatsApp)</dt><dd>Mensajes de WhatsApp</dd></div>
+            <div><dt>Groq</dt><dd>Respuestas del asistente</dd></div>
+            <div><dt>Supabase</dt><dd>Cuentas y base de datos</dd></div>
+            <div><dt>Hetzner, Vercel y Cloudflare</dt><dd>Servidores, seguridad, radiografías y copias de seguridad</dd></div>
+            <div><dt>Google</dt><dd>Entrada con tu cuenta de Google y letras de la web</dd></div>
+            <div><dt>Resend</dt><dd>Envío de correos</dd></div>
+            <div><dt>Banco Económico</dt><dd>Pagos por QR</dd></div>
+          </dl>
+          <p>Algunas guardan o procesan los datos fuera de Bolivia, en Europa y en Estados Unidos. También entregaremos datos si una autoridad lo exige por ley.</p>
+        </section>
+
+        <section id="cuanto-tiempo">
+          <h2>Cuánto tiempo los guardamos</h2>
+          <ul>
+            <li><strong>Conversaciones con el asistente:</strong> se borran de nuestro sistema después de 30 días sin actividad. WhatsApp conserva el chat en tu teléfono hasta que lo borres.</li>
+            <li><strong>Historia clínica, pagos y recibos:</strong> mientras seas paciente y, después, el tiempo que nos exija la ley.</li>
+            <li><strong>Copias de seguridad:</strong> están cifradas y se borran a los 30 días.</li>
+          </ul>
+        </section>
+
+        <section id="menores">
+          <h2>Datos de menores</h2>
+          <p>Atendemos a niños desde los 5 años. Sus datos los entrega su madre, su padre o su tutor, que también puede pedir verlos, corregirlos o borrarlos.</p>
+        </section>
+
+        <section id="eliminar-datos">
+          <h2>Cómo pedir que borremos tus datos</h2>
+          <ol>
+            <li>Escribe a <a href="mailto:clinicadentalguizadaaliaga@gmail.com?subject=Borrar%20mis%20datos">clinicadentalguizadaaliaga@gmail.com</a> con el asunto «Borrar mis datos».</li>
+            <li>Incluye tu nombre completo y el teléfono o correo que usaste con nosotros.</li>
+            <li>Comprobamos que eres tú y te avisamos por correo cuando esté hecho.</li>
+          </ol>
+          <p><strong>Se borra:</strong> tu cuenta, tus datos de contacto, tus conversaciones con el asistente, tus testimonios y tus notificaciones.</p>
+          <p><strong>Puede quedar:</strong> tu historia clínica y tus recibos, si la ley nos obliga a conservarlos. Si es tu caso, te lo decimos en la respuesta.</p>
+          <p>Al mismo correo puedes pedir una copia de tus datos o que corrijamos alguno.</p>
+        </section>
+
+        <section id="cambios">
+          <h2>Cambios en esta política</h2>
+          <p>Si cambia algo, lo publicamos en esta página con la nueva fecha.</p>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div class="wrap"><p>© 2026 Clínica Dental Guizada-Aliaga. Todos los derechos reservados.</p></div>
+  </footer>
+</body>
+</html>
