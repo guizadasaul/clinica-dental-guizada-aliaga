@@ -201,7 +201,10 @@ describe('Un teléfono por persona (e2e)', () => {
       const res = await send('patch', '/doctors/me', doctor, {
         phone: TAKEN,
       }).expect(409);
-      expect(JSON.stringify(res.body)).not.toContain('duena');
+      // El doctor ve todas las fichas: saber de quién es le deja corregirlo.
+      expect((res.body as { message: string }).message).toContain(
+        'Ese teléfono ya es de duena Prueba',
+      );
 
       await expect(
         adminDoctors.updateDoctor(doctor.id, { phone: TAKEN }),
