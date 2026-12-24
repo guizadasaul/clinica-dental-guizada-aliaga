@@ -1,4 +1,4 @@
-import { computed, signal } from '@angular/core';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PwaDeviceSectionComponent } from './pwa-device-section';
 import {
@@ -7,12 +7,14 @@ import {
 } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
 import { PwaSheetService } from '../../services/pwa-sheet.service';
+import type { MobileBrowser } from '../../utils/mobile-browser.util';
 
 interface SetupOptions {
   role?: 'odontologist' | 'patient' | 'admin';
   standalone?: boolean;
   canPrompt?: boolean;
   iosBrowser?: boolean;
+  browser?: MobileBrowser;
   /** El navegador de una computadora. */
   computer?: boolean;
 }
@@ -23,11 +25,12 @@ function setup(status: PushStatus, options: SetupOptions = {}) {
   const needsManualInstall = signal(options.iosBrowser ?? false);
   const install = {
     isIos: options.iosBrowser ?? false,
+    deviceName: options.iosBrowser ? 'iPhone' : 'celular',
+    browser: options.browser ?? 'chrome',
     isHandheld: !options.computer,
     isStandalone,
     canPromptInstall,
     needsManualInstall,
-    canInstall: computed(() => canPromptInstall() || needsManualInstall()),
     promptInstall: vi.fn(async () => true),
   };
   const push = {
@@ -76,13 +79,12 @@ describe('PwaDeviceSectionComponent', () => {
     expect(stray).toHaveLength(0);
   });
 
-  it('sin avisos y sin forma de instalar no queda vacía: las dos filas lo explican en texto', () => {
-    const { root, text } = setup('unavailable');
+  it('sin avisos no queda vacía: lo explica en texto y sigue ofreciendo instalarla', () => {
+    const { root, text, button } = setup('unavailable');
 
     expect(root.querySelectorAll('.device__row')).toHaveLength(2);
-    expect(text('install')).toContain('Este navegador no ofrece instalarla');
     expect(text('notifications')).toBe('Por ahora no están disponibles en este navegador.');
-    expect(root.querySelector('button')).toBeNull();
+    expect(button('install')?.textContent).toContain('Cómo instalarla');
   });
 
   describe('en el navegador de la computadora', () => {
@@ -147,11 +149,23 @@ describe('PwaDeviceSectionComponent', () => {
       expect(sheet.mode()).toBe('install');
     });
 
-    it('si el navegador no ofrece instalarla, lo explica sin botón', () => {
-      const { text, button } = setup('off');
+    it('en Android sin ventana propia (Firefox, o Chrome si la cerró), los pasos del menú', () => {
+      const { sheet, text, button } = setup('off', { browser: 'firefox' });
 
-      expect(text('install')).toContain('Este navegador no ofrece instalarla');
-      expect(button('install')).toBeNull();
+      expect(text('install')).toContain('desde el menú del navegador');
+      expect(button('install')?.textContent).toContain('Cómo instalarla');
+      button('install')!.click();
+
+      expect(sheet.mode()).toBe('install');
+    });
+
+    it('si cierra la ventana de instalar, queda la forma de hacerlo a mano', () => {
+      const { fixture, install, button } = setup('off', { canPrompt: true });
+
+      install.canPromptInstall.set(false);
+      fixture.detectChanges();
+
+      expect(button('install')?.textContent).toContain('Cómo instalarla');
     });
   });
 
@@ -185,6 +199,30 @@ describe('PwaDeviceSectionComponent', () => {
       const { text, button } = setup('needs-install', { iosBrowser: true });
 
       expect(text('notifications')).toBe('En el iPhone llegan solo a la app instalada.');
+      expect(button('notifications')).toBeNull();
+    });
+
+    it.each([
+      ['checking', {}, 'Comprobando…'],
+      [
+        'needs-update',
+        { iosBrowser: true, standalone: true },
+        'Para recibirlas, actualiza tu iPhone a iOS 16.4 o posterior.',
+      ],
+      [
+        'unavailable',
+        { browser: 'embedded' },
+        'Este navegador no las recibe. Abre la página en Chrome.',
+      ],
+      [
+        'unavailable',
+        { iosBrowser: true, standalone: true, browser: 'embedded' },
+        'Por ahora no están disponibles en este navegador.',
+      ],
+    ] as const)('con el estado %s explica qué pasa, sin botón', (status, options, expected) => {
+      const { text, button } = setup(status, options);
+
+      expect(text('notifications')).toBe(expected);
       expect(button('notifications')).toBeNull();
     });
 
@@ -222,7 +260,9 @@ describe('PwaDeviceSectionComponent', () => {
     const def = (PwaDeviceSectionComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
     const css = def.styles.join('\n').replaceAll(/\s+/g, ' ');
 
-    expect(css).toMatch(/\.device__rows(?![\w-])[^{]*\{ ?container: ?settings-rows ?\/ ?inline-size/);
+    expect(css).toMatch(
+      /\.device__rows(?![\w-])[^{]*\{ ?container: ?settings-rows ?\/ ?inline-size/,
+    );
     expect(css).toMatch(
       /@container settings-rows \(max-width: ?34rem\) ?\{ ?\.device__row(?![\w-])[^{]*\{ ?grid-template-columns: ?minmax\(0, ?1fr\) auto/,
     );

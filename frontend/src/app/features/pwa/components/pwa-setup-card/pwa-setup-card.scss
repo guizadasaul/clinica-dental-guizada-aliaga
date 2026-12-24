@@ -76,6 +76,11 @@
   color: var(--color-text-muted);
 }
 
+.card__error {
+  @extend %pwa-error;
+  margin: var(--space-2) 0 0;
+}
+
 .card--compact .card__body {
   margin: 0;
 }

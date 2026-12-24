@@ -65,7 +65,7 @@
   line-height: 1.5;
 }
 
-// ─── Pasos para instalar en el iPhone ────────────────────────────────────────
+// ─── Pasos para instalar ─────────────────────────────────────────────────────
 
 .steps {
   display: flex;
@@ -84,11 +84,46 @@
   line-height: 1.45;
 }
 
-// El ícono es el mismo que la persona va a buscar en la pantalla del iPhone.
+// El ícono es el mismo que la persona va a buscar en la pantalla del celular.
 .steps__icon {
   flex-shrink: 0;
   font-size: 1.5rem;
   color: var(--color-primary-dark);
+}
+
+.sheet__help {
+  margin: var(--space-5) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.steps + .copy {
+  margin-top: var(--space-5);
+}
+
+.copy__manual {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+// En el celular se selecciona entero con mantenerlo presionado.
+.copy__url {
+  display: block;
+  margin-top: var(--space-1);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
 }
 
 // ─── Interruptor de avisos ──────────────────────────────────────────────────
@@ -159,6 +194,11 @@
 
 .switch--on .switch__thumb {
   transform: translateX(1.25rem);
+}
+
+.sheet__error {
+  @extend %pwa-error;
+  margin: var(--space-3) 0 0;
 }
 
 .sheet__note {

@@ -2,7 +2,7 @@
   <dialog open class="sheet__panel" aria-modal="true" aria-labelledby="pwa-sheet-title">
     <header class="sheet__header">
       <h2 id="pwa-sheet-title" class="sheet__title" tabindex="-1" #title>
-        {{ mode() === 'install' ? 'Instala la app en tu iPhone' : 'Notificaciones' }}
+        {{ mode() === 'install' ? guide.title : 'Notificaciones' }}
       </h2>
       <button type="button" class="sheet__close" aria-label="Cerrar" (click)="close()">
         <span class="material-symbols-outlined" aria-hidden="true">close</span>
@@ -10,29 +10,58 @@
     </header>
 
     @if (mode() === 'install') {
-      <p class="sheet__lede">
-        En el iPhone, los avisos llegan solo a la app instalada en la pantalla de inicio. Desde
-        Safari:
-      </p>
+      <p class="sheet__lede">{{ guide.lead }}</p>
       <ol class="steps">
-        <li class="steps__item">
-          <span class="material-symbols-outlined steps__icon" aria-hidden="true">ios_share</span>
-          <span>Toca <strong>Compartir</strong> en la barra de Safari.</span>
-        </li>
-        <li class="steps__item">
-          <span class="material-symbols-outlined steps__icon" aria-hidden="true">add_box</span>
-          <span>Elige <strong>Agregar a inicio</strong> y después <strong>Agregar</strong>.</span>
-        </li>
-        <li class="steps__item">
-          <span class="material-symbols-outlined steps__icon" aria-hidden="true">touch_app</span>
-          <span>
-            Abre <strong>Guizada Aliaga</strong> desde el ícono, vuelve a iniciar sesión y activa
-            los avisos en Inicio.
-          </span>
-        </li>
+        @for (step of guide.steps; track $index) {
+          <li class="steps__item">
+            <span class="material-symbols-outlined steps__icon" aria-hidden="true">{{
+              step.icon
+            }}</span>
+            <span>
+              @for (part of step.parts; track $index) {
+                @if (part.strong) {
+                  <strong>{{ part.text }}</strong>
+                } @else {
+                  <span>{{ part.text }}</span>
+                }
+              }
+            </span>
+          </li>
+        }
       </ol>
+
+      @if (guide.help) {
+        <p class="sheet__help">{{ guide.help }}</p>
+      }
+      @if (guide.copyLink) {
+        <div class="copy" aria-live="polite">
+          <button
+            type="button"
+            [class]="guide.copyLink === 'first' ? 'sheet__primary' : 'sheet__ghost'"
+            (click)="copyLink()"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">{{
+              copyState() === 'copied' ? 'check' : 'content_copy'
+            }}</span>
+            {{ copyState() === 'copied' ? 'Enlace copiado' : 'Copiar enlace' }}
+          </button>
+          @if (copyState() === 'error') {
+            <p class="copy__manual">
+              No se pudo copiar solo. Mantén presionado el enlace y cópialo:
+              <span class="copy__url">{{ appLink }}</span>
+            </p>
+          }
+        </div>
+      }
+
       <div class="sheet__actions">
-        <button type="button" class="sheet__primary" (click)="close()">Entendido</button>
+        <button
+          type="button"
+          [class]="guide.copyLink === 'first' ? 'sheet__ghost' : 'sheet__primary'"
+          (click)="close()"
+        >
+          {{ guide.copyLink === 'first' ? 'Cerrar' : 'Entendido' }}
+        </button>
       </div>
     } @else {
       <div class="toggle">
@@ -68,19 +97,25 @@
         }
       </div>
 
+      @if (failureText(); as text) {
+        <p class="sheet__error" role="alert">{{ text }}</p>
+      }
+
       @if (push.status() === 'blocked') {
         <div class="sheet__note">
           <p class="sheet__note-title">Cómo desbloquearlos</p>
           @if (install.isIos) {
             <p>
-              En el iPhone: <strong>Ajustes → Notificaciones → Guizada Aliaga</strong> y activa
-              «Permitir notificaciones».
+              En el {{ install.deviceName }}:
+              <strong>Ajustes → Notificaciones → Guizada Aliaga</strong> y activa «Permitir
+              notificaciones».
             </p>
           } @else {
             <p>
               En Android: mantén presionado el ícono de la app, toca
               <strong>Información de la app → Notificaciones</strong> y actívalas. En el navegador:
-              toca el candado junto a la dirección → <strong>Notificaciones → Permitir</strong>.
+              toca el ícono a la izquierda de la dirección →
+              <strong>Notificaciones → Permitir</strong>.
             </p>
           }
           <p>Después vuelve a abrir la app.</p>
@@ -101,7 +136,9 @@
           <p class="sheet__test-result" aria-live="polite">
             @switch (testState()) {
               @case ('sent') {
-                Enviado. Te tiene que llegar en unos segundos.
+                Enviado. Si no llega en unos segundos, revisa en los ajustes del teléfono que
+                {{ permissionOwner() }} tenga permiso de notificaciones y que no esté activado «No
+                molestar».
               }
               @case ('none') {
                 No encontramos este dispositivo. Desactiva y vuelve a activar los avisos.
