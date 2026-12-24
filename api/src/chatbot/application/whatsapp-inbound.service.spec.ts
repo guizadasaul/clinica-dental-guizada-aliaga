@@ -24,6 +24,13 @@ const PATIENT = {
   patientId: 'p-1',
 };
 
+const DOCTOR = {
+  kind: 'user' as const,
+  userId: 'u-doc',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+};
+
 function message(
   overrides: Partial<InboundWhatsappMessage> = {},
 ): InboundWhatsappMessage {
@@ -144,11 +151,63 @@ describe('WhatsappInboundService (CLI-101)', () => {
       expect(handleMessage).toHaveBeenCalledWith({
         actor: PATIENT,
         channel: 'whatsapp',
+        // Se lo reconoció solo por el número de su perfil.
+        assurance: 'phone',
         text: 'MARCADOR-PRIVADO ¿cuánto debo?',
         requestId: 'wamid.ABC',
         resumeLatestSession: true,
       });
       expect(sendText).toHaveBeenCalledWith('+59171234567', 'Debes 130 Bs.');
+    });
+
+    it.each([
+      ['linked', 'linked'],
+      ['staff', 'phone'],
+      ['patient', 'phone'],
+      ['ambiguous', 'none'],
+      ['unknown', 'none'],
+    ])(
+      'un remitente reconocido como "%s" llega al agente con certeza "%s"',
+      async (match, assurance) => {
+        const visitor = match === 'unknown' || match === 'ambiguous';
+        fromChannelSender.mockResolvedValue({
+          actor: visitor ? { kind: 'anonymous' } : DOCTOR,
+          match,
+        });
+
+        await service.process(message());
+
+        expect(handleMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ channel: 'whatsapp', assurance }),
+        );
+      },
+    );
+
+    it('una tarjeta de propuesta nunca sale por WhatsApp: solo va el texto', async () => {
+      fromChannelSender.mockResolvedValue({ actor: DOCTOR, match: 'linked' });
+      handleMessage.mockResolvedValue({
+        sessionId: 's-1',
+        anonToken: null,
+        reply: 'Eso se hace desde el panel.',
+        links: [],
+        attachments: [
+          {
+            type: 'action',
+            actionId: 'action-1',
+            kind: 'appointment_create',
+            title: 'Cita nueva',
+            lines: [],
+            note: null,
+            confirmLabel: 'Agendar cita',
+            expiresAt: '2026-09-26T12:10:00.000Z',
+          },
+        ],
+      });
+
+      await service.process(message());
+
+      expect(sendText).toHaveBeenCalledTimes(1);
+      expect(sendImage).not.toHaveBeenCalled();
     });
 
     it('un visitante usa un token derivado del número: estable y distinto por número', async () => {

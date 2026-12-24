@@ -17,7 +17,52 @@ export interface ChatQrPayment {
   lines: { treatment: string; amountBob: number }[];
 }
 
-export type ChatAttachment = ChatQrPayment;
+/** Una fila de la tarjeta de una propuesta: etiqueta y valor listos para mostrar. */
+export interface ChatActionLine {
+  label: string;
+  value: string;
+}
+
+/**
+ * Algo que el asistente propone hacer (agendar, cancelar...) y que espera la
+ * confirmación del doctor. Los textos salen del registro guardado en el
+ * servidor, nunca del modelo; al confirmar, el cliente manda solo el
+ * `actionId`.
+ */
+export interface ChatActionProposal {
+  type: 'action';
+  actionId: string;
+  kind: string;
+  title: string;
+  lines: ChatActionLine[];
+  /** La consecuencia en una línea («Se avisa al paciente.»), o null. */
+  note: string | null;
+  /** Verbo y objeto: «Agendar cita». */
+  confirmLabel: string;
+  /** ISO. Pasada esa hora ya no se puede confirmar. */
+  expiresAt: string;
+}
+
+export type ChatAttachment = ChatQrPayment | ChatActionProposal;
+
+export type ChatActionStatus =
+  'pending' | 'executing' | 'done' | 'failed' | 'discarded' | 'expired';
+
+/** POST /chat/actions/:id/confirm y /discard: en qué quedó la propuesta. */
+export interface ChatActionOutcome {
+  status: ChatActionStatus;
+  /** Ya en el idioma del doctor: «Cita agendada: …» o el motivo por el que no se guardó. */
+  message: string;
+  links: ChatLink[];
+}
+
+/** GET /chat/actions: lo que el chat del doctor pide al cargar. */
+export interface ChatActionsState {
+  /** false: el asistente solo consulta; el chat no ofrece agendar ni cambiar nada. */
+  enabled: boolean;
+  /** Las propuestas que todavía puede confirmar. */
+  pending: ChatActionProposal[];
+}
 
 /** POST /chat/messages (usuario autenticado). */
 export interface ChatMessageResponse {

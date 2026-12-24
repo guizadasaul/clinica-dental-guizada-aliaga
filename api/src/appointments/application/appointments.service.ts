@@ -639,6 +639,39 @@ export class AppointmentsService {
     throw new ConflictException(ATTENDANCE_STATUS_MESSAGE);
   }
 
+  /**
+   * Una cita propia del doctor, tal como está ahora. La de otro doctor da el
+   * mismo 404 que una inexistente. El asistente la lee antes de ejecutar un
+   * cambio confirmado, para comprobar que sigue siendo la que mostró.
+   */
+  getOwnAppointment(
+    doctorId: string,
+    appointmentId: string,
+  ): Promise<AppointmentWithPatient> {
+    return this.requireOwnAppointment(doctorId, appointmentId);
+  }
+
+  /**
+   * Por qué el doctor no puede usar un horario (otra cita suya o un horario
+   * que reservó), o null si está libre. Es la misma comprobación que hacen
+   * createByDoctor y rescheduleByDoctor: el asistente la usa para avisar
+   * antes de proponer, y esos métodos la repiten al guardar.
+   */
+  slotConflict(
+    doctorId: string,
+    start: Date,
+    durationMinutes: number,
+    ignoreAppointmentId?: string,
+  ): Promise<'appointment' | 'block' | null> {
+    return this.overlapReason(
+      doctorId,
+      start,
+      durationMinutes,
+      new Date(),
+      ignoreAppointmentId,
+    );
+  }
+
   // Una cita de otro doctor da el mismo 404 que una inexistente: no se
   // filtra qué ids existen en agendas ajenas.
   private async requireOwnAppointment(

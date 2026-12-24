@@ -1516,4 +1516,106 @@ describe('AppointmentsService', () => {
       );
     });
   });
+
+  describe('getOwnAppointment', () => {
+    it('devuelve la cita del doctor tal como está ahora', async () => {
+      const own = { id: 'appt-1', status: AppointmentStatus.CONFIRMED };
+      mockRepo.findForDoctor.mockResolvedValue(own);
+
+      await expect(
+        service.getOwnAppointment(DOCTOR_ID, 'appt-1'),
+      ).resolves.toBe(own);
+      expect(mockRepo.findForDoctor).toHaveBeenCalledWith('appt-1', DOCTOR_ID);
+    });
+
+    it('404 si no existe o es de otro doctor, sin distinguir', async () => {
+      mockRepo.findForDoctor.mockResolvedValue(null);
+
+      await expect(
+        service.getOwnAppointment(DOCTOR_ID, 'appt-ajena'),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('slotConflict', () => {
+    const START = new Date(`${MONDAY}T10:00:00-04:00`);
+
+    it('null si el doctor no tiene citas ni horarios reservados ahí', async () => {
+      mockRepo.findActiveBetween.mockResolvedValue([]);
+
+      await expect(
+        service.slotConflict(DOCTOR_ID, START, 30),
+      ).resolves.toBeNull();
+      expect(mockRepo.findActiveBetween).toHaveBeenCalledWith(
+        expect.any(Date),
+        new Date(`${MONDAY}T10:30:00-04:00`),
+        new Date('2026-08-14T12:00:00-04:00'),
+        DOCTOR_ID,
+      );
+      expect(mockTimeBlockRepo.findOverlapping).toHaveBeenCalledWith(
+        DOCTOR_ID,
+        START,
+        new Date(`${MONDAY}T10:30:00-04:00`),
+      );
+    });
+
+    it('"appointment" si otra cita suya sigue en curso a esa hora', async () => {
+      mockRepo.findActiveBetween.mockResolvedValue([
+        fakeAppointment({
+          slot: new Date(`${MONDAY}T09:45:00-04:00`),
+          durationMinutes: 30,
+          status: AppointmentStatus.CONFIRMED,
+        }),
+      ]);
+
+      await expect(service.slotConflict(DOCTOR_ID, START, 30)).resolves.toBe(
+        'appointment',
+      );
+      expect(mockTimeBlockRepo.findOverlapping).not.toHaveBeenCalled();
+    });
+
+    it('una cita que termina justo a esa hora no choca', async () => {
+      mockRepo.findActiveBetween.mockResolvedValue([
+        fakeAppointment({
+          slot: new Date(`${MONDAY}T09:30:00-04:00`),
+          durationMinutes: 30,
+          status: AppointmentStatus.CONFIRMED,
+        }),
+      ]);
+
+      await expect(
+        service.slotConflict(DOCTOR_ID, START, 30),
+      ).resolves.toBeNull();
+    });
+
+    it('no cuenta la propia cita que se está reprogramando', async () => {
+      mockRepo.findActiveBetween.mockResolvedValue([
+        fakeAppointment({
+          slot: START,
+          status: AppointmentStatus.CONFIRMED,
+        }),
+      ]);
+
+      await expect(
+        service.slotConflict(DOCTOR_ID, START, 30, 'appt-1'),
+      ).resolves.toBeNull();
+    });
+
+    it('"block" si cae en un horario que el doctor reservó', async () => {
+      mockRepo.findActiveBetween.mockResolvedValue([]);
+      mockTimeBlockRepo.findOverlapping.mockResolvedValue([
+        {
+          id: 'block-1',
+          doctorId: DOCTOR_ID,
+          startsAt: new Date(`${MONDAY}T10:00:00-04:00`),
+          endsAt: new Date(`${MONDAY}T12:00:00-04:00`),
+          reason: null,
+        },
+      ]);
+
+      await expect(service.slotConflict(DOCTOR_ID, START, 30)).resolves.toBe(
+        'block',
+      );
+    });
+  });
 });

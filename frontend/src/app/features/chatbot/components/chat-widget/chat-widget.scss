@@ -1,4 +1,5 @@
 @use 'breakpoints' as bp;
+@use 'panel';
 
 // Por encima de la navbar de la landing (50) y de la barra inferior del panel
 // (90), y por debajo del sidebar (100) y del modal de reserva (100).
@@ -187,6 +188,13 @@ $z-widget: 95;
   color: var(--color-error);
 }
 
+// Una propuesta para confirmar: ocupa el ancho del chat, para que etiqueta y
+// valor entren en una línea.
+.chat-msg--card {
+  align-self: stretch;
+  max-width: none;
+}
+
 .chat-msg--typing {
   color: var(--color-text-muted);
   font-style: italic;
@@ -209,6 +217,8 @@ $z-widget: 95;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  // 40 px de alto: es por donde se sale del chat a la pantalla, con el dedo.
+  min-height: 2.5rem;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
   background: var(--color-tertiary);
@@ -227,6 +237,32 @@ $z-widget: 95;
 
 .chat-msg__link-text {
   color: var(--color-text-muted);
+}
+
+// ─── Atajos del chat vacío ──────────────────────────────────────────────────
+
+.chat-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-3);
+  list-style: none;
+}
+
+// La forma de píldora del resto del chat, con el tamaño de toque del panel.
+.chat-suggestion {
+  @extend %panel-button;
+  @extend %press;
+
+  border-radius: var(--radius-full);
+  transition:
+    transform 160ms var(--ease-out-strong),
+    background-color 150ms ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: background-color 150ms ease;
+  }
 }
 
 // ─── Formulario ─────────────────────────────────────────────────────────────

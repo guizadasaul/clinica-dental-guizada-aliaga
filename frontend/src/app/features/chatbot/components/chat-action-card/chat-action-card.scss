@@ -1,0 +1,189 @@
+@use 'panel';
+
+// Tarjeta de una propuesta del asistente, dentro de una burbuja del chat.
+// Plana: el borde y el fondo los pone la burbuja. El naranja va solo en el
+// botón que guarda; el estado se dice siempre con palabras.
+
+:host {
+  display: block;
+}
+
+.action-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.action-card__title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--color-text);
+}
+
+// Etiqueta y valor en dos columnas: la de etiquetas mide lo que su texto más
+// largo, hasta el 40 % del ancho.
+.action-card__lines {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.action-card__line {
+  display: contents;
+
+  dt {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.action-card__note {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.action-card__problem {
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-error);
+}
+
+.action-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+// El botón que guarda: el naranja de la marca con texto en tinta, con la
+// forma de píldora del resto del chat.
+.action-card__confirm {
+  @extend %panel-button-primary;
+  @extend %press;
+
+  display: inline-grid;
+  border-radius: var(--radius-full);
+  transition:
+    transform 160ms var(--ease-out-strong),
+    background-color 150ms ease;
+
+  // Mientras guarda se apaga el fondo y el texto sigue en tinta: «Guardando…»
+  // se tiene que leer.
+  &[aria-disabled='true'] {
+    border-color: var(--color-primary-light);
+    background: var(--color-primary-light);
+    color: var(--color-text);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: background-color 150ms ease;
+  }
+}
+
+.action-card__label {
+  grid-area: 1 / 1;
+
+  &--off {
+    visibility: hidden;
+  }
+}
+
+.action-card__discard {
+  @extend %press;
+
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+
+  &[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not([aria-disabled='true']) {
+      background: var(--color-surface-dim);
+    }
+  }
+}
+
+.action-card__hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+// En qué terminó. Aparece en el lugar de los botones: un fundido corto une
+// los dos estados (con movimiento reducido queda igual, es solo opacidad).
+.action-card__result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  transition: opacity 160ms var(--ease-out-strong);
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  .material-symbols-outlined {
+    flex: none;
+    font-size: 1.25rem;
+    // Centrado con la primera línea del texto (14 px × 1.45).
+    line-height: 1.45rem;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+}
+
+// El verde va solo en el ícono (como texto no alcanza el contraste), y es el
+// verde oscuro de «hecho» del panel: el del token no llega a 3:1 sobre blanco.
+.action-card[data-status='done'] .action-card__result {
+  font-weight: 600;
+
+  .material-symbols-outlined {
+    color: #16a34a;
+  }
+}
+
+.action-card[data-status='failed'] .action-card__result {
+  font-weight: 600;
+  color: var(--color-error);
+}
+
+// Vencida o descartada: queda de registro, sin competir con lo que sigue.
+.action-card[data-status='expired'],
+.action-card[data-status='discarded'] {
+  color: var(--color-text-muted);
+
+  .action-card__title {
+    font-weight: 600;
+    color: var(--color-text-muted);
+  }
+}

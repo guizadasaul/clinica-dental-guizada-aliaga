@@ -23,6 +23,65 @@ export function qrOnlyReply(locale: ChatLocale = 'es'): string {
   return QR_ONLY_REPLIES[locale] ?? QR_ONLY_REPLIES.es;
 }
 
+const ACTION_REPLIES: Record<ChatLocale, { one: string; many: string }> = {
+  es: {
+    one: 'Revisa los datos y confirma.',
+    many: 'Revisa los datos de cada tarjeta y confirma.',
+  },
+  en: {
+    one: 'Check the details and confirm.',
+    many: 'Check the details on each card and confirm.',
+  },
+  pt: {
+    one: 'Confira os dados e confirme.',
+    many: 'Confira os dados de cada cartão e confirme.',
+  },
+};
+
+/**
+ * Texto fijo de un turno que dejó una propuesta para confirmar. No lo escribe
+ * el modelo a propósito: así nunca dice que algo quedó hecho antes de que el
+ * doctor confirme en la tarjeta.
+ */
+export function actionReply(
+  locale: ChatLocale = 'es',
+  proposals: number = 1,
+): string {
+  const replies = ACTION_REPLIES[locale] ?? ACTION_REPLIES.es;
+  return proposals > 1 ? replies.many : replies.one;
+}
+
+/**
+ * Así empieza la nota que el sistema agrega al historial por cada propuesta
+ * («[Propuesta: Cita nueva. … Estado: …]»). El modelo la lee, nunca la escribe.
+ */
+export const PROPOSAL_NOTE_PREFIX = '[Propuesta:';
+
+const NO_PROPOSAL_REPLIES: Record<ChatLocale, string> = {
+  es: 'No llegué a preparar la propuesta. Dime otra vez qué quieres hacer, con el paciente, el día y la hora.',
+  en: "I couldn't prepare the proposal. Tell me again what you want to do, with the patient, the day and the time.",
+  pt: 'Não consegui preparar a proposta. Diga de novo o que você quer fazer, com o paciente, o dia e a hora.',
+};
+
+/**
+ * true si el texto del modelo da a entender que hay una tarjeta para
+ * confirmar. Se usa cuando el turno NO dejó ninguna: el modelo copió del
+ * historial la nota o el texto fijo en vez de llamar a la herramienta.
+ */
+export function claimsProposal(text: string): boolean {
+  return (
+    text.includes(PROPOSAL_NOTE_PREFIX) ||
+    Object.values(ACTION_REPLIES).some(
+      (replies) => text.includes(replies.one) || text.includes(replies.many),
+    )
+  );
+}
+
+/** Respuesta honesta cuando el modelo anunció una tarjeta que no existe. */
+export function noProposalReply(locale: ChatLocale = 'es'): string {
+  return NO_PROPOSAL_REPLIES[locale] ?? NO_PROPOSAL_REPLIES.es;
+}
+
 /** Marca de un link de reserva escrito por el modelo, completo o recortado. */
 const BOOKING_PATH = '/reservar';
 

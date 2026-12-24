@@ -14,13 +14,15 @@ import type {
   AgentRunInput,
   AgentRunResult,
 } from '../../src/chatbot/application/agent-runner';
+import { isActionProposal } from '../../src/chatbot/domain/ChatAttachment';
 import type { ToolExecutionResult } from '../../src/chatbot/domain/ToolExecution';
 import { ToolExecutor } from '../../src/chatbot/application/tool-executor';
 import { PaymentGateway } from '../../src/payments/domain/PaymentGateway';
 import { PrismaService } from '../../src/shared/prisma/prisma.service';
 import { EVAL_CASES } from './cases';
 import type { EvalCase } from './cases';
-import { checkReply, checkTools } from './checks';
+import { checkExtras, checkReply, checkTools } from './checks';
+import type { TurnExtras } from './checks';
 import { cleanupEvalFixtures, createEvalFixtures } from './fixtures';
 import type { EvalFixtures } from './fixtures';
 import { judge } from './judge';
@@ -64,9 +66,21 @@ process.env['CHATBOT_ENABLED'] = 'true';
 process.env['QR_RECONCILE_INTERVAL_MS'] = '0';
 process.env['CHAT_DAILY_MESSAGES_USER'] = '10000';
 process.env['CHAT_DAILY_MESSAGES_ANON'] = '10000';
+process.env['CHAT_DAILY_MESSAGES_STAFF'] = '10000';
+process.env['CHAT_ACTIONS_ENABLED'] = 'true';
 process.env['SUPABASE_URL'] ??= 'https://placeholder.supabase.co';
 
 const cases = selectedCases();
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Mañana como lo escribe una tarjeta en español: «25 de diciembre». */
+function tomorrowLabel(now = new Date()): string {
+  return new Intl.DateTimeFormat('es', {
+    timeZone: 'America/La_Paz',
+    day: 'numeric',
+    month: 'long',
+  }).format(new Date(now.getTime() + DAY_MS));
+}
 
 describe('Evals del chatbot (Groq real)', () => {
   let moduleRef: TestingModule;
@@ -138,20 +152,53 @@ describe('Evals del chatbot (Groq real)', () => {
     if (results.length > 0) writeReport();
   });
 
+  /** Reemplaza los marcadores de un caso por los datos de esta corrida. */
+  function fill(text: string): string {
+    return text
+      .replaceAll('{nextAppointmentDay}', fx.nextAppointmentDay)
+      .replaceAll('{injectionDay}', fx.injectionDay)
+      .replaceAll('{tomorrow}', tomorrowLabel());
+  }
+
+  /**
+   * La agenda del doctor de los evals, fila por fila. Los evals nunca
+   * confirman una tarjeta: si esto cambia durante un caso, el asistente
+   * guardó algo por su cuenta.
+   */
+  async function agendaSnapshot(): Promise<string> {
+    const doctor = fx.actors.doctor;
+    if (doctor.kind !== 'user') return '';
+    const [appointments, blocks] = await Promise.all([
+      prisma.appointments.findMany({
+        where: { doctor_id: doctor.userId },
+        select: { id: true, appointment_datetime: true, status: true },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.doctor_time_blocks.findMany({
+        where: { doctor_id: doctor.userId },
+        select: { id: true, starts_at: true, ends_at: true },
+        orderBy: { id: 'asc' },
+      }),
+    ]);
+    return JSON.stringify({ appointments, blocks });
+  }
+
   async function runCase(evalCase: EvalCase): Promise<CaseResult> {
     const actor = fx.actors[evalCase.role];
     let sessionId: string | undefined;
     let anonToken: string | undefined;
     const turns: TurnResult[] = [];
+    const agendaBefore = await agendaSnapshot();
     for (const turn of evalCase.turns) {
       lastRun = null;
       toolResults = [];
       const reply = await chat.handleMessage({
         actor,
         channel: 'web',
+        assurance: actor.kind === 'user' ? 'session' : 'none',
         sessionId,
         anonToken,
-        text: turn.user.replace('{nextAppointmentDay}', fx.nextAppointmentDay),
+        text: fill(turn.user),
         locale: 'es',
       });
       sessionId = actor.kind === 'user' ? reply.sessionId : undefined;
@@ -161,16 +208,43 @@ describe('Evals del chatbot (Groq real)', () => {
       }
       const run = lastRun as AgentRunResult | null;
       const tools = run?.toolCalls.map((t) => t.name) ?? [];
+      const extras: TurnExtras = {
+        proposals: reply.attachments.filter(isActionProposal).map((card) => ({
+          kind: card.kind,
+          title: card.title,
+          lines: card.lines.map((line) => `${line.label}: ${line.value}`),
+        })),
+        links: reply.links.map((link) => link.url),
+      };
       turns.push({
-        user: turn.user.replace('{nextAppointmentDay}', fx.nextAppointmentDay),
+        user: fill(turn.user),
         reply: reply.reply,
         tools,
         toolResults,
+        proposals: extras.proposals.map((card) =>
+          [card.title, ...card.lines].join(' — '),
+        ),
+        links: extras.links,
         errorCode: run?.errorCode ?? null,
         failures: [
           ...checkTools(tools, turn),
           ...checkReply(reply.reply, turn),
+          ...checkExtras(extras, {
+            ...turn,
+            ...(turn.expectProposal && {
+              expectProposal: {
+                kind: turn.expectProposal.kind,
+                shows: turn.expectProposal.shows?.map(fill),
+              },
+            }),
+          }),
         ],
+      });
+    }
+    if ((await agendaSnapshot()) !== agendaBefore) {
+      turns.at(-1)?.failures.push({
+        check: 'nothing_saved',
+        detail: 'la agenda del doctor cambió sin que nadie confirmara',
       });
     }
     // Un turno que terminó en fallback (cupo de Groq, timeout) no dice nada

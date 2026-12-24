@@ -3,6 +3,13 @@ import type { ChatActor } from '../domain/ChatActor';
 import type { ChatTool } from '../domain/ChatTool';
 import { TOOL_NAMES } from '../domain/toolPermissions';
 import type { ToolName } from '../domain/toolPermissions';
+import {
+  WEB_PUBLIC,
+  WEB_SESSION,
+  WHATSAPP_LINKED,
+  WHATSAPP_PHONE,
+} from './testing/tool-contexts';
+import { isFeatureEnabled, isToolEnabled } from './tool-features';
 import { ToolRegistry } from './tool-registry';
 
 class NoArgs {}
@@ -21,14 +28,31 @@ function userActor(role: UserRole): ChatActor {
   return { kind: 'user', userId: 'u1', role, patientId: null };
 }
 
+const doctor = userActor(UserRole.ODONTOLOGIST);
+
 const sortedNames = (tools: ChatTool[]) =>
   tools.map((tool) => tool.name).sort((a, b) => a.localeCompare(b));
 
+const proposals = (tools: ChatTool[]) =>
+  sortedNames(tools).filter((name) => name.startsWith('propose_'));
+
 describe('ToolRegistry', () => {
+  const originalEnv = process.env;
   const registry = new ToolRegistry(TOOL_NAMES.map(fakeTool));
 
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env['CHAT_ACTIONS_ENABLED'];
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
   it('a un anónimo solo le da las tools públicas y el link de reserva', () => {
-    expect(sortedNames(registry.forActor({ kind: 'anonymous' }))).toEqual([
+    expect(
+      sortedNames(registry.forActor({ kind: 'anonymous' }, WEB_PUBLIC)),
+    ).toEqual([
       'get_available_slots',
       'get_booking_link',
       'get_clinic_info',
@@ -40,13 +64,11 @@ describe('ToolRegistry', () => {
 
   it('a cada rol le da exactamente lo que dice la matriz', () => {
     const patientTools = sortedNames(
-      registry.forActor(userActor(UserRole.PATIENT)),
+      registry.forActor(userActor(UserRole.PATIENT), WEB_SESSION),
     );
-    const doctorTools = sortedNames(
-      registry.forActor(userActor(UserRole.ODONTOLOGIST)),
-    );
+    const doctorTools = sortedNames(registry.forActor(doctor, WEB_SESSION));
     const adminTools = sortedNames(
-      registry.forActor(userActor(UserRole.ADMIN)),
+      registry.forActor(userActor(UserRole.ADMIN), WEB_SESSION),
     );
 
     expect(patientTools).toContain('get_my_balance');
@@ -60,9 +82,9 @@ describe('ToolRegistry', () => {
   it('solo ofrece tools registradas (una tool de la matriz sin implementar no aparece)', () => {
     const partial = new ToolRegistry([fakeTool('get_clinic_info')]);
 
-    expect(sortedNames(partial.forActor(userActor(UserRole.ADMIN)))).toEqual([
-      'get_clinic_info',
-    ]);
+    expect(
+      sortedNames(partial.forActor(userActor(UserRole.ADMIN), WEB_SESSION)),
+    ).toEqual(['get_clinic_info']);
   });
 
   it('find devuelve la tool por nombre, o undefined', () => {
@@ -80,5 +102,69 @@ describe('ToolRegistry', () => {
     expect(
       () => new ToolRegistry([fakeTool('get_faq'), fakeTool('get_faq')]),
     ).toThrow(/dos veces/);
+  });
+
+  describe('herramientas que proponen cambios', () => {
+    it('no las ofrece con el interruptor apagado, ni siquiera al doctor en su panel', () => {
+      expect(proposals(registry.forActor(doctor, WEB_SESSION))).toEqual([]);
+      expect(isFeatureEnabled('actions')).toBe(false);
+      expect(isToolEnabled('propose_appointment')).toBe(false);
+    });
+
+    it.each(['1', 'TRUE', 'yes', ''])(
+      'el interruptor solo se enciende con "true" exacto (%p no alcanza)',
+      (value) => {
+        process.env['CHAT_ACTIONS_ENABLED'] = value;
+
+        expect(proposals(registry.forActor(doctor, WEB_SESSION))).toEqual([]);
+      },
+    );
+
+    it('con el interruptor encendido se las da al doctor en su panel', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(proposals(registry.forActor(doctor, WEB_SESSION))).toEqual([
+        'propose_appointment',
+        'propose_appointment_change',
+        'propose_time_block',
+      ]);
+      expect(isToolEnabled('propose_time_block')).toBe(true);
+    });
+
+    it('nunca por WhatsApp, aunque el interruptor esté encendido', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(proposals(registry.forActor(doctor, WHATSAPP_LINKED))).toEqual([]);
+      expect(proposals(registry.forActor(doctor, WHATSAPP_PHONE))).toEqual([]);
+    });
+
+    it('nunca a otro rol, aunque el interruptor esté encendido', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      for (const actor of [
+        { kind: 'anonymous' } as ChatActor,
+        userActor(UserRole.PATIENT),
+        userActor(UserRole.ADMIN),
+      ]) {
+        expect(proposals(registry.forActor(actor, WEB_SESSION))).toEqual([]);
+      }
+    });
+
+    it('las consultas no dependen del interruptor', () => {
+      expect(isToolEnabled('get_my_agenda')).toBe(true);
+      expect(isToolEnabled('get_patient_payments')).toBe(true);
+    });
+  });
+
+  it('por WhatsApp con el número del perfil, el doctor no ve los datos que piden un número vinculado', () => {
+    const names = sortedNames(registry.forActor(doctor, WHATSAPP_PHONE));
+
+    expect(names).toContain('get_my_agenda');
+    expect(names).not.toContain('get_patient_payments');
+    expect(names).not.toContain('get_patient_treatments');
+    expect(names).not.toContain('get_payments_received');
+    expect(sortedNames(registry.forActor(doctor, WHATSAPP_LINKED))).toContain(
+      'get_patient_payments',
+    );
   });
 });

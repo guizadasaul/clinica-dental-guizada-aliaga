@@ -1,4 +1,5 @@
 import type { ChatActor } from './ChatActor';
+import type { ToolContext } from './ToolContext';
 import type { ToolName } from './toolPermissions';
 
 /** JSON Schema de los argumentos, tal como se le envía al LLM. */
@@ -14,6 +15,8 @@ export type JsonSchema = Record<string, unknown>;
  *   valida los argumentos con ella antes de llamar a `execute`.
  * - `execute` devuelve un objeto plano y mínimo (nunca una entidad de dominio
  *   completa, ni notas libres, ni ids internos que el LLM no necesite).
+ * - `context` dice por dónde llega el turno (web o WhatsApp) y con qué
+ *   certeza se sabe quién escribe: de ahí sale el alcance de la herramienta.
  */
 export interface ChatTool<TArgs extends object = object> {
   readonly name: ToolName;
@@ -25,5 +28,9 @@ export interface ChatTool<TArgs extends object = object> {
    * (el QR de BANECO, CLI-236). Sin valor: CHAT_TOOL_TIMEOUT_MS.
    */
   readonly timeoutMs?: number;
-  execute(actor: ChatActor, args: TArgs): Promise<unknown>;
+  execute(
+    actor: ChatActor,
+    args: TArgs,
+    context: ToolContext,
+  ): Promise<unknown>;
 }

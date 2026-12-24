@@ -393,6 +393,7 @@ model patients {
   xray_documents                 xray_documents[]
   patient_invites                patient_invites[]
   receipts                       receipts[]
+  chat_actions                   chat_actions[]
 
   // Parcial (CLI-184): un documento eliminado se puede volver a registrar.
   @@unique([document_type, dni], map: "patients_document_type_dni_key", where: raw("(deleted_at IS NULL)"))
@@ -892,6 +893,7 @@ model users {
   uploaded_xrays          xray_documents[]          @relation("XrayUploadedBy")
   deleted_xrays           xray_documents[]          @relation("XrayDeletedBy")
   chat_sessions           chat_sessions[]
+  chat_actions            chat_actions[]
   chat_channel_identities chat_channel_identities[]
   chat_link_codes         chat_link_codes[]
 }
@@ -950,6 +952,7 @@ model chat_sessions {
   last_activity_at DateTime        @default(now()) @db.Timestamptz(6)
   users            users?          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   chat_messages    chat_messages[]
+  chat_actions     chat_actions[]
 
   @@index([user_id, last_activity_at], map: "idx_chat_sessions_user_activity")
   @@index([last_activity_at], map: "idx_chat_sessions_last_activity")
@@ -978,6 +981,37 @@ model chat_messages {
 
   @@index([session_id, created_at], map: "idx_chat_messages_session_created")
   @@index([created_at], map: "idx_chat_messages_created")
+}
+
+/// Acciones que el asistente propuso desde el chat. Nada del negocio cambia
+/// hasta que el doctor confirma con su sesión; la fila queda como registro de
+/// quién hizo qué. `payload` se borra al resolverse.
+model chat_actions {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String         @db.Uuid
+  session_id     String?        @db.Uuid
+  channel        String         @db.VarChar(20)
+  kind           String         @db.VarChar(40)
+  patient_id     String?        @db.Uuid
+  payload        Json?
+  summary        Json
+  /// pending | executing | done | failed | discarded | expired
+  status         String         @default("pending") @db.VarChar(12)
+  locale         String         @default("es") @db.VarChar(5)
+  expires_at     DateTime       @db.Timestamptz(6)
+  created_at     DateTime       @default(now()) @db.Timestamptz(6)
+  resolved_at    DateTime?      @db.Timestamptz(6)
+  result_code    String?        @db.VarChar(40)
+  result_message String?        @db.VarChar(300)
+  result_ref     String?        @db.Uuid
+  request_id     String?        @db.VarChar(100)
+  users          users          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  chat_sessions  chat_sessions? @relation(fields: [session_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  patients       patients?      @relation(fields: [patient_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, status, expires_at], map: "idx_chat_actions_user_status")
+  @@index([session_id, created_at], map: "idx_chat_actions_session_created")
+  @@index([status, expires_at], map: "idx_chat_actions_status_expires")
 }
 
 /// Un número de un canal externo (WhatsApp) vinculado a una cuenta, con

@@ -3,12 +3,22 @@ import { signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router, provideRouter } from '@angular/router';
 import { TranslateService, provideTranslateService } from '@ngx-translate/core';
-import { Subject, of, throwError } from 'rxjs';
+import { Subject, of, throwError, type Observable } from 'rxjs';
 import { AuthService } from '../../../../auth/application/auth.service';
 import type { AuthenticatedUser, UserRole } from '../../../../auth/models/authenticated-user.model';
 import { ChatbotService, type ChatbotReply } from '../../services/chatbot.service';
+import {
+  ChatActionEvents,
+  type ChatActionSettled,
+} from '../../services/chat-action-events.service';
 import { QuotesService } from '../../../quotes/services/quotes.service';
-import type { ChatQrPayment } from '../../models/chat.model';
+import type {
+  ChatActionOutcome,
+  ChatActionProposal,
+  ChatActionsState,
+  ChatAttachment,
+  ChatQrPayment,
+} from '../../models/chat.model';
 import { CHAT_MESSAGE_MAX_LENGTH, ChatWidgetComponent, isOwnUrl, toSegments } from './chat-widget';
 
 const ORIGIN = globalThis.location.origin;
@@ -17,10 +27,20 @@ function user(role: UserRole | null): AuthenticatedUser {
   return { uid: 'uid-1', id: 'user-1', email: null, displayName: null, photoURL: null, role };
 }
 
-function setup(currentUser: AuthenticatedUser | null = null, guest = false) {
+const NO_ACTIONS: ChatActionsState = { enabled: false, pending: [] };
+
+function setup(
+  currentUser: AuthenticatedUser | null = null,
+  guest = false,
+  // Se pide al crear el chat: tiene que estar listo antes del primer render.
+  actionsState: () => Observable<ChatActionsState> = () => of(NO_ACTIONS),
+) {
   const chatbot = {
     send: vi.fn().mockReturnValue(of({ reply: 'Respuesta', links: [], attachments: [] })),
     clear: vi.fn().mockReturnValue(of(undefined)),
+    actionsState: vi.fn(actionsState),
+    confirmAction: vi.fn(),
+    discardAction: vi.fn(),
   };
   const quotes = {
     verifyMyQrCharge: vi.fn(),
@@ -439,5 +459,592 @@ describe('ChatWidgetComponent: QR de pago (CLI-237)', () => {
     expect(quotes.verifyMyQrCharge).toHaveBeenCalledTimes(1);
     pending.next({ status: 'pending' });
     pending.complete();
+  });
+});
+
+describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => {
+  const ACTION_ID = '0b9d2c0e-5a43-4f0e-9d27-1f6b6f1f2a11';
+  const DOCTOR = user('odontologist');
+  const AGENDA_LINK = {
+    label: 'Ver en la agenda',
+    url: `${ORIGIN}/dashboard/agenda?dia=2026-12-29&cita=appt-9`,
+  };
+  const DONE: ChatActionOutcome = {
+    status: 'done',
+    message: 'Cita agendada: martes, 29 de diciembre, 10:30 · Ana Rojas',
+    links: [AGENDA_LINK],
+  };
+
+  function proposal(overrides: Partial<ChatActionProposal> = {}): ChatActionProposal {
+    return {
+      type: 'action',
+      actionId: ACTION_ID,
+      kind: 'appointment_create',
+      title: 'Cita nueva',
+      lines: [
+        { label: 'Paciente', value: 'Ana Rojas' },
+        { label: 'Día y hora', value: 'martes, 29 de diciembre, 10:30' },
+      ],
+      note: 'Se le avisa al paciente si tiene activados los avisos.',
+      confirmLabel: 'Agendar cita',
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      ...overrides,
+    };
+  }
+
+  const enabled =
+    (pending: ChatActionProposal[] = []) =>
+    () =>
+      of({ enabled: true, pending });
+
+  /** El doctor pidió algo y el asistente dejó su tarjeta. */
+  async function withProposal(card: ChatActionProposal = proposal()) {
+    const ctx = setup(DOCTOR, false, enabled());
+    ctx.chatbot.send.mockReturnValue(
+      of({
+        reply: 'Revisa los datos y confirma.',
+        links: [],
+        attachments: [card],
+      } satisfies ChatbotReply),
+    );
+    const settled: ChatActionSettled[] = [];
+    const subscription = TestBed.inject(ChatActionEvents).settled$.subscribe((event) =>
+      settled.push(event),
+    );
+    onTestFinished(() => subscription.unsubscribe());
+    await ctx.openPanel();
+    await ctx.sendMessage('agenda a Ana Rojas mañana a las 10:30');
+    const status = () => ctx.q<HTMLElement>('.action-card')?.dataset['status'];
+    const press = async (selector: string) => {
+      ctx.q<HTMLButtonElement>(selector)!.click();
+      await ctx.render();
+    };
+    const confirm = () => press('.action-card__confirm');
+    const discard = () => press('.action-card__discard');
+    const cardText = (selector: string) =>
+      ctx.q(selector)?.textContent?.trim().replace(/\s+/g, ' ');
+    return { ...ctx, settled, status, confirm, discard, cardText };
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  describe('al cargar el panel', () => {
+    it('el doctor pregunta una sola vez si hay acciones y qué dejó sin confirmar', async () => {
+      const { chatbot, openPanel, render, q } = setup(DOCTOR, false, enabled());
+      await render();
+
+      expect(chatbot.actionsState).toHaveBeenCalledTimes(1);
+
+      await openPanel();
+      q<HTMLButtonElement>('.chat-launcher')!.click();
+      await render();
+      await openPanel();
+      expect(chatbot.actionsState).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, AuthenticatedUser | null, boolean]>([
+      ['un paciente', user('patient'), false],
+      ['el administrador', user('admin'), false],
+      ['un visitante', null, false],
+      ['un doctor en la landing (modo invitado)', DOCTOR, true],
+    ])('%s no lo pregunta ni ve atajos', async (_who, currentUser, guest) => {
+      const { chatbot, openPanel, q } = setup(currentUser, guest, enabled([proposal()]));
+      await openPanel();
+
+      expect(chatbot.actionsState).not.toHaveBeenCalled();
+      expect(q('.chat-suggestions')).toBeNull();
+      expect(q('app-chat-action-card')).toBeNull();
+    });
+
+    it('con las acciones encendidas el saludo dice que puede agendar', async () => {
+      const { openPanel, bubbles } = setup(DOCTOR, false, enabled());
+      await openPanel();
+
+      expect(bubbles()[0].textContent?.trim()).toBe('chatbot.welcome.doctorActions');
+    });
+
+    it('si no se pudo preguntar, el chat sigue sirviendo para consultar', async () => {
+      const { openPanel, bubbles, sendMessage, q } = setup(DOCTOR, false, () =>
+        throwError(() => new HttpErrorResponse({ status: 500 })),
+      );
+      await openPanel();
+
+      expect(bubbles()[0].textContent?.trim()).toBe('chatbot.welcome.doctor');
+      expect(q('.chat-msg--error')).toBeNull();
+      await sendMessage('¿Qué tengo hoy?');
+      expect(bubbles().at(-1)?.textContent?.trim()).toBe('Respuesta');
+    });
+
+    it('lo que quedó sin confirmar vuelve a la conversación, con una línea que lo explica', async () => {
+      const second = proposal({
+        actionId: 'b2',
+        title: 'Cancelar una cita',
+        confirmLabel: 'Cancelar cita',
+      });
+      const { openPanel, bubbles, root } = setup(DOCTOR, false, enabled([proposal(), second]));
+      await openPanel();
+
+      expect(bubbles()[1].textContent?.trim()).toBe('chatbot.action.restored');
+      const titles = [...root.querySelectorAll('.action-card__title')].map((t) => t.textContent);
+      expect(titles).toEqual(['Cita nueva', 'Cancelar una cita']);
+      expect(root.querySelectorAll('.action-card[data-status="pending"]')).toHaveLength(2);
+    });
+  });
+
+  describe('atajos del chat vacío', () => {
+    const labels = (root: HTMLElement) =>
+      [...root.querySelectorAll('.chat-suggestion')].map((b) => b.textContent?.trim());
+
+    it('con acciones: lo que más pide y «Agendar una cita»', async () => {
+      const { openPanel, root, q } = setup(DOCTOR, false, enabled());
+      await openPanel();
+
+      expect(labels(root)).toEqual([
+        'chatbot.suggestions.today',
+        'chatbot.suggestions.debts',
+        'chatbot.suggestions.payments',
+        'chatbot.suggestions.schedule',
+      ]);
+      expect(q('.chat-suggestions')?.getAttribute('aria-label')).toBe('chatbot.suggestions.label');
+    });
+
+    it('sin acciones no ofrece agendar', async () => {
+      const { openPanel, root } = setup(DOCTOR);
+      await openPanel();
+
+      expect(labels(root)).toEqual([
+        'chatbot.suggestions.today',
+        'chatbot.suggestions.debts',
+        'chatbot.suggestions.payments',
+      ]);
+    });
+
+    it('un atajo de consulta se envía con un toque y los atajos desaparecen', async () => {
+      const { chatbot, openPanel, root, q, render, bubbles } = setup(DOCTOR, false, enabled());
+      TestBed.inject(TranslateService).use('es');
+      await openPanel();
+
+      q<HTMLButtonElement>('.chat-suggestion')!.click();
+      await render();
+
+      expect(chatbot.send).toHaveBeenCalledWith('chatbot.suggestions.today', 'es', 'account');
+      expect(bubbles().map((b) => b.textContent?.trim())).toEqual([
+        'chatbot.welcome.doctorActions',
+        'chatbot.suggestions.today',
+        'Respuesta',
+      ]);
+      expect(labels(root)).toEqual([]);
+    });
+
+    it('«Agendar una cita» deja la frase empezada y el cursor en el campo, sin enviar nada', async () => {
+      const { chatbot, openPanel, root, q, render } = setup(DOCTOR, false, enabled());
+      await openPanel();
+
+      [...root.querySelectorAll<HTMLButtonElement>('.chat-suggestion')].at(-1)!.click();
+      await render();
+
+      const field = q<HTMLTextAreaElement>('.chat-panel__input')!;
+      expect(chatbot.send).not.toHaveBeenCalled();
+      expect(field.value).toBe('chatbot.suggestions.scheduleDraft');
+      expect(document.activeElement).toBe(field);
+      expect(field.selectionStart).toBe(field.value.length);
+      // Sigue sin haber escrito nada: los atajos no se van.
+      expect(labels(root)).toHaveLength(4);
+    });
+
+    it('mientras el asistente responde, un atajo no manda otro mensaje', async () => {
+      const { chatbot, openPanel, root, sendMessage } = setup(DOCTOR, false, enabled([proposal()]));
+      const pending = new Subject<ChatbotReply>();
+      chatbot.send.mockReturnValue(pending);
+      await openPanel();
+      // Con una tarjeta recuperada y nada escrito, los atajos siguen a la vista.
+      const first = root.querySelector<HTMLButtonElement>('.chat-suggestion')!;
+      first.click();
+      first.click();
+      await sendMessage('otra');
+
+      expect(chatbot.send).toHaveBeenCalledTimes(1);
+      pending.complete();
+    });
+  });
+
+  describe('la tarjeta', () => {
+    it('va en su propia burbuja, debajo del texto, con los datos exactos', async () => {
+      const { bubbles, cardText, status } = await withProposal();
+
+      expect(bubbles().at(-2)?.textContent?.trim()).toBe('Revisa los datos y confirma.');
+      expect(bubbles().at(-1)?.classList.contains('chat-msg--card')).toBe(true);
+      expect(status()).toBe('pending');
+      expect(cardText('.action-card__title')).toBe('Cita nueva');
+      expect(cardText('.action-card__lines')).toContain('Ana Rojas');
+    });
+
+    it('confirmar manda solo el id, muestra lo que quedó guardado y avisa a la agenda', async () => {
+      const { chatbot, confirm, status, cardText, settled, q } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(of(DONE));
+
+      await confirm();
+
+      expect(chatbot.confirmAction).toHaveBeenCalledTimes(1);
+      expect(chatbot.confirmAction).toHaveBeenCalledWith(ACTION_ID);
+      expect(status()).toBe('done');
+      expect(cardText('.action-card__result')).toContain('Cita agendada: martes, 29 de diciembre');
+      expect(q('.action-card__confirm')).toBeNull();
+      expect(settled).toEqual([{ kind: 'appointment_create' }]);
+    });
+
+    it('el botón «Ver en la agenda» queda debajo y navega dentro del panel', async () => {
+      const { chatbot, confirm, q, render } = await withProposal();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      chatbot.confirmAction.mockReturnValue(of(DONE));
+      await confirm();
+
+      const link = q<HTMLAnchorElement>('.chat-msg--card .chat-msg__link')!;
+      expect(link.textContent).toContain('Ver en la agenda');
+      expect(link.querySelector('.material-symbols-outlined')?.textContent).toBe('event_available');
+      link.click();
+      await render();
+
+      expect(navigate).toHaveBeenCalledWith('/dashboard/agenda?dia=2026-12-29&cita=appt-9');
+      expect(q('.chat-panel')).toBeNull();
+    });
+
+    it('cinco toques seguidos guardan una sola vez', async () => {
+      const { chatbot, q, render, status } = await withProposal();
+      const saving = new Subject<ChatActionOutcome>();
+      chatbot.confirmAction.mockReturnValue(saving);
+
+      for (let i = 0; i < 5; i++) {
+        q<HTMLButtonElement>('.action-card__confirm')!.click();
+        await render();
+      }
+
+      expect(chatbot.confirmAction).toHaveBeenCalledTimes(1);
+      expect(status()).toBe('confirming');
+      // Tampoco se puede descartar ni borrar la conversación a mitad de camino.
+      q<HTMLButtonElement>('.action-card__discard')!.click();
+      await render();
+      expect(chatbot.discardAction).not.toHaveBeenCalled();
+      expect(q<HTMLButtonElement>('.chat-panel__icon-btn')!.disabled).toBe(true);
+
+      saving.next(DONE);
+      saving.complete();
+      await render();
+      expect(status()).toBe('done');
+      expect(q<HTMLButtonElement>('.chat-panel__icon-btn')!.disabled).toBe(false);
+    });
+
+    it('si el servicio la rechaza, dice el motivo, deja el botón para hacerlo a mano y recarga la agenda', async () => {
+      const { chatbot, confirm, status, cardText, q, settled } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(
+        of({
+          status: 'failed',
+          message: 'Ya tienes una cita en ese horario. No se guardó nada.',
+          links: [{ label: 'Abrir la agenda', url: `${ORIGIN}/dashboard/agenda?dia=2026-12-29` }],
+        } satisfies ChatActionOutcome),
+      );
+
+      await confirm();
+
+      expect(status()).toBe('failed');
+      expect(cardText('.action-card__result')).toContain('No se guardó nada.');
+      expect(cardText('.action-card__title')).toBe('Cita nueva');
+      expect(q('.chat-msg--card .chat-msg__link')?.textContent).toContain('Abrir la agenda');
+      expect(settled).toEqual([{ kind: 'appointment_create' }]);
+    });
+
+    it('«Descartar» la descarta en el servidor y no toca la agenda', async () => {
+      const { chatbot, discard, status, cardText, settled } = await withProposal();
+      chatbot.discardAction.mockReturnValue(
+        of({ status: 'discarded', message: 'Descartada.', links: [] } satisfies ChatActionOutcome),
+      );
+
+      await discard();
+
+      expect(chatbot.discardAction).toHaveBeenCalledWith(ACTION_ID);
+      expect(chatbot.confirmAction).not.toHaveBeenCalled();
+      expect(status()).toBe('discarded');
+      expect(cardText('.action-card__result')).toBe('Cita nueva · Descartada.');
+      expect(settled).toEqual([]);
+    });
+
+    it('si el servidor dice que ya venció, la tarjeta lo dice', async () => {
+      const { chatbot, confirm, status, cardText, settled } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(
+        of({
+          status: 'expired',
+          message: 'Esta propuesta venció. Pídemela otra vez.',
+          links: [],
+        } satisfies ChatActionOutcome),
+      );
+
+      await confirm();
+
+      expect(status()).toBe('expired');
+      expect(cardText('.action-card__result')).toBe('Esta propuesta venció. Pídemela otra vez.');
+      expect(settled).toEqual([]);
+    });
+
+    it('si el servidor contesta que sigue pendiente, la deja lista para volver a tocar', async () => {
+      const { chatbot, confirm, status, cardText } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(
+        of({
+          status: 'pending',
+          message: 'Falta que confirmes.',
+          links: [],
+        } satisfies ChatActionOutcome),
+      );
+
+      await confirm();
+
+      expect(status()).toBe('pending');
+      expect(cardText('.action-card__problem')).toBe('Falta que confirmes.');
+    });
+
+    it('una tarjeta que cambia de estado no manda la conversación al final; un mensaje nuevo sí', async () => {
+      const { chatbot, confirm, q, sendMessage, status } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(of(DONE));
+      const list = q<HTMLElement>('.chat-panel__messages')!;
+      // El doctor subió a leer algo de más arriba (jsdom: el alto del contenido es 0).
+      list.scrollTop = 120;
+
+      await confirm();
+      expect(status()).toBe('done');
+      expect(list.scrollTop).toBe(120);
+
+      chatbot.send.mockReturnValue(of({ reply: 'Listo.', links: [], attachments: [] }));
+      await sendMessage('gracias');
+      expect(list.scrollTop).toBe(list.scrollHeight);
+    });
+
+    it('el estado sobrevive a cerrar y abrir el chat', async () => {
+      const { chatbot, confirm, status, q, render, openPanel } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(of(DONE));
+      await confirm();
+
+      q<HTMLButtonElement>('.chat-launcher')!.click();
+      await render();
+      expect(q('.action-card')).toBeNull();
+      await openPanel();
+
+      expect(status()).toBe('done');
+      expect(chatbot.confirmAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('un adjunto que esta versión no conoce no rompe el chat', async () => {
+      const { chatbot, openPanel, sendMessage, bubbles } = setup(DOCTOR, false, enabled());
+      chatbot.send.mockReturnValue(
+        of({
+          reply: 'Listo.',
+          links: [],
+          attachments: [{ type: 'holograma' } as unknown as ChatAttachment],
+        }),
+      );
+      await openPanel();
+
+      await sendMessage('Hola');
+
+      expect(bubbles().at(-1)?.textContent?.trim()).toBe('Listo.');
+    });
+
+    it('un botón que abre una pantalla (no una fecha) no lleva el ícono del calendario', async () => {
+      const { chatbot, openPanel, sendMessage, q } = setup(DOCTOR, false, enabled());
+      chatbot.send.mockReturnValue(
+        of({
+          reply: 'Ana Rojas debe Bs 400.',
+          links: [{ label: 'Ver sus pagos', url: `${ORIGIN}/dashboard/finanzas?paciente=p1` }],
+          attachments: [],
+        }),
+      );
+      await openPanel();
+
+      await sendMessage('¿Cuánto debe Ana Rojas?');
+
+      expect(q('.chat-msg__link .material-symbols-outlined')?.textContent).toBe('arrow_forward');
+    });
+  });
+
+  describe('cuando confirmar o descartar no llega a tener respuesta', () => {
+    it('un corte al confirmar deja la tarjeta con el aviso y reintentar funciona', async () => {
+      const { chatbot, confirm, status, cardText, settled } = await withProposal();
+      chatbot.confirmAction.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 0 })),
+      );
+      chatbot.confirmAction.mockReturnValueOnce(of(DONE));
+
+      await confirm();
+      expect(status()).toBe('pending');
+      expect(cardText('.action-card__problem')).toBe('chatbot.action.errors.confirm');
+      expect(settled).toEqual([]);
+
+      await confirm();
+      expect(status()).toBe('done');
+      expect(chatbot.confirmAction).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      [429, 'pending', 'chatbot.action.errors.limit'],
+      [503, 'pending', 'chatbot.action.errors.unavailable'],
+      [500, 'pending', 'chatbot.action.errors.confirm'],
+    ])('confirmar con un %s: sigue %s y lo explica', async (httpStatus, expected, key) => {
+      const { chatbot, confirm, status, cardText } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: httpStatus })),
+      );
+
+      await confirm();
+
+      expect(status()).toBe(expected);
+      expect(cardText('.action-card__problem')).toBe(key);
+    });
+
+    it.each(['confirm', 'discard'] as const)(
+      'si la propuesta ya no existe (404 al %s), la tarjeta se cierra y lo dice',
+      async (step) => {
+        const ctx = await withProposal();
+        const gone = throwError(() => new HttpErrorResponse({ status: 404 }));
+        ctx.chatbot.confirmAction.mockReturnValue(gone);
+        ctx.chatbot.discardAction.mockReturnValue(gone);
+
+        await ctx[step]();
+
+        expect(ctx.status()).toBe('expired');
+        expect(ctx.cardText('.action-card__result')).toBe('chatbot.action.gone');
+        expect(ctx.q('.action-card__confirm')).toBeNull();
+      },
+    );
+
+    it.each([
+      [0, 'chatbot.action.errors.discard'],
+      [503, 'chatbot.action.errors.discard'],
+      [429, 'chatbot.action.errors.limit'],
+    ])('descartar con un %s: sigue pendiente y lo explica', async (httpStatus, key) => {
+      const { chatbot, discard, status, cardText } = await withProposal();
+      chatbot.discardAction.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: httpStatus })),
+      );
+
+      await discard();
+
+      expect(status()).toBe('pending');
+      expect(cardText('.action-card__problem')).toBe(key);
+    });
+
+    it('un error que no es HTTP también deja reintentar', async () => {
+      const { chatbot, confirm, status, cardText } = await withProposal();
+      chatbot.confirmAction.mockReturnValue(throwError(() => new Error('x')));
+
+      await confirm();
+
+      expect(status()).toBe('pending');
+      expect(cardText('.action-card__problem')).toBe('chatbot.action.errors.confirm');
+    });
+  });
+
+  describe('otra petición la está guardando (otra pestaña, o un reintento tras un corte)', () => {
+    const EXECUTING: ChatActionOutcome = { status: 'executing', message: 'Guardando…', links: [] };
+
+    /** Sin esperar el segundo y medio real entre una pregunta y la otra. */
+    function withoutWaiting() {
+      const realSetTimeout = globalThis.setTimeout;
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((handler: () => void) =>
+        realSetTimeout(handler, 0)) as typeof setTimeout);
+    }
+
+    it('vuelve a preguntar hasta saber cómo terminó', async () => {
+      const { chatbot, q, render, status, settled } = await withProposal();
+      withoutWaiting();
+      chatbot.confirmAction.mockReturnValueOnce(of(EXECUTING)).mockReturnValueOnce(of(DONE));
+
+      q<HTMLButtonElement>('.action-card__confirm')!.click();
+      await vi.waitFor(async () => {
+        await render();
+        expect(status()).toBe('done');
+      });
+
+      expect(chatbot.confirmAction).toHaveBeenCalledTimes(2);
+      expect(settled).toEqual([{ kind: 'appointment_create' }]);
+    });
+
+    it('si no se llega a saber, no afirma nada: manda a revisar el panel', async () => {
+      const { chatbot, q, render, status, cardText, settled } = await withProposal();
+      withoutWaiting();
+      chatbot.confirmAction.mockReturnValue(of(EXECUTING));
+
+      q<HTMLButtonElement>('.action-card__confirm')!.click();
+      await vi.waitFor(async () => {
+        await render();
+        expect(status()).toBe('pending');
+      });
+
+      expect(chatbot.confirmAction).toHaveBeenCalledTimes(3);
+      expect(cardText('.action-card__problem')).toBe('chatbot.action.errors.unknown');
+      expect(settled).toEqual([]);
+    });
+  });
+
+  describe('vencimiento', () => {
+    it('al pasar la hora la tarjeta se marca vencida sola, sin esperar a que la toquen', async () => {
+      const { status, cardText, q, render, chatbot } = await withProposal(
+        proposal({ expiresAt: new Date(Date.now() + 40).toISOString() }),
+      );
+      expect(status()).toBe('pending');
+
+      await vi.waitFor(async () => {
+        await render();
+        expect(status()).toBe('expired');
+      });
+
+      expect(cardText('.action-card__result')).toBe('chatbot.action.expired');
+      expect(q('.action-card__confirm')).toBeNull();
+      expect(chatbot.confirmAction).not.toHaveBeenCalled();
+    });
+
+    it('con dos pendientes vence cada una a su hora', async () => {
+      const soon = proposal({ actionId: 'a1', expiresAt: new Date(Date.now() + 40).toISOString() });
+      const later = proposal({ actionId: 'a2', title: 'Horario reservado' });
+      const { openPanel, root, render } = setup(DOCTOR, false, enabled([soon, later]));
+      await openPanel();
+      const statuses = () =>
+        [...root.querySelectorAll<HTMLElement>('.action-card')].map((c) => c.dataset['status']);
+
+      await vi.waitFor(async () => {
+        await render();
+        expect(statuses()).toEqual(['expired', 'pending']);
+      });
+    });
+
+    it('una que ya llegó vencida no se puede confirmar', async () => {
+      const { status, render } = await withProposal(
+        proposal({ expiresAt: new Date(Date.now() - 1000).toISOString() }),
+      );
+
+      await vi.waitFor(async () => {
+        await render();
+        expect(status()).toBe('expired');
+      });
+    });
+
+    it('una fecha ilegible no la vence ni rompe nada: decide el servidor al tocar', async () => {
+      const { status, render } = await withProposal(proposal({ expiresAt: 'no-es-una-fecha' }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await render();
+
+      expect(status()).toBe('pending');
+    });
+  });
+
+  describe('borrar la conversación', () => {
+    it('se lleva las tarjetas y vuelven los atajos', async () => {
+      const { chatbot, q, render, root } = await withProposal();
+      expect(q('.chat-suggestions')).toBeNull();
+
+      q<HTMLButtonElement>('.chat-panel__icon-btn')!.click();
+      await render();
+
+      expect(chatbot.clear).toHaveBeenCalledWith('account');
+      expect(q('app-chat-action-card')).toBeNull();
+      expect(root.querySelectorAll('.chat-suggestion')).toHaveLength(4);
+    });
   });
 });

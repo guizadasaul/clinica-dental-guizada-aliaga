@@ -21,6 +21,16 @@ export interface ChatTurnAudit {
   errorCode: string | null;
 }
 
+/** Una propuesta del asistente: creada, confirmada, rechazada por el servicio, descartada. */
+export interface ChatActionAudit {
+  requestId: string | null;
+  /** users.id del doctor. */
+  userId: string;
+  kind: string;
+  step: 'proposed' | 'confirmed' | 'failed' | 'discarded';
+  code: string | null;
+}
+
 /**
  * Eventos estructurados del chatbot (CLI-98), una línea JSON cada uno. Cada
  * campo se copia a mano a propósito (nunca un spread del input): así no hay
@@ -72,6 +82,24 @@ export class ChatAuditLogger {
         role: context.role,
         reason,
         tool,
+      }),
+    );
+  }
+
+  /**
+   * Sin el paciente ni los datos de la acción: eso queda en chat_actions.
+   * Acá va solo lo que permite seguir el rastro en los logs.
+   */
+  action(event: ChatActionAudit): void {
+    this.logger.log(
+      JSON.stringify({
+        event: 'chat.action',
+        requestId: event.requestId,
+        ts: new Date().toISOString(),
+        actor: `user:${event.userId}`,
+        kind: event.kind,
+        step: event.step,
+        code: event.code,
       }),
     );
   }

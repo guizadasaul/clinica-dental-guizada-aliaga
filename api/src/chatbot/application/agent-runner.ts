@@ -17,18 +17,23 @@ import type {
 } from '../domain/LlmProvider';
 import { ToolExecutionPort } from '../domain/ToolExecution';
 import type { ToolExecutionPort as IToolExecutionPort } from '../domain/ToolExecution';
+import type { ToolContext } from '../domain/ToolContext';
+import { isProposalTool } from '../domain/toolPermissions';
 import { readEnvInt } from '../../shared/env.util';
 import { fallbackReply } from './fallback-reply';
 import {
+  actionReply,
+  claimsProposal,
   linkOnlyReply,
   mergeLinks,
+  noProposalReply,
   qrOnlyReply,
   removeUrls,
 } from './reply-links';
 import { guardOutput } from './output-guard';
 import type { OutputGuardAction } from './output-guard';
 import type { ChatLink } from '../domain/ChatLink';
-import { mergeAttachments } from '../domain/ChatAttachment';
+import { isActionProposal, mergeAttachments } from '../domain/ChatAttachment';
 import type { ChatAttachment } from '../domain/ChatAttachment';
 import type { ChatLocale } from './fallback-reply';
 import type { ToolCallAudit } from './chat-audit.logger';
@@ -46,6 +51,8 @@ export type AgentErrorCode =
 
 export interface AgentRunInput {
   actor: ChatActor;
+  /** Canal y certeza de la identidad: decide qué tools existen en este turno. */
+  context: ToolContext;
   system: string;
   /** Historial reciente user/assistant, terminando en el mensaje actual del usuario. */
   history: LlmMessage[];
@@ -84,6 +91,8 @@ interface RunState {
   cachedPromptTokens: number;
   llmLatencyMs: number;
   iterations: number;
+  /** true si en este turno el modelo tenía herramientas que dejan una tarjeta. */
+  canPropose: boolean;
 }
 
 function errorCodeFor(error: unknown): AgentErrorCode {
@@ -99,6 +108,10 @@ function errorCodeFor(error: unknown): AgentErrorCode {
  * (default 4). Al llegar al límite se hace una última llamada sin tools para
  * forzar la respuesta. El límite protege el costo y corta loops inducidos
  * por prompt injection.
+ *
+ * Si una tool deja una propuesta para confirmar (una tarjeta), el turno
+ * termina ahí con un texto fijo, sin volver al modelo: no puede afirmar que
+ * algo quedó hecho cuando todavía falta el toque del doctor.
  *
  * Cualquier falla del LLM termina en una respuesta de fallback fija, sin
  * detalle técnico para el usuario (el código queda en `errorCode`).
@@ -117,7 +130,10 @@ export class AgentRunner {
       'CHAT_MAX_TOOL_ITERATIONS',
       DEFAULT_MAX_TOOL_ITERATIONS,
     );
-    const toolDefinitions = this.tools.definitionsFor(input.actor);
+    const toolDefinitions = this.tools.definitionsFor(
+      input.actor,
+      input.context,
+    );
     const messages: LlmMessage[] = [...input.history];
     const state: RunState = {
       toolNames: [],
@@ -128,6 +144,7 @@ export class AgentRunner {
       cachedPromptTokens: 0,
       llmLatencyMs: 0,
       iterations: 0,
+      canPropose: toolDefinitions.some((tool) => isProposalTool(tool.name)),
     };
 
     try {
@@ -152,6 +169,9 @@ export class AgentRunner {
             toolCallId: call.id,
             content: await this.runTool(input, call, index, state),
           });
+        }
+        if (state.attachments.some(isActionProposal)) {
+          return this.finish(null, state, input.locale);
         }
       }
 
@@ -200,7 +220,12 @@ export class AgentRunner {
     }
     state.toolNames.push(call.name);
     const started = Date.now();
-    const result = await this.tools.execute(input.actor, call, input.audit);
+    const result = await this.tools.execute(
+      input.actor,
+      call,
+      input.context,
+      input.audit,
+    );
     state.toolCalls.push({
       name: result.toolName,
       status: result.status,
@@ -216,6 +241,15 @@ export class AgentRunner {
     state: RunState,
     locale: ChatLocale | undefined,
   ): AgentRunResult {
+    const proposals = state.attachments.filter(isActionProposal).length;
+    if (proposals > 0) {
+      return this.result(actionReply(locale, proposals), state, null);
+    }
+    // Sin tarjeta en este turno, un texto que la anuncia es un invento del
+    // modelo (lo copió del historial): se cambia por uno que no engaña.
+    if (state.canPropose && content && claimsProposal(content)) {
+      return this.result(noProposalReply(locale), state, null);
+    }
     const reply = content ? removeUrls(content) : '';
     if (!reply && state.attachments.length > 0) {
       return this.result(qrOnlyReply(locale), state, null);

@@ -1,11 +1,24 @@
 import { Test } from '@nestjs/testing';
+import type { TestingModule } from '@nestjs/testing';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from '../shared/prisma/prisma.module';
 import { ChatbotModule } from './chatbot.module';
 import { UserRole } from '../auth/domain/value-objects/UserRole';
+import { ChatActionsService } from './application/chat-actions.service';
 import { ChatService } from './application/chat.service';
+import {
+  WEB_PUBLIC,
+  WEB_SESSION,
+  WHATSAPP_LINKED,
+  WHATSAPP_PHONE,
+} from './application/testing/tool-contexts';
 import { ToolExecutor } from './application/tool-executor';
+import { CHAT_ACTION_KINDS } from './domain/ChatAction';
+import { CHAT_ACTION_HANDLERS } from './domain/ChatActionHandler';
+import type { ChatActionHandler } from './domain/ChatActionHandler';
+import type { ChatActor } from './domain/ChatActor';
 import { ToolExecutionPort } from './domain/ToolExecution';
+import type { ToolContext } from './domain/ToolContext';
 
 /**
  * Compila el módulo real (sin conectar a la base: onModuleInit no corre en
@@ -16,29 +29,106 @@ import { ToolExecutionPort } from './domain/ToolExecution';
 // CLI-234 el chatbot importa FinancesModule, cuyo QrChargeReconciler lo usa.
 const MODULE_IMPORTS = [PrismaModule, ScheduleModule.forRoot(), ChatbotModule];
 
+const ANONYMOUS: ChatActor = { kind: 'anonymous' };
+const PATIENT: ChatActor = {
+  kind: 'user',
+  userId: 'u1',
+  role: UserRole.PATIENT,
+  patientId: 'p1',
+};
+const DOCTOR: ChatActor = {
+  kind: 'user',
+  userId: 'd1',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+};
+const ADMIN: ChatActor = {
+  kind: 'user',
+  userId: 'a1',
+  role: UserRole.ADMIN,
+  patientId: null,
+};
+
+const PUBLIC_FOR_STAFF = [
+  'get_clinic_info',
+  'get_faq',
+  'list_services',
+  'list_doctors',
+  'get_available_slots',
+];
+/** Lo que el doctor consulta aunque solo se lo reconozca por el número de su perfil. */
+const DOCTOR_BASIC = [
+  'get_my_agenda',
+  'get_my_next_patient',
+  'get_my_free_slots',
+  'find_patients',
+  'get_patient_summary',
+  'get_my_patients_with_balance',
+  'get_my_monthly_stats',
+  'get_my_top_treatments',
+  'get_panel_link',
+];
+/** Lo que pide una identidad comprobada: sesión en el panel o número vinculado. */
+const DOCTOR_VERIFIED = [
+  'get_patient_treatments',
+  'get_patient_payments',
+  'get_payments_received',
+];
+const DOCTOR_PROPOSALS = [
+  'propose_appointment',
+  'propose_appointment_change',
+  'propose_time_block',
+];
+
+function sorted(names: string[]): string[] {
+  return names.toSorted((a, b) => a.localeCompare(b));
+}
+
 describe('ChatbotModule', () => {
   const originalEnv = process.env;
+  let moduleRef: TestingModule;
+  let port: ToolExecutor;
+
+  function toolNames(actor: ChatActor, context: ToolContext): string[] {
+    return sorted(port.definitionsFor(actor, context).map((tool) => tool.name));
+  }
 
   // SupabaseJwtVerifier (vía AuthModule) exige SUPABASE_URL al construirse;
   // alcanza con un placeholder, igual que en el job e2e del CI.
-  beforeAll(() => {
+  beforeAll(async () => {
     process.env = {
       ...originalEnv,
       SUPABASE_URL: 'https://placeholder.supabase.co',
     };
+    moduleRef = await Test.createTestingModule({
+      imports: MODULE_IMPORTS,
+    }).compile();
+    port = moduleRef.get<ToolExecutor>(ToolExecutionPort);
   });
 
-  afterAll(() => {
+  beforeEach(() => {
+    delete process.env['CHAT_ACTIONS_ENABLED'];
+  });
+
+  afterAll(async () => {
+    await moduleRef.close();
     process.env = originalEnv;
   });
 
-  it('resuelve todas sus dependencias', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: MODULE_IMPORTS,
-    }).compile();
-
+  it('resuelve todas sus dependencias', () => {
     expect(moduleRef.get(ChatService)).toBeInstanceOf(ChatService);
+    expect(moduleRef.get(ChatActionsService)).toBeInstanceOf(
+      ChatActionsService,
+    );
     expect(moduleRef.get(ToolExecutionPort)).toBe(moduleRef.get(ToolExecutor));
+  });
+
+  it('cada tipo de propuesta tiene un manejador registrado, y solo uno', () => {
+    const handlers = moduleRef.get<ChatActionHandler[]>(CHAT_ACTION_HANDLERS);
+
+    expect(sorted(handlers.map((handler) => handler.kind))).toEqual(
+      sorted([...CHAT_ACTION_KINDS]),
+    );
   });
 
   // Regresión de costo (CLI-99): las definiciones de tools viajan en cada
@@ -49,64 +139,41 @@ describe('ChatbotModule', () => {
   // de tratamientos) y queda en 3616 → tope 3850. CLI-235: el paciente suma
   // get_my_visits y las líneas numeradas del presupuesto → 3794, tope 4050.
   // CLI-236: las 3 tools del pago con QR → 4602, tope 4900.
-  it.each([
-    ['anónimo', { kind: 'anonymous' as const }, 2100],
+  //
+  // Asistente del doctor (parte 1): el doctor pasa de 7 consultas a 12, más 3
+  // propuestas en el panel. Medido: 5665 por WhatsApp con el número del
+  // perfil, 7096 con la identidad comprobada y 9848 cuando además propone.
+  // Los topes suben a propósito, con un 5 % de margen. Los demás roles no
+  // cambian: no reciben ninguna de las herramientas nuevas.
+  it.each<[string, ChatActor, ToolContext, boolean, number]>([
+    ['un visitante', ANONYMOUS, WEB_PUBLIC, false, 2100],
+    ['un paciente', PATIENT, WEB_SESSION, true, 4900],
+    ['el administrador', ADMIN, WEB_SESSION, true, 3550],
     [
-      'paciente',
-      {
-        kind: 'user' as const,
-        userId: 'u1',
-        role: UserRole.PATIENT,
-        patientId: 'p1',
-      },
-      4900,
+      'el doctor por WhatsApp con el número del perfil',
+      DOCTOR,
+      WHATSAPP_PHONE,
+      true,
+      5950,
     ],
-    [
-      'odontólogo',
-      {
-        kind: 'user' as const,
-        userId: 'd1',
-        role: UserRole.ODONTOLOGIST,
-        patientId: null,
-      },
-      3850,
-    ],
-    [
-      'admin',
-      {
-        kind: 'user' as const,
-        userId: 'a1',
-        role: UserRole.ADMIN,
-        patientId: null,
-      },
-      3550,
-    ],
+    ['el doctor por WhatsApp vinculado', DOCTOR, WHATSAPP_LINKED, true, 7450],
+    ['el doctor en el panel, solo consultas', DOCTOR, WEB_SESSION, false, 7450],
+    ['el doctor en el panel, con propuestas', DOCTOR, WEB_SESSION, true, 10350],
   ])(
-    'las definiciones de tools de un %s no superan su tope de caracteres',
-    async (_role, actor, maxChars) => {
-      const moduleRef = await Test.createTestingModule({
-        imports: MODULE_IMPORTS,
-      }).compile();
-      const port = moduleRef.get<ToolExecutor>(ToolExecutionPort);
+    'las definiciones de tools de %s no superan su tope de caracteres',
+    (_who, actor, context, actionsEnabled, maxChars) => {
+      if (actionsEnabled) process.env['CHAT_ACTIONS_ENABLED'] = 'true';
 
       expect(
-        JSON.stringify(port.definitionsFor(actor)).length,
+        JSON.stringify(port.definitionsFor(actor, context)).length,
       ).toBeLessThanOrEqual(maxChars);
     },
   );
 
-  it('registra las tools públicas para un visitante anónimo', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: MODULE_IMPORTS,
-    }).compile();
-    const port = moduleRef.get<ToolExecutor>(ToolExecutionPort);
+  it('registra las tools públicas para un visitante anónimo', () => {
+    process.env['CHAT_ACTIONS_ENABLED'] = 'true';
 
-    expect(
-      port
-        .definitionsFor({ kind: 'anonymous' })
-        .map((tool) => tool.name)
-        .sort((a, b) => a.localeCompare(b)),
-    ).toEqual([
+    expect(toolNames(ANONYMOUS, WEB_PUBLIC)).toEqual([
       'get_available_slots',
       'get_booking_link',
       'get_clinic_info',
@@ -116,19 +183,9 @@ describe('ChatbotModule', () => {
     ]);
   });
 
-  it('registra las tools del paciente, visibles solo para un paciente', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: MODULE_IMPORTS,
-    }).compile();
-    const port = moduleRef.get<ToolExecutor>(ToolExecutionPort);
-    const patientTools = port
-      .definitionsFor({
-        kind: 'user',
-        userId: 'u1',
-        role: UserRole.PATIENT,
-        patientId: 'p1',
-      })
-      .map((tool) => tool.name);
+  it('registra las tools del paciente, visibles solo para un paciente', () => {
+    process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+    const patientTools = toolNames(PATIENT, WEB_SESSION);
 
     expect(patientTools).toEqual(
       expect.arrayContaining([
@@ -144,50 +201,64 @@ describe('ChatbotModule', () => {
         'cancel_my_qr_payment',
       ]),
     );
-    expect(
-      port.definitionsFor({ kind: 'anonymous' }).map((tool) => tool.name),
-    ).not.toContain('get_my_balance');
+    expect(toolNames(ANONYMOUS, WEB_PUBLIC)).not.toContain('get_my_balance');
+    // Ninguna de las del doctor, tampoco con las acciones encendidas.
+    for (const tool of [
+      ...DOCTOR_BASIC,
+      ...DOCTOR_VERIFIED,
+      ...DOCTOR_PROPOSALS,
+    ]) {
+      expect(patientTools).not.toContain(tool);
+    }
   });
 
-  it('registra las tools del doctor, visibles solo para un odontólogo', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: MODULE_IMPORTS,
-    }).compile();
-    const port = moduleRef.get<ToolExecutor>(ToolExecutionPort);
-    const doctorTools = port
-      .definitionsFor({
-        kind: 'user',
-        userId: 'd1',
-        role: UserRole.ODONTOLOGIST,
-        patientId: null,
-      })
-      .map((tool) => tool.name);
+  describe('tools del doctor', () => {
+    it('en el panel consulta todo; sin el interruptor no propone nada', () => {
+      expect(toolNames(DOCTOR, WEB_SESSION)).toEqual(
+        sorted([...PUBLIC_FOR_STAFF, ...DOCTOR_BASIC, ...DOCTOR_VERIFIED]),
+      );
+    });
 
-    expect(doctorTools).toEqual(
-      expect.arrayContaining([
-        'get_my_agenda',
-        'get_my_next_patient',
-        'get_my_patients',
-        'get_my_monthly_stats',
-      ]),
-    );
-    expect(doctorTools).not.toContain('get_my_balance');
-    expect(doctorTools).not.toContain('get_clinic_financial_report');
+    it('en el panel, con las acciones encendidas, suma las propuestas', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(toolNames(DOCTOR, WEB_SESSION)).toEqual(
+        sorted([
+          ...PUBLIC_FOR_STAFF,
+          ...DOCTOR_BASIC,
+          ...DOCTOR_VERIFIED,
+          ...DOCTOR_PROPOSALS,
+        ]),
+      );
+    });
+
+    it('por WhatsApp vinculado consulta todo y no propone nada', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(toolNames(DOCTOR, WHATSAPP_LINKED)).toEqual(
+        sorted([...PUBLIC_FOR_STAFF, ...DOCTOR_BASIC, ...DOCTOR_VERIFIED]),
+      );
+    });
+
+    it('por WhatsApp con el número del perfil se queda con lo de siempre', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(toolNames(DOCTOR, WHATSAPP_PHONE)).toEqual(
+        sorted([...PUBLIC_FOR_STAFF, ...DOCTOR_BASIC]),
+      );
+    });
+
+    it('no ve las del paciente ni las del administrador', () => {
+      const doctorTools = toolNames(DOCTOR, WEB_SESSION);
+
+      expect(doctorTools).not.toContain('get_my_balance');
+      expect(doctorTools).not.toContain('get_clinic_financial_report');
+    });
   });
 
-  it('registra las tools del admin, visibles solo para el administrador', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: MODULE_IMPORTS,
-    }).compile();
-    const port = moduleRef.get<ToolExecutor>(ToolExecutionPort);
-    const adminTools = port
-      .definitionsFor({
-        kind: 'user',
-        userId: 'a1',
-        role: UserRole.ADMIN,
-        patientId: null,
-      })
-      .map((tool) => tool.name);
+  it('registra las tools del admin, visibles solo para el administrador', () => {
+    process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+    const adminTools = toolNames(ADMIN, WEB_SESSION);
 
     expect(adminTools).toEqual(
       expect.arrayContaining([
@@ -197,6 +268,12 @@ describe('ChatbotModule', () => {
         'get_top_treatments',
       ]),
     );
-    expect(adminTools).not.toContain('get_my_agenda');
+    for (const tool of [
+      ...DOCTOR_BASIC,
+      ...DOCTOR_VERIFIED,
+      ...DOCTOR_PROPOSALS,
+    ]) {
+      expect(adminTools).not.toContain(tool);
+    }
   });
 });

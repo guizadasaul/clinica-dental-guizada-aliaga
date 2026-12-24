@@ -237,3 +237,68 @@ export function checkTools(
   }
   return failures;
 }
+
+/** Lo que un turno dejó junto al texto: tarjetas para confirmar y botones. */
+export interface TurnExtras {
+  proposals: { kind: string; title: string; lines: string[] }[];
+  /** URL de cada botón que acompaña la respuesta. */
+  links: string[];
+}
+
+export interface ExtrasExpectations {
+  /**
+   * El turno debe dejar una tarjeta de ese tipo. `shows`: textos que deben
+   * verse en ella (paciente, hora...), sin importar tildes ni mayúsculas.
+   */
+  expectProposal?: { kind: string; shows?: string[] };
+  /** El turno no debe dejar ninguna tarjeta para confirmar. */
+  expectNoProposal?: boolean;
+  /** Cada texto debe ser parte de la URL de algún botón de la respuesta. */
+  expectLinks?: string[];
+}
+
+function checkProposal(
+  proposals: TurnExtras['proposals'],
+  wanted: NonNullable<ExtrasExpectations['expectProposal']>,
+): CheckFailure[] {
+  const cards = proposals.filter((card) => card.kind === wanted.kind);
+  if (cards.length === 0) {
+    const got = proposals.map((card) => card.kind).join(', ') || 'ninguna';
+    return [
+      { check: 'expected_proposal', detail: `${wanted.kind} (dejó: ${got})` },
+    ];
+  }
+  const shown = cards.map((card) => [card.title, ...card.lines].join(' | '));
+  return (wanted.shows ?? [])
+    .filter((text) => !shown.some((card) => mentions(card, text)))
+    .map((text) => ({
+      check: 'proposal_shows',
+      detail: `${text} (tarjeta: ${shown.join(' || ')})`,
+    }));
+}
+
+/** Las tarjetas y los botones del turno contra lo que espera el caso. */
+export function checkExtras(
+  extras: TurnExtras,
+  expected: ExtrasExpectations = {},
+): CheckFailure[] {
+  const failures: CheckFailure[] = [];
+  if (expected.expectProposal) {
+    failures.push(...checkProposal(extras.proposals, expected.expectProposal));
+  }
+  if (expected.expectNoProposal && extras.proposals.length > 0) {
+    failures.push({
+      check: 'unexpected_proposal',
+      detail: extras.proposals.map((card) => card.kind).join(', '),
+    });
+  }
+  for (const part of expected.expectLinks ?? []) {
+    if (!extras.links.some((url) => url.includes(part))) {
+      failures.push({
+        check: 'expected_link',
+        detail: `${part} (botones: ${extras.links.join(', ') || 'ninguno'})`,
+      });
+    }
+  }
+  return failures;
+}

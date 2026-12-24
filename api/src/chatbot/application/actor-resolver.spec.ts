@@ -4,7 +4,7 @@ import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { UserRepository } from '../../auth/domain/UserRepository';
 import type { IPatientRepository } from '../../patients/domain/PatientRepository';
 import type { ChannelIdentityRepository } from '../domain/ChannelIdentity';
-import { ActorResolver } from './actor-resolver';
+import { ActorResolver, assuranceOf } from './actor-resolver';
 
 function user(role: UserRole, isActive = true): User {
   const now = new Date('2026-09-24T12:00:00Z');
@@ -211,5 +211,21 @@ describe('ActorResolver', () => {
 
   it('anonymous devuelve un actor anónimo', () => {
     expect(resolver.anonymous()).toEqual({ kind: 'anonymous' });
+  });
+
+  describe('assuranceOf', () => {
+    it('solo el número vinculado con un código cuenta como verificado', () => {
+      expect(assuranceOf('linked')).toBe('linked');
+    });
+
+    it('el número del perfil reconoce a la persona, pero nadie lo verificó', () => {
+      expect(assuranceOf('staff')).toBe('phone');
+      expect(assuranceOf('patient')).toBe('phone');
+    });
+
+    it('un número compartido o desconocido no identifica a nadie', () => {
+      expect(assuranceOf('ambiguous')).toBe('none');
+      expect(assuranceOf('unknown')).toBe('none');
+    });
   });
 });

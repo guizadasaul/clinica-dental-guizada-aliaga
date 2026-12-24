@@ -33,7 +33,7 @@ export interface ChatMessageResponse {
   sessionId: string;
   reply: string;
   links: ChatLink[];
-  /** El QR de pago del paciente (CLI-236); [] en el resto de las respuestas. */
+  /** El QR de pago (CLI-236) o una propuesta para confirmar; [] en el resto. */
   attachments: ChatAttachment[];
 }
 
@@ -68,6 +68,8 @@ export class ChatController {
     const result = await this.chatService.handleMessage({
       actor,
       channel: ChatChannel.WEB,
+      // Sesión iniciada en el panel: la identidad más cierta que hay.
+      assurance: 'session',
       sessionId: dto.sessionId,
       text: dto.message,
       locale: dto.locale,

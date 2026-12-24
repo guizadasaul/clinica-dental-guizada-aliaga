@@ -689,7 +689,7 @@ describe('patient tools (CLI-91, CLI-235)', () => {
       })) as ToolOutputWithLinks;
 
       expect(financesService.createPatientQrCharge).not.toHaveBeenCalled();
-      expect(result.attachments[0].chargeId).toBe('charge-1');
+      expect(result.attachments[0]).toMatchObject({ chargeId: 'charge-1' });
       expect(result.data).toMatchObject({ alreadyPending: true });
     });
 

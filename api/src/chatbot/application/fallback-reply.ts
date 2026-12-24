@@ -1,6 +1,7 @@
 import { doctorContactsText } from '../domain/ClinicContacts';
+import type { ChatLocale } from '../domain/ChatLocale';
 
-export type ChatLocale = 'es' | 'en' | 'pt';
+export type { ChatLocale } from '../domain/ChatLocale';
 
 // El WhatsApp de la clínica es el mismo bot, así que cuando el bot falla se
 // deriva a los doctores (en horario de atención).

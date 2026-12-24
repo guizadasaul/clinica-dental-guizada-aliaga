@@ -6,18 +6,28 @@ import type { UserRepository as IUserRepository } from '../../auth/domain/UserRe
 import { PatientRepository } from '../../patients/domain/PatientRepository';
 import type { IPatientRepository } from '../../patients/domain/PatientRepository';
 import type { ChatActor } from '../domain/ChatActor';
+import type { ChannelAssurance } from '../domain/ToolContext';
 
 /** Cómo se reconoció a quien escribe por un canal externo (CLI-146). */
 export type ChannelSenderMatch =
-  | 'linked'
-  | 'staff'
-  | 'patient'
-  | 'ambiguous'
-  | 'unknown';
+  'linked' | 'staff' | 'patient' | 'ambiguous' | 'unknown';
 
 export interface ChannelSender {
   actor: ChatActor;
   match: ChannelSenderMatch;
+}
+
+/**
+ * Qué tan cierta es la identidad según cómo se reconoció el número. El
+ * número del perfil nadie lo verificó (lo escribe el doctor o el
+ * administrador): alcanza para lo de siempre, no para datos clínicos ni de
+ * otros pacientes. El vínculo por código sí lo hizo el dueño de la cuenta
+ * con su sesión.
+ */
+export function assuranceOf(match: ChannelSenderMatch): ChannelAssurance {
+  if (match === 'linked') return 'linked';
+  if (match === 'staff' || match === 'patient') return 'phone';
+  return 'none';
 }
 
 const STAFF_ROLES: ReadonlySet<UserRole> = new Set([

@@ -8,6 +8,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { ChatActor } from '../domain/ChatActor';
 import { chatAuditContext } from '../domain/ChatAudit';
 import type { ChatAuditContext } from '../domain/ChatAudit';
@@ -17,16 +18,22 @@ import type { ChatRepository as IChatRepository } from '../domain/ChatRepository
 import type { ChatSession } from '../domain/ChatSession';
 import type { ChatLink } from '../domain/ChatLink';
 import type { ChatAttachment } from '../domain/ChatAttachment';
+import type { ChatLocale } from '../domain/ChatLocale';
 import type { LlmMessage } from '../domain/LlmProvider';
+import type { ChannelAssurance, ToolContext } from '../domain/ToolContext';
 import { readEnvInt } from '../../shared/env.util';
 import { AgentRunner } from './agent-runner';
+import { ChatActionsService } from './chat-actions.service';
+import type { ActionHistoryNote } from './chat-actions.service';
 import { ChatAuditLogger } from './chat-audit.logger';
-import type { ChatLocale } from './fallback-reply';
 import { SystemPromptBuilder } from './system-prompt.builder';
+import { isFeatureEnabled } from './tool-features';
 
 export const DEFAULT_CONTEXT_MESSAGES = 12;
 export const DEFAULT_CONTEXT_MAX_CHARS = 8000;
 export const DEFAULT_DAILY_MESSAGES_USER = 100;
+/** Doctores y administrador: trabajan con el asistente la jornada entera. */
+export const DEFAULT_DAILY_MESSAGES_STAFF = 300;
 export const DEFAULT_DAILY_MESSAGES_ANON = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -38,6 +45,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface IncomingChatMessage {
   actor: ChatActor;
   channel: ChatChannel;
+  /**
+   * Qué tan cierta es la identidad del actor en este canal. Lo fija el canal
+   * (sesión web, número vinculado, número del perfil), nunca el mensaje.
+   */
+  assurance: ChannelAssurance;
   /** Conversación existente de un usuario autenticado. */
   sessionId?: string;
   /** Token opaco de la conversación de un visitante anónimo. */
@@ -79,6 +91,38 @@ export function hashAnonToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+interface HistoryEntry {
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: Date;
+}
+
+/**
+ * Cada nota va a la primera respuesta del asistente posterior a la propuesta
+ * (la del turno que la creó). Las que no tienen respuesta en la ventana se
+ * dejan afuera.
+ */
+export function withActionNotes(
+  messages: HistoryEntry[],
+  notes: ActionHistoryNote[],
+): { role: 'user' | 'assistant'; content: string }[] {
+  let next = 0;
+  return messages.map(({ role, content, createdAt }) => {
+    if (role !== 'assistant') {
+      return { role, content };
+    }
+    const own: string[] = [];
+    while (
+      next < notes.length &&
+      notes[next].at.getTime() <= createdAt.getTime()
+    ) {
+      own.push(notes[next].text);
+      next++;
+    }
+    return { role, content: [content, ...own].join('\n') };
+  });
+}
+
 /**
  * Orquesta un turno (CLI-85): resuelve la conversación del actor, persiste
  * el mensaje, arma la ventana de contexto y corre el agente. No sabe nada de
@@ -99,6 +143,7 @@ export class ChatService {
     private readonly agent: AgentRunner,
     private readonly promptBuilder: SystemPromptBuilder,
     private readonly audit: ChatAuditLogger,
+    private readonly actions: ChatActionsService,
   ) {}
 
   async handleMessage(message: IncomingChatMessage): Promise<ChatReply> {
@@ -143,11 +188,19 @@ export class ChatService {
       role: 'user',
       content: message.text,
     });
-    const history = await this.loadHistory(sessionId);
+    const history = await this.loadHistory(sessionId, message.actor);
+    const context: ToolContext = {
+      channel: message.channel,
+      assurance: message.assurance,
+      sessionId,
+      requestId: message.requestId ?? null,
+      locale: message.locale ?? 'es',
+    };
 
     const result = await this.agent.run({
       actor: message.actor,
-      system: this.promptBuilder.build(message.actor, new Date()),
+      context,
+      system: this.promptBuilder.build(message.actor, new Date(), context),
       history,
       locale: message.locale,
       audit,
@@ -191,6 +244,8 @@ export class ChatService {
     sessionId: string,
     audit?: ChatAuditContext,
   ): Promise<void> {
+    // Antes de borrarla: después la propuesta ya no sabe de qué conversación era.
+    await this.actions.discardPending(userId, sessionId);
     const deleted = await this.chatRepo.deleteSessionForUser(sessionId, userId);
     if (!deleted) {
       if (audit) {
@@ -200,8 +255,13 @@ export class ChatService {
     }
   }
 
-  /** Borra todas las conversaciones del usuario (derecho a borrar su historial). */
+  /**
+   * Borra todas las conversaciones del usuario (derecho a borrar su
+   * historial). Lo que el asistente le había propuesto y no confirmó se
+   * descarta: no queda nada a medio hacer de un chat que ya no existe.
+   */
   async deleteAllSessions(userId: string): Promise<void> {
+    await this.actions.discardPending(userId);
     await this.chatRepo.deleteAllForUser(userId);
   }
 
@@ -229,10 +289,13 @@ export class ChatService {
     let limit: number;
     if (actor.kind === 'user') {
       sent = await this.chatRepo.countUserMessagesSince(actor.userId, since);
-      limit = readEnvInt(
-        'CHAT_DAILY_MESSAGES_USER',
-        DEFAULT_DAILY_MESSAGES_USER,
-      );
+      limit =
+        actor.role === UserRole.PATIENT
+          ? readEnvInt('CHAT_DAILY_MESSAGES_USER', DEFAULT_DAILY_MESSAGES_USER)
+          : readEnvInt(
+              'CHAT_DAILY_MESSAGES_STAFF',
+              DEFAULT_DAILY_MESSAGES_STAFF,
+            );
     } else {
       sent = anonToken
         ? await this.chatRepo.countAnonMessagesSince(
@@ -326,8 +389,15 @@ export class ChatService {
    * resultados de tools de turnos anteriores no se guardan ni se reenvían),
    * recortando desde el más viejo si superan CHAT_CONTEXT_MAX_CHARS. El
    * mensaje actual del usuario siempre queda.
+   *
+   * Lo que el asistente propuso (las tarjetas) no está en el texto guardado:
+   * se agrega acá, con el estado de este momento, a la respuesta del turno
+   * que lo propuso. Así el modelo sabe si el doctor confirmó o descartó.
    */
-  private async loadHistory(sessionId: string): Promise<LlmMessage[]> {
+  private async loadHistory(
+    sessionId: string,
+    actor: ChatActor,
+  ): Promise<LlmMessage[]> {
     const limit = readEnvInt('CHAT_CONTEXT_MESSAGES', DEFAULT_CONTEXT_MESSAGES);
     const maxChars = readEnvInt(
       'CHAT_CONTEXT_MAX_CHARS',
@@ -341,10 +411,16 @@ export class ChatService {
       await this.chatRepo.findRecentMessages(sessionId, limit)
     ).filter((m) => !(m.role === 'assistant' && m.errorCode));
 
+    const notes =
+      actor.kind === 'user' && recent.length > 0 && isFeatureEnabled('actions')
+        ? await this.actions.historyNotes(sessionId, recent[0].createdAt)
+        : [];
+    const entries = withActionNotes(recent, notes);
+
     const kept: LlmMessage[] = [];
     let totalChars = 0;
-    for (let i = recent.length - 1; i >= 0; i--) {
-      const { role, content } = recent[i];
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const { role, content } = entries[i];
       totalChars += content.length;
       if (kept.length > 0 && totalChars > maxChars) {
         break;

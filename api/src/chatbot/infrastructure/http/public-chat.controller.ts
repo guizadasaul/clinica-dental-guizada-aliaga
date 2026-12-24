@@ -50,6 +50,7 @@ export class PublicChatController {
     const result = await this.chatService.handleMessage({
       actor: this.actorResolver.anonymous(),
       channel: ChatChannel.WEB,
+      assurance: 'none',
       anonToken: dto.sessionToken,
       text: dto.message,
       locale: dto.locale,

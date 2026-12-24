@@ -354,8 +354,17 @@
     "welcome": {
       "guest": "Hi! I'm the clinic's assistant. I can tell you about opening hours, services and prices, and help you book an appointment.",
       "patient": "Hi! You can ask me about your appointments, your treatments and your balance, and pay by QR right here.",
-      "doctor": "Hi! I can show you your schedule, your patients (or a summary of one of them), who owes you and your numbers for the month.",
+      "doctor": "Hi! Ask me about your schedule, a patient (their treatments and payments), who owes you or today’s payments.",
+      "doctorActions": "Hi! Ask me about your schedule, a patient (their treatments and payments), who owes you or today’s payments. I can also schedule, change or cancel appointments and block time: nothing is saved until you confirm it.",
       "admin": "Hi! I can give you the clinic reports, today's schedule and the most performed treatments."
+    },
+    "suggestions": {
+      "label": "Shortcuts",
+      "today": "My schedule today",
+      "debts": "Who owes me?",
+      "payments": "Today’s payments",
+      "schedule": "Schedule an appointment",
+      "scheduleDraft": "Schedule "
     },
     "errors": {
       "limit": "You've reached the message limit for now. Please try again later.",
@@ -363,6 +372,21 @@
       "generic": "I couldn't send your message. Check your connection and try again.",
       "clear": "I couldn't delete the conversation. Please try again.",
       "busy": "I'm still answering your previous message. Please wait a moment and try again."
+    },
+    "action": {
+      "discard": "Discard",
+      "saving": "Saving…",
+      "expiresAt": "You can confirm it until {{time}}.",
+      "expired": "This proposal expired. Ask me again.",
+      "gone": "This proposal no longer exists. Ask me again.",
+      "restored": "This was left unconfirmed:",
+      "errors": {
+        "confirm": "We couldn’t confirm it. Tap the button again: it won’t be saved twice.",
+        "discard": "We couldn’t discard it. Please try again.",
+        "limit": "Too many attempts in a row. Wait a minute and try again.",
+        "unavailable": "The assistant’s actions aren’t available right now. Do it from the panel.",
+        "unknown": "We couldn’t confirm whether it was saved. Check the panel before trying again."
+      }
     },
     "qr": {
       "title": "Payment QR for Bs. {{amount}}",

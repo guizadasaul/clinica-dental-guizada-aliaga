@@ -19,6 +19,7 @@ import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service'
 import { MedicalConditionsService } from '../../../medical-conditions/services/medical-conditions.service';
 import { QuotesService } from '../../../quotes/services/quotes.service';
 import { ViewportService } from '../../../../shared/services/viewport.service';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 
 // 14:00 UTC = 10:00 en La Paz (UTC-4) — dentro de la grilla (9:00–24:00).
 // El día calendario se toma de "hoy" en La Paz (now - 4h), no de "hoy" en
@@ -1252,6 +1253,44 @@ describe('DoctorAgendaComponent', () => {
     });
   });
 
+  describe('el asistente terminó una acción desde el chat', () => {
+    it.each(['appointment_create', 'appointment_cancel', 'time_block_delete'])(
+      '%s: la agenda vuelve a cargar sola',
+      async (kind) => {
+        const { fixture, appointmentsService } = setup();
+        await settle(fixture);
+        appointmentsService.getAgenda.mockClear();
+
+        TestBed.inject(ChatActionEvents).notifySettled(kind);
+        await settle(fixture);
+
+        expect(appointmentsService.getAgenda).toHaveBeenCalled();
+      },
+    );
+
+    it('lo que no cambia la agenda (un cobro) no la recarga', async () => {
+      const { fixture, appointmentsService } = setup();
+      await settle(fixture);
+      appointmentsService.getAgenda.mockClear();
+
+      TestBed.inject(ChatActionEvents).notifySettled('qr_charge_create');
+      await settle(fixture);
+
+      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
+    });
+
+    it('al salir de la agenda deja de escuchar', async () => {
+      const { fixture, appointmentsService } = setup();
+      await settle(fixture);
+      appointmentsService.getAgenda.mockClear();
+
+      fixture.destroy();
+      TestBed.inject(ChatActionEvents).notifySettled('appointment_create');
+
+      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
+    });
+  });
+
   describe('la agenda en la URL (panel del doctor)', () => {
     function withUrl(
       inputs: Record<string, string | boolean>,
@@ -1278,6 +1317,56 @@ describe('DoctorAgendaComponent', () => {
       const bad = withUrl({ dia: 'mañana' });
       await settle(bad.fixture);
       expect(bad.appointmentsService.getAgenda).not.toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-16' }));
+    });
+
+    it('si ?dia= cambia con la agenda ya abierta (un botón del asistente), pasa a ese día', async () => {
+      const { fixture, appointmentsService } = withUrl({});
+      await settle(fixture);
+      appointmentsService.getAgenda.mockClear();
+
+      fixture.componentRef.setInput('dia', '2026-03-18');
+      await settle(fixture);
+
+      expect(appointmentsService.getAgenda).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-16' }));
+    });
+
+    it('un ?dia= mal escrito, o el del día que ya se ve, no recarga nada', async () => {
+      const { fixture, appointmentsService } = withUrl({ dia: '2026-03-18' });
+      await settle(fixture);
+      appointmentsService.getAgenda.mockClear();
+
+      fixture.componentRef.setInput('dia', 'mañana');
+      await settle(fixture);
+      fixture.componentRef.setInput('dia', '2026-03-18');
+      await settle(fixture);
+      fixture.componentRef.setInput('dia', undefined);
+      await settle(fixture);
+
+      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
+    });
+
+    it('otro día de la misma semana se muestra sin volver a pedir las citas', async () => {
+      const { fixture, appointmentsService } = withUrl({ dia: '2026-03-18' });
+      await settle(fixture);
+      appointmentsService.getAgenda.mockClear();
+
+      fixture.componentRef.setInput('dia', '2026-03-20');
+      await settle(fixture);
+
+      const focus = (fixture.componentInstance as unknown as { focusDate: () => string }).focusDate();
+      expect(focus).toBe('2026-03-20');
+      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
+    });
+
+    it('donde el día no va en la URL (la agenda del administrador), ?dia= no la mueve', async () => {
+      const { fixture, appointmentsService } = setup();
+      await settle(fixture);
+      appointmentsService.getAgenda.mockClear();
+
+      fixture.componentRef.setInput('dia', '2026-03-18');
+      await settle(fixture);
+
+      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
     });
 
     it('cambiar de semana deja el día en la URL sin sumar historial', async () => {

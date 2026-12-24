@@ -1,13 +1,29 @@
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { ChatActor } from './ChatActor';
+import { ChatChannel } from './ChatChannel';
+import { assuranceAtLeast, CHANNEL_ASSURANCE } from './ToolContext';
+import type { ChannelAssurance, ToolContext } from './ToolContext';
 import {
   isKnownToolName,
+  isProposalTool,
   isToolAllowed,
   TOOL_NAMES,
+  TOOL_REQUIREMENTS,
+  toolFeature,
   toolsAllowedFor,
 } from './toolPermissions';
 
+type Where = Pick<ToolContext, 'channel' | 'assurance'>;
+
 const anonymous: ChatActor = { kind: 'anonymous' };
+/** Sesión iniciada en la web: la identidad más cierta. */
+const WEB: Where = { channel: ChatChannel.WEB, assurance: 'session' };
+/** Visitante de la landing. */
+const WEB_PUBLIC: Where = { channel: ChatChannel.WEB, assurance: 'none' };
+/** WhatsApp, número vinculado con un código desde la sesión. */
+const WA_LINKED: Where = { channel: ChatChannel.WHATSAPP, assurance: 'linked' };
+/** WhatsApp, número que solo coincide con el del perfil. */
+const WA_PHONE: Where = { channel: ChatChannel.WHATSAPP, assurance: 'phone' };
 
 function userActor(role: UserRole): ChatActor {
   return {
@@ -17,6 +33,8 @@ function userActor(role: UserRole): ChatActor {
     patientId: role === UserRole.PATIENT ? 'patient-1' : null,
   };
 }
+
+const doctor = userActor(UserRole.ODONTOLOGIST);
 
 const PUBLIC_TOOLS = [
   'get_clinic_info',
@@ -37,14 +55,34 @@ const PATIENT_TOOLS = [
   'check_my_qr_payment',
   'cancel_my_qr_payment',
 ];
-const DOCTOR_TOOLS = [
+/** Lo que el doctor ya veía con el número de su perfil. */
+const DOCTOR_BASIC_TOOLS = [
   'get_my_agenda',
   'get_my_next_patient',
-  'get_my_patients',
-  'get_my_patient_summary',
+  'get_my_free_slots',
+  'find_patients',
+  'get_patient_summary',
   'get_my_patients_with_balance',
   'get_my_monthly_stats',
   'get_my_top_treatments',
+  'get_panel_link',
+];
+/** Datos de cualquier paciente o del dinero de la clínica. */
+const DOCTOR_VERIFIED_TOOLS = [
+  'get_patient_treatments',
+  'get_patient_payments',
+  'get_payments_received',
+];
+/** Las que cambian datos: solo dejan una propuesta. */
+const DOCTOR_PROPOSAL_TOOLS = [
+  'propose_appointment',
+  'propose_appointment_change',
+  'propose_time_block',
+];
+const DOCTOR_TOOLS = [
+  ...DOCTOR_BASIC_TOOLS,
+  ...DOCTOR_VERIFIED_TOOLS,
+  ...DOCTOR_PROPOSAL_TOOLS,
 ];
 const ADMIN_TOOLS = [
   'get_clinic_operational_report',
@@ -56,79 +94,196 @@ const ADMIN_TOOLS = [
 const sorted = (names: string[]) =>
   [...names].sort((a, b) => a.localeCompare(b));
 
+const EVERY_PLACE: Where[] = [ChatChannel.WEB, ChatChannel.WHATSAPP].flatMap(
+  (channel) => CHANNEL_ASSURANCE.map((assurance) => ({ channel, assurance })),
+);
+
 describe('toolPermissions', () => {
-  it('anonymous only gets the public tools plus the booking link', () => {
-    expect(sorted(toolsAllowedFor(anonymous))).toEqual(
-      sorted([...PUBLIC_TOOLS, 'get_booking_link']),
+  describe('por rol', () => {
+    it('anonymous only gets the public tools plus the booking link', () => {
+      expect(sorted(toolsAllowedFor(anonymous, WEB_PUBLIC))).toEqual(
+        sorted([...PUBLIC_TOOLS, 'get_booking_link']),
+      );
+    });
+
+    it('a patient gets the public tools, the booking link and their own tools', () => {
+      expect(sorted(toolsAllowedFor(userActor(UserRole.PATIENT), WEB))).toEqual(
+        sorted([...PUBLIC_TOOLS, 'get_booking_link', ...PATIENT_TOOLS]),
+      );
+    });
+
+    it('an odontologist in the panel gets the public tools and all their own, without the booking link', () => {
+      expect(sorted(toolsAllowedFor(doctor, WEB))).toEqual(
+        sorted([...PUBLIC_TOOLS, ...DOCTOR_TOOLS]),
+      );
+    });
+
+    it('an admin gets the public tools and the admin tools', () => {
+      expect(sorted(toolsAllowedFor(userActor(UserRole.ADMIN), WEB))).toEqual(
+        sorted([...PUBLIC_TOOLS, ...ADMIN_TOOLS]),
+      );
+    });
+
+    it('never gives private tools to anonymous, wherever the message comes from', () => {
+      for (const name of [...PATIENT_TOOLS, ...DOCTOR_TOOLS, ...ADMIN_TOOLS]) {
+        for (const place of EVERY_PLACE) {
+          expect(isToolAllowed(anonymous, name, place)).toBe(false);
+        }
+      }
+    });
+
+    it('does not give patient tools to odontologists or admins', () => {
+      for (const name of PATIENT_TOOLS) {
+        expect(isToolAllowed(doctor, name, WEB)).toBe(false);
+        expect(isToolAllowed(userActor(UserRole.ADMIN), name, WEB)).toBe(false);
+      }
+    });
+
+    it('does not give admin tools to odontologists or patients', () => {
+      for (const name of ADMIN_TOOLS) {
+        expect(isToolAllowed(doctor, name, WEB)).toBe(false);
+        expect(isToolAllowed(userActor(UserRole.PATIENT), name, WEB)).toBe(
+          false,
+        );
+      }
+    });
+
+    it('gives the doctor tools to nobody else, wherever the message comes from', () => {
+      const others = [
+        anonymous,
+        userActor(UserRole.PATIENT),
+        userActor(UserRole.ADMIN),
+      ];
+      for (const name of DOCTOR_TOOLS) {
+        for (const actor of others) {
+          for (const place of EVERY_PLACE) {
+            expect(isToolAllowed(actor, name, place)).toBe(false);
+          }
+        }
+      }
+    });
+
+    it('denies unknown tool names for every role', () => {
+      for (const actor of [
+        anonymous,
+        userActor(UserRole.PATIENT),
+        doctor,
+        userActor(UserRole.ADMIN),
+      ]) {
+        expect(isToolAllowed(actor, 'query_database', WEB)).toBe(false);
+        expect(isToolAllowed(actor, '', WEB)).toBe(false);
+      }
+    });
+  });
+
+  describe('por canal y certeza de la identidad', () => {
+    it('lets the doctor propose changes only from the panel with a session', () => {
+      for (const name of DOCTOR_PROPOSAL_TOOLS) {
+        for (const place of EVERY_PLACE) {
+          const inPanel =
+            place.channel === ChatChannel.WEB && place.assurance === 'session';
+          expect(isToolAllowed(doctor, name, place)).toBe(inPanel);
+        }
+      }
+    });
+
+    it('never offers a proposal tool on WhatsApp, not even with a linked number', () => {
+      const names = toolsAllowedFor(doctor, WA_LINKED);
+
+      expect(names.filter((name) => name.startsWith('propose_'))).toEqual([]);
+      expect(sorted(names)).toEqual(
+        sorted([
+          ...PUBLIC_TOOLS,
+          ...DOCTOR_BASIC_TOOLS,
+          ...DOCTOR_VERIFIED_TOOLS,
+        ]),
+      );
+    });
+
+    it('keeps a doctor known only by the profile number to what they already had', () => {
+      expect(sorted(toolsAllowedFor(doctor, WA_PHONE))).toEqual(
+        sorted([...PUBLIC_TOOLS, ...DOCTOR_BASIC_TOOLS]),
+      );
+    });
+
+    it.each(DOCTOR_VERIFIED_TOOLS)(
+      'asks for a session or a linked number for %s',
+      (name) => {
+        const allowed = (assurance: ChannelAssurance) =>
+          isToolAllowed(doctor, name, {
+            channel: ChatChannel.WHATSAPP,
+            assurance,
+          });
+
+        expect(allowed('none')).toBe(false);
+        expect(allowed('phone')).toBe(false);
+        expect(allowed('linked')).toBe(true);
+        expect(isToolAllowed(doctor, name, WEB)).toBe(true);
+      },
     );
+
+    it('keeps the patient tools as they were on WhatsApp', () => {
+      expect(
+        sorted(toolsAllowedFor(userActor(UserRole.PATIENT), WA_PHONE)),
+      ).toEqual(
+        sorted([...PUBLIC_TOOLS, 'get_booking_link', ...PATIENT_TOOLS]),
+      );
+    });
+
+    it('orders the assurance levels from none to session', () => {
+      expect(assuranceAtLeast('session', 'linked')).toBe(true);
+      expect(assuranceAtLeast('linked', 'linked')).toBe(true);
+      expect(assuranceAtLeast('phone', 'linked')).toBe(false);
+      expect(assuranceAtLeast('none', 'phone')).toBe(false);
+      expect(assuranceAtLeast('none', 'none')).toBe(true);
+    });
   });
 
-  it('a patient gets the public tools, the booking link and their own tools', () => {
-    expect(sorted(toolsAllowedFor(userActor(UserRole.PATIENT)))).toEqual(
-      sorted([...PUBLIC_TOOLS, 'get_booking_link', ...PATIENT_TOOLS]),
-    );
-  });
+  describe('la matriz', () => {
+    it('does not treat inherited object properties as tool names', () => {
+      expect(isKnownToolName('constructor')).toBe(false);
+      expect(isKnownToolName('__proto__')).toBe(false);
+      expect(isKnownToolName('toString')).toBe(false);
+      expect(isToolAllowed(userActor(UserRole.ADMIN), 'constructor', WEB)).toBe(
+        false,
+      );
+    });
 
-  it('an odontologist gets the public tools and their own tools, without the booking link', () => {
-    expect(sorted(toolsAllowedFor(userActor(UserRole.ODONTOLOGIST)))).toEqual(
-      sorted([...PUBLIC_TOOLS, ...DOCTOR_TOOLS]),
-    );
-  });
+    it('lists every tool of the matrix exactly once', () => {
+      const all = [
+        ...PUBLIC_TOOLS,
+        'get_booking_link',
+        ...PATIENT_TOOLS,
+        ...DOCTOR_TOOLS,
+        ...ADMIN_TOOLS,
+      ];
+      expect(sorted(TOOL_NAMES)).toEqual(sorted(all));
+      expect(new Set(TOOL_NAMES).size).toBe(TOOL_NAMES.length);
+    });
 
-  it('an admin gets the public tools and the admin tools', () => {
-    expect(sorted(toolsAllowedFor(userActor(UserRole.ADMIN)))).toEqual(
-      sorted([...PUBLIC_TOOLS, ...ADMIN_TOOLS]),
-    );
-  });
+    it('classifies every tool by channel and assurance', () => {
+      expect(sorted(Object.keys(TOOL_REQUIREMENTS))).toEqual(
+        sorted(TOOL_NAMES),
+      );
+    });
 
-  it('never gives private tools to anonymous', () => {
-    for (const name of [...PATIENT_TOOLS, ...DOCTOR_TOOLS, ...ADMIN_TOOLS]) {
-      expect(isToolAllowed(anonymous, name)).toBe(false);
-    }
-  });
+    it('puts every tool that changes data behind the actions switch', () => {
+      for (const name of TOOL_NAMES) {
+        const proposes = name.startsWith('propose_');
+        expect(isProposalTool(name)).toBe(proposes);
+        expect(toolFeature(name)).toBe(proposes ? 'actions' : null);
+      }
+    });
 
-  it('does not give patient tools to odontologists or admins', () => {
-    for (const name of PATIENT_TOOLS) {
-      expect(isToolAllowed(userActor(UserRole.ODONTOLOGIST), name)).toBe(false);
-      expect(isToolAllowed(userActor(UserRole.ADMIN), name)).toBe(false);
-    }
-  });
-
-  it('does not give admin tools to odontologists or patients', () => {
-    for (const name of ADMIN_TOOLS) {
-      expect(isToolAllowed(userActor(UserRole.ODONTOLOGIST), name)).toBe(false);
-      expect(isToolAllowed(userActor(UserRole.PATIENT), name)).toBe(false);
-    }
-  });
-
-  it('denies unknown tool names for every role', () => {
-    for (const actor of [
-      anonymous,
-      userActor(UserRole.PATIENT),
-      userActor(UserRole.ODONTOLOGIST),
-      userActor(UserRole.ADMIN),
-    ]) {
-      expect(isToolAllowed(actor, 'query_database')).toBe(false);
-      expect(isToolAllowed(actor, '')).toBe(false);
-    }
-  });
-
-  it('does not treat inherited object properties as tool names', () => {
-    expect(isKnownToolName('constructor')).toBe(false);
-    expect(isKnownToolName('__proto__')).toBe(false);
-    expect(isKnownToolName('toString')).toBe(false);
-    expect(isToolAllowed(userActor(UserRole.ADMIN), 'constructor')).toBe(false);
-  });
-
-  it('lists every tool of the matrix exactly once', () => {
-    const all = [
-      ...PUBLIC_TOOLS,
-      'get_booking_link',
-      ...PATIENT_TOOLS,
-      ...DOCTOR_TOOLS,
-      ...ADMIN_TOOLS,
-    ];
-    expect(sorted(TOOL_NAMES)).toEqual(sorted(all));
-    expect(new Set(TOOL_NAMES).size).toBe(TOOL_NAMES.length);
+    it('asks for the panel and a session for every tool that proposes', () => {
+      for (const name of TOOL_NAMES.filter(isProposalTool)) {
+        expect(TOOL_REQUIREMENTS[name]).toMatchObject({
+          channels: [ChatChannel.WEB],
+          minAssurance: 'session',
+        });
+      }
+      expect(isProposalTool('query_database')).toBe(false);
+      expect(isProposalTool('constructor')).toBe(false);
+    });
   });
 });

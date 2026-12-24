@@ -11,7 +11,7 @@
       <button
         type="button"
         class="chat-panel__icon-btn"
-        [disabled]="sending() || messages().length === 0"
+        [disabled]="sending() || actionBusy() || messages().length === 0"
         [attr.aria-label]="'chatbot.clear' | translate"
         [title]="'chatbot.clear' | translate"
         (click)="clear()"
@@ -37,6 +37,7 @@
           [class.chat-msg--user]="entry.role === 'user'"
           [class.chat-msg--assistant]="entry.role === 'assistant'"
           [class.chat-msg--error]="entry.role === 'error'"
+          [class.chat-msg--card]="!!entry.action"
         >
           @if (entry.qr; as card) {
             <div class="chat-qr" [attr.data-state]="card.state">
@@ -102,6 +103,12 @@
                 </div>
               }
             </div>
+          } @else if (entry.action; as action) {
+            <app-chat-action-card
+              [card]="action"
+              (confirm)="confirmAction(entry.id)"
+              (discard)="discardAction(entry.id)"
+            />
           } @else if (entry.errorKey) {
             {{ entry.errorKey | translate: entry.errorParams }}
           } @else {
@@ -123,9 +130,9 @@
               @for (link of entry.links; track link.url) {
                 @if (isOwnLink(link)) {
                   <a class="chat-msg__link" [href]="link.url" (click)="openLink($event, link.url)">
-                    <span class="material-symbols-outlined" aria-hidden="true"
-                      >event_available</span
-                    >
+                    <span class="material-symbols-outlined" aria-hidden="true">{{
+                      linkIcon(link)
+                    }}</span>
                     {{ link.label }}
                   </a>
                 } @else {
@@ -142,6 +149,18 @@
         </li>
       }
     </ol>
+
+    @if (suggestions().length > 0) {
+      <ul class="chat-suggestions" [attr.aria-label]="'chatbot.suggestions.label' | translate">
+        @for (suggestion of suggestions(); track suggestion.key) {
+          <li>
+            <button type="button" class="chat-suggestion" (click)="useSuggestion(suggestion)">
+              {{ suggestion.key | translate }}
+            </button>
+          </li>
+        }
+      </ul>
+    }
 
     <form class="chat-panel__form" (submit)="submit($event)">
       <textarea
