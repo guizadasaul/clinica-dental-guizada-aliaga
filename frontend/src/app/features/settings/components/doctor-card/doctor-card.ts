@@ -11,7 +11,8 @@ export interface DoctorCardState {
 /**
  * Quién es el doctor: sus iniciales con el anillo del color de su agenda, el
  * nombre (el `h1` de la pantalla) y la especialidad. La usan «Mi perfil» del
- * doctor y su ficha en el panel del administrador; las acciones van proyectadas.
+ * doctor, su ficha en el panel del administrador y «Mi perfil» del propio
+ * administrador (sin color de agenda); las acciones van proyectadas.
  */
 @Component({
   selector: 'app-doctor-card',

@@ -24,7 +24,6 @@ import { LogoComponent } from '../../../../shared/ui/logo/logo';
 import { ToastHostComponent } from '../../../../shared/ui/toast/toast-host';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
 import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
-import { PwaSidebarActionsComponent } from '../../../pwa/components/pwa-sidebar-actions/pwa-sidebar-actions';
 import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 
@@ -50,10 +49,10 @@ const DOCTOR_NAV: NavItem[] = [
 ];
 
 /**
- * «Mi perfil» del doctor no está en el menú: se llega desde su nombre, al pie
- * del menú lateral, y en el celular desde el menú de la cuenta.
+ * «Mi perfil» del doctor y del administrador no está en el menú: se llega desde
+ * su nombre, al pie del menú lateral, y en el celular desde el menú de la cuenta.
  */
-const DOCTOR_PROFILE_PATH = '/dashboard/perfil';
+const PROFILE_PATH = '/dashboard/perfil';
 
 const ADMIN_NAV: NavItem[] = [
   HOME,
@@ -112,7 +111,6 @@ function wantsPagePadding(root: ActivatedRouteSnapshot): boolean {
     ChatWidgetComponent,
     ToastHostComponent,
     PwaSetupCardComponent,
-    PwaSidebarActionsComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -147,14 +145,11 @@ export class DashboardPageComponent {
     }
   });
 
-  /** Solo el doctor tiene «Mi perfil»; el paciente tiene «Mis datos» en su menú. */
-  protected readonly profilePath = computed(() => (this.role() === 'odontologist' ? DOCTOR_PROFILE_PATH : null));
-
-  /**
-   * «Notificaciones» e «Instalar app» junto a la cuenta son solo del
-   * administrador: el doctor las tiene en «Mi perfil» y el paciente en «Mis datos».
-   */
-  protected readonly showsAppActions = computed(() => this.role() === 'admin');
+  /** El doctor y el administrador tienen «Mi perfil»; el paciente, «Mis datos» en su menú. */
+  protected readonly profilePath = computed(() => {
+    const role = this.role();
+    return role === 'odontologist' || role === 'admin' ? PROFILE_PATH : null;
+  });
 
   protected readonly roleLabel = computed(() => ROLE_LABEL[this.role() ?? ''] ?? '');
 
