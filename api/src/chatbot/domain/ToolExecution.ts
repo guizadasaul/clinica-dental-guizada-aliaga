@@ -16,6 +16,8 @@ export interface ToolExecutionResult {
   links: ChatLink[];
   /** Adjuntos para el usuario (el QR de pago); nunca pasan por el LLM. */
   attachments: ChatAttachment[];
+  /** La herramienta ya trae la respuesta del turno: el modelo no la escribe. */
+  finalReply?: string;
 }
 
 /**

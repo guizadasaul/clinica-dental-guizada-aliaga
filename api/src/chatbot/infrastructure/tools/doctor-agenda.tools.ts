@@ -3,7 +3,9 @@ import { AppointmentsService } from '../../../appointments/application/appointme
 import type { AppointmentWithPatient } from '../../../appointments/domain/AppointmentWithPatient.js';
 import type { DoctorTimeBlock } from '../../../appointments/domain/DoctorTimeBlock.js';
 import { reportedAppointmentStatus } from '../../../reports/domain/OperationalReport.js';
+import { AGENDA_IN_PANEL, tr } from '../../application/action-texts.js';
 import type { ChatActor } from '../../domain/ChatActor.js';
+import { ToolOutputWithLinks } from '../../domain/ChatLink.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
 import { assuranceAtLeast } from '../../domain/ToolContext.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
@@ -25,11 +27,13 @@ import {
 } from './doctor-common.js';
 import {
   AGENDA_STATUSES,
+  AgendaChangeLinkArgsDto,
   DOCTOR_SCOPES,
   FreeSlotsArgsDto,
   MyAgendaArgsDto,
 } from './dto/doctor-tool-args.dto.js';
 import type { AgendaStatus } from './dto/doctor-tool-args.dto.js';
+import { panelLinks } from './panel-links.js';
 
 /**
  * Agenda del odontólogo. El doctor es siempre `actor.userId`; ningún
@@ -52,6 +56,14 @@ export const STATUS_LABEL: Record<string, string> = {
   cancelled: 'cancelada',
   no_show: 'no asistió',
 };
+
+const ALL_STATUSES_LABEL = 'todas';
+/**
+ * Con el modelo real pasó: le pidieron «los próximos días», consultó solo hoy
+ * y contestó que la semana estaba vacía.
+ */
+const ONE_DAY_NOTE =
+  'Un solo día. Si pidió varios, llama otra vez sin fechas (7 días) o con to.';
 
 /** Nombre del paciente, o del invitado si todavía no tiene ficha. */
 export function patientName(appointment: AppointmentWithPatient): string {
@@ -167,7 +179,8 @@ export class GetMyAgendaTool implements ChatTool<MyAgendaArgsDto> {
     return {
       from,
       to,
-      status,
+      ...(from === to && { range: ONE_DAY_NOTE }),
+      status: STATUS_LABEL[status] ?? ALL_STATUSES_LABEL,
       scope: everyone ? 'all' : 'mine',
       total: shown.length,
       appointments: shown.slice(0, MAX_AGENDA_ITEMS).map((a) => ({
@@ -247,8 +260,49 @@ export class GetMyFreeSlotsTool implements ChatTool<FreeSlotsArgsDto> {
   }
 }
 
+/**
+ * Donde el doctor solo consulta (WhatsApp, o su panel con las acciones
+ * apagadas) y pide un cambio en su agenda. No lee ni guarda nada: deja el
+ * link a la agenda y la respuesta ya escrita, porque ahí el modelo
+ * improvisaba (buscaba horarios, pedía confirmar, decía que había agendado).
+ */
+@Injectable()
+export class AgendaChangeLinkTool implements ChatTool<AgendaChangeLinkArgsDto> {
+  readonly name = 'agenda_change_link';
+  readonly description =
+    'Para agendar, reprogramar o cancelar una cita, marcar que no asistió o reservar un horario: aquí no se guarda nada de eso, se hace en su agenda del panel. Llámala apenas pida uno de esos cambios, sin consultar nada antes ni pedirle más datos: el sistema le responde con el link.';
+  readonly parameters: JsonSchema = {
+    type: 'object',
+    properties: {
+      date: {
+        type: 'string',
+        description: 'YYYY-MM-DD: el día del que habla, si lo dijo',
+      },
+    },
+    additionalProperties: false,
+  };
+  readonly argsDto = AgendaChangeLinkArgsDto;
+
+  execute(
+    actor: ChatActor,
+    args: AgendaChangeLinkArgsDto,
+    context: ToolContext,
+  ): Promise<unknown> {
+    if (!doctorIdOf(actor)) return Promise.resolve(NOT_A_DOCTOR);
+    return Promise.resolve(
+      new ToolOutputWithLinks(
+        { answered: true },
+        [panelLinks.agenda(context.locale, args.date)],
+        [],
+        tr(AGENDA_IN_PANEL, context.locale),
+      ),
+    );
+  }
+}
+
 export const DOCTOR_AGENDA_TOOLS = [
   GetMyAgendaTool,
   GetMyNextPatientTool,
   GetMyFreeSlotsTool,
+  AgendaChangeLinkTool,
 ];

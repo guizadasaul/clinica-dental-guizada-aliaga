@@ -50,6 +50,19 @@ export type ToolErrorCode =
 
 class ToolTimeoutError extends Error {}
 
+/** La consulta no llegó a traer nada: no es un pedido mal hecho ni un dato que no existe. */
+const NO_DATA_CODES: ReadonlySet<ToolErrorCode> = new Set([
+  'timeout',
+  'internal_error',
+]);
+/**
+ * Lo que lee el modelo cuando una consulta falló. Con solo el código, ante
+ * un timeout de list_services contestó un precio inventado (5 de 5 con el
+ * modelo real).
+ */
+export const NO_DATA_NOTE =
+  'La consulta falló y no trajo ningún dato. Dile que no pudiste consultarlo ahora y que lo intente de nuevo en un momento. No des precios, montos, fechas, horarios ni nombres: no los tienes.';
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -94,7 +107,7 @@ export class ToolExecutor implements ToolExecutionPort {
     // el modelo puede pedir una tool que no se le ofreció.
     if (
       !isToolAllowed(actor, tool.name, context) ||
-      !isToolEnabled(tool.name)
+      !isToolEnabled(tool.name, context)
     ) {
       this.audit.security(audit, 'not_allowed', tool.name);
       return this.error(tool.name, 'denied', 'not_allowed');
@@ -132,6 +145,7 @@ export class ToolExecutor implements ToolExecutionPort {
           content: this.serialize(result.data),
           links: result.links,
           attachments: result.attachments,
+          ...(result.finalReply && { finalReply: result.finalReply }),
         };
       }
       return {
@@ -142,10 +156,12 @@ export class ToolExecutor implements ToolExecutionPort {
         attachments: [],
       };
     } catch (error) {
+      const code = this.errorCodeFor(tool.name, error);
       return this.error(
         tool.name,
         'error',
-        this.errorCodeFor(tool.name, error),
+        code,
+        NO_DATA_CODES.has(code) ? { note: NO_DATA_NOTE } : {},
       );
     }
   }

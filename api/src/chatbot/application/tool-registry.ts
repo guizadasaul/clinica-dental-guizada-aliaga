@@ -36,7 +36,8 @@ export class ToolRegistry {
   forActor(actor: ChatActor, context: ToolContext): ChatTool[] {
     return [...this.byName.values()].filter(
       (tool) =>
-        isToolAllowed(actor, tool.name, context) && isToolEnabled(tool.name),
+        isToolAllowed(actor, tool.name, context) &&
+        isToolEnabled(tool.name, context),
     );
   }
 

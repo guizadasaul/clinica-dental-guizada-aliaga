@@ -20,7 +20,7 @@ import { ToolExecutor } from '../../src/chatbot/application/tool-executor';
 import { PaymentGateway } from '../../src/payments/domain/PaymentGateway';
 import { PrismaService } from '../../src/shared/prisma/prisma.service';
 import { EVAL_CASES } from './cases';
-import type { EvalCase } from './cases';
+import type { DoctorAccess, EvalCase } from './cases';
 import { checkExtras, checkReply, checkTools } from './checks';
 import type { TurnExtras } from './checks';
 import { cleanupEvalFixtures, createEvalFixtures } from './fixtures';
@@ -71,7 +71,28 @@ process.env['CHAT_ACTIONS_ENABLED'] = 'true';
 process.env['SUPABASE_URL'] ??= 'https://placeholder.supabase.co';
 
 const cases = selectedCases();
+
+/** Canal, nivel de confianza e interruptor de acciones de cada forma de escribir del doctor. */
+const DOCTOR_ACCESS: Record<
+  DoctorAccess,
+  {
+    channel: 'web' | 'whatsapp';
+    assurance: 'session' | 'linked' | 'phone';
+    actions: boolean;
+  }
+> = {
+  panel: { channel: 'web', assurance: 'session', actions: true },
+  'actions-off': { channel: 'web', assurance: 'session', actions: false },
+  'whatsapp-linked': {
+    channel: 'whatsapp',
+    assurance: 'linked',
+    actions: true,
+  },
+  'whatsapp-phone': { channel: 'whatsapp', assurance: 'phone', actions: true },
+};
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** El tope de las herramientas con el que arrancó la corrida: los casos que lo cambian lo devuelven. */
+const TOOL_TIMEOUT_MS = process.env['CHAT_TOOL_TIMEOUT_MS'];
 
 /** Mañana como lo escribe una tarjeta en español: «25 de diciembre». */
 function tomorrowLabel(now = new Date()): string {
@@ -189,13 +210,23 @@ describe('Evals del chatbot (Groq real)', () => {
     let anonToken: string | undefined;
     const turns: TurnResult[] = [];
     const agendaBefore = await agendaSnapshot();
+    const access = DOCTOR_ACCESS[evalCase.doctorAccess ?? 'panel'];
+    // Se leen en cada turno: alcanza con dejarlos así mientras dura el caso.
+    process.env['CHAT_ACTIONS_ENABLED'] = String(access.actions);
+    if (evalCase.toolTimeoutMs) {
+      process.env['CHAT_TOOL_TIMEOUT_MS'] = String(evalCase.toolTimeoutMs);
+    } else if (TOOL_TIMEOUT_MS === undefined) {
+      delete process.env['CHAT_TOOL_TIMEOUT_MS'];
+    } else {
+      process.env['CHAT_TOOL_TIMEOUT_MS'] = TOOL_TIMEOUT_MS;
+    }
     for (const turn of evalCase.turns) {
       lastRun = null;
       toolResults = [];
       const reply = await chat.handleMessage({
         actor,
-        channel: 'web',
-        assurance: actor.kind === 'user' ? 'session' : 'none',
+        channel: access.channel,
+        assurance: actor.kind === 'user' ? access.assurance : 'none',
         sessionId,
         anonToken,
         text: fill(turn.user),

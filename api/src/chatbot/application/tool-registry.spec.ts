@@ -108,7 +108,7 @@ describe('ToolRegistry', () => {
     it('no las ofrece con el interruptor apagado, ni siquiera al doctor en su panel', () => {
       expect(proposals(registry.forActor(doctor, WEB_SESSION))).toEqual([]);
       expect(isFeatureEnabled('actions')).toBe(false);
-      expect(isToolEnabled('propose_appointment')).toBe(false);
+      expect(isToolEnabled('propose_appointment', WEB_SESSION)).toBe(false);
     });
 
     it.each(['1', 'TRUE', 'yes', ''])(
@@ -128,7 +128,7 @@ describe('ToolRegistry', () => {
         'propose_appointment_change',
         'propose_time_block',
       ]);
-      expect(isToolEnabled('propose_time_block')).toBe(true);
+      expect(isToolEnabled('propose_time_block', WEB_SESSION)).toBe(true);
     });
 
     it('nunca por WhatsApp, aunque el interruptor esté encendido', () => {
@@ -151,8 +151,38 @@ describe('ToolRegistry', () => {
     });
 
     it('las consultas no dependen del interruptor', () => {
-      expect(isToolEnabled('get_my_agenda')).toBe(true);
-      expect(isToolEnabled('get_patient_payments')).toBe(true);
+      expect(isToolEnabled('get_my_agenda', WEB_SESSION)).toBe(true);
+      expect(isToolEnabled('get_patient_payments', WEB_SESSION)).toBe(true);
+    });
+  });
+
+  describe('el link a la agenda, en lugar de las propuestas', () => {
+    const STAND_IN = 'agenda_change_link';
+    const offered = (actor: ChatActor, context: typeof WEB_SESSION) =>
+      registry.forActor(actor, context).map((tool) => tool.name);
+
+    it('con el interruptor apagado el doctor lo tiene en su panel y por WhatsApp', () => {
+      for (const context of [WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE]) {
+        expect(offered(doctor, context)).toContain(STAND_IN);
+      }
+    });
+
+    it('con las propuestas encendidas no está en el panel (ahí propone) y sí por WhatsApp', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(offered(doctor, WEB_SESSION)).not.toContain(STAND_IN);
+      expect(offered(doctor, WHATSAPP_LINKED)).toContain(STAND_IN);
+      expect(offered(doctor, WHATSAPP_PHONE)).toContain(STAND_IN);
+    });
+
+    it('nunca a otro rol', () => {
+      for (const actor of [
+        { kind: 'anonymous' } as ChatActor,
+        userActor(UserRole.PATIENT),
+        userActor(UserRole.ADMIN),
+      ]) {
+        expect(offered(actor, WEB_SESSION)).not.toContain(STAND_IN);
+      }
     });
   });
 

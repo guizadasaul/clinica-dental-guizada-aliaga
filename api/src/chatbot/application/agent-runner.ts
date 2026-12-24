@@ -93,6 +93,8 @@ interface RunState {
   iterations: number;
   /** true si en este turno el modelo tenía herramientas que dejan una tarjeta. */
   canPropose: boolean;
+  /** La respuesta que dejó escrita una herramienta: con ella termina el turno. */
+  finalReply: string | null;
 }
 
 function errorCodeFor(error: unknown): AgentErrorCode {
@@ -145,6 +147,7 @@ export class AgentRunner {
       llmLatencyMs: 0,
       iterations: 0,
       canPropose: toolDefinitions.some((tool) => isProposalTool(tool.name)),
+      finalReply: null,
     };
 
     try {
@@ -170,7 +173,9 @@ export class AgentRunner {
             content: await this.runTool(input, call, index, state),
           });
         }
-        if (state.attachments.some(isActionProposal)) {
+        // Una tarjeta para confirmar, o una herramienta que ya trae la
+        // respuesta: el turno termina aquí, sin otra llamada al modelo.
+        if (state.attachments.some(isActionProposal) || state.finalReply) {
           return this.finish(null, state, input.locale);
         }
       }
@@ -233,6 +238,7 @@ export class AgentRunner {
     });
     mergeLinks(state.links, result.links);
     mergeAttachments(state.attachments, result.attachments);
+    state.finalReply ??= result.finalReply ?? null;
     return result.content;
   }
 
@@ -244,6 +250,9 @@ export class AgentRunner {
     const proposals = state.attachments.filter(isActionProposal).length;
     if (proposals > 0) {
       return this.result(actionReply(locale, proposals), state, null);
+    }
+    if (state.finalReply) {
+      return this.result(state.finalReply, state, null);
     }
     // Sin tarjeta en este turno, un texto que la anuncia es un invento del
     // modelo (lo copió del historial): se cambia por uno que no engaña.

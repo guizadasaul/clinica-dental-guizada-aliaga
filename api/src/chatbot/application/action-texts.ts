@@ -153,6 +153,17 @@ export const NOTE = {
   ),
 };
 
+/**
+ * Lo que contesta el asistente cuando le piden un cambio en la agenda desde
+ * donde solo consulta (WhatsApp, o con las acciones apagadas). El link a la
+ * agenda va debajo.
+ */
+export const AGENDA_IN_PANEL = l(
+  'Eso se hace en tu agenda del panel: desde aquí solo puedo consultar. Te dejo el link abajo.',
+  'That is done in your schedule in the panel: from here I can only look things up. Here is the link below.',
+  'Isso se faz na sua agenda do painel: por aqui só posso consultar. Deixo o link abaixo.',
+);
+
 /** Texto de los botones que abren una pantalla del panel. */
 export const LINK = {
   agenda: l('Ver en la agenda', 'See it in the schedule', 'Ver na agenda'),

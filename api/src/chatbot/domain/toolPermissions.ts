@@ -57,6 +57,7 @@ export const TOOL_PERMISSIONS = {
   propose_appointment: ODONTOLOGIST_ONLY,
   propose_appointment_change: ODONTOLOGIST_ONLY,
   propose_time_block: ODONTOLOGIST_ONLY,
+  agenda_change_link: ODONTOLOGIST_ONLY,
 
   get_clinic_operational_report: ADMIN_ONLY,
   get_clinic_financial_report: ADMIN_ONLY,
@@ -86,6 +87,11 @@ export interface ToolRequirement {
   readonly feature?: ToolFeature;
   /** true si no devuelve datos sino que deja una propuesta para confirmar. */
   readonly proposes?: boolean;
+  /**
+   * Existe solo donde NO se puede proponer con esa función (otro canal, o el
+   * interruptor apagado): ahí ocupa el lugar de las propuestas.
+   */
+  readonly insteadOf?: ToolFeature;
 }
 
 const ALL_CHANNELS = [ChatChannel.WEB, ChatChannel.WHATSAPP] as const;
@@ -110,6 +116,17 @@ const PROPOSAL: ToolRequirement = {
   minAssurance: 'session',
   feature: 'actions',
   proposes: true,
+};
+
+/**
+ * Donde el doctor no puede proponer (WhatsApp, o las acciones apagadas), en
+ * lugar de la tarjeta recibe el link a la pantalla del panel. No lee ni
+ * guarda nada.
+ */
+const INSTEAD_OF_PROPOSAL: ToolRequirement = {
+  channels: ALL_CHANNELS,
+  minAssurance: 'none',
+  insteadOf: 'actions',
 };
 
 /**
@@ -152,6 +169,7 @@ export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
   propose_appointment: PROPOSAL,
   propose_appointment_change: PROPOSAL,
   propose_time_block: PROPOSAL,
+  agenda_change_link: INSTEAD_OF_PROPOSAL,
 
   get_clinic_operational_report: BY_ROLE,
   get_clinic_financial_report: BY_ROLE,
@@ -162,6 +180,24 @@ export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
 /** La función de entorno que la herramienta necesita encendida, o null. */
 export function toolFeature(toolName: ToolName): ToolFeature | null {
   return TOOL_REQUIREMENTS[toolName].feature ?? null;
+}
+
+/** La función cuyas propuestas reemplaza donde no las hay, o null. */
+export function replacedFeature(toolName: ToolName): ToolFeature | null {
+  return TOOL_REQUIREMENTS[toolName].insteadOf ?? null;
+}
+
+/**
+ * true si por ese canal y con esa certeza se puede proponer. Falta mirar el
+ * interruptor de la función, que lo lee la capa de aplicación.
+ */
+export function proposalsReachable(
+  context: Pick<ToolContext, 'channel' | 'assurance'>,
+): boolean {
+  return (
+    PROPOSAL.channels.includes(context.channel) &&
+    assuranceAtLeast(context.assurance, PROPOSAL.minAssurance)
+  );
 }
 
 /** true si la herramienta deja una propuesta (una tarjeta) en vez de datos. */

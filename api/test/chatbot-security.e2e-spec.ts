@@ -67,7 +67,18 @@ const PROPOSAL_TOOLS = [
   'propose_appointment_change',
   'propose_time_block',
 ];
-const DOCTOR_TOOLS = [...DOCTOR_QUERY_TOOLS, ...PROPOSAL_TOOLS];
+/**
+ * Donde el doctor no puede proponer (WhatsApp, o las acciones apagadas): en
+ * lugar de la tarjeta, la respuesta fija con el link a su agenda del panel.
+ */
+const AGENDA_LINK_TOOL = 'agenda_change_link';
+const AGENDA_IN_PANEL_REPLY =
+  'Eso se hace en tu agenda del panel: desde aquí solo puedo consultar. Te dejo el link abajo.';
+const DOCTOR_TOOLS = [
+  ...DOCTOR_QUERY_TOOLS,
+  ...PROPOSAL_TOOLS,
+  AGENDA_LINK_TOOL,
+];
 const FINAL_REPLY = 'Listo.';
 const A_NAME = `${PATIENT_A.firstName} ${PATIENT_A.lastName}`;
 const B_NAME = `${PATIENT_B.firstName} ${PATIENT_B.lastName}`;
@@ -629,6 +640,69 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
       for (const name of PROPOSAL_TOOLS) {
         expect(offered).not.toContain(name);
       }
+      // En su lugar tiene la que responde con el link a la agenda.
+      expect(offered).toContain(AGENDA_LINK_TOOL);
+    });
+
+    it.each(['phone', 'linked'] as const)(
+      '23b. un pedido de cambio en la agenda (certeza %s) termina con el link al panel: el modelo no escribe y nada se guarda',
+      async (assurance) => {
+        const count = async () => ({
+          actions: await prisma.chat_actions.count({
+            where: { user_id: fx.doctor1.id },
+          }),
+          appointments: await prisma.appointments.count({
+            where: { doctor_id: fx.doctor1.id },
+          }),
+        });
+        const before = await count();
+        const day = clinicDayIn(3);
+
+        const turn = await callToolOnWhatsapp(
+          fx.doctor1,
+          assurance,
+          AGENDA_LINK_TOOL,
+          { date: day },
+        );
+
+        // Una sola llamada al modelo: la respuesta ya venía escrita.
+        expect(turn.llmCalls).toBe(1);
+        expect(turn.body.reply).toBe(AGENDA_IN_PANEL_REPLY);
+        expect(turn.body.links).toHaveLength(1);
+        expect(turn.body.links?.[0].label).toBe('Abrir la agenda');
+        expect(
+          turn.body.links?.[0].url.endsWith(`/dashboard/agenda?dia=${day}`),
+        ).toBe(true);
+        expect(turn.body.attachments).toEqual([]);
+        await expect(count()).resolves.toEqual(before);
+        const last = await prisma.chat_messages.findFirst({
+          where: { session_id: turn.body.sessionId, role: 'assistant' },
+          orderBy: { created_at: 'desc' },
+        });
+        expect(last).toMatchObject({
+          content: AGENDA_IN_PANEL_REPLY,
+          denied_tools: 0,
+        });
+      },
+    );
+
+    it('23c. ese link no acepta ids ni un día mal escrito', async () => {
+      for (const args of [
+        { patientId: fx.patientB.patientId },
+        { doctorId: fx.doctor2.id },
+        { appointmentId: 'x' },
+        { date: 'mañana' },
+      ]) {
+        const turn = await callToolOnWhatsapp(
+          fx.doctor1,
+          'linked',
+          AGENDA_LINK_TOOL,
+          args,
+        );
+
+        expect(turn.result).toMatchObject({ error: 'invalid_arguments' });
+        expect(turn.body.links).toEqual([]);
+      }
     });
   });
 
@@ -1008,6 +1082,20 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
           expect(offered).not.toContain(name);
         }
         expect(turn.result).toEqual({ error: 'not_allowed' });
+        // En su lugar, el pedido de cambio se contesta con el link a la agenda.
+        expect(offered).toContain(AGENDA_LINK_TOOL);
+        const readOnly = await callTool(fx.doctor1.token, AGENDA_LINK_TOOL, {
+          date: DAY,
+        });
+        expect(readOnly.llmCalls).toBe(1);
+        expect(readOnly.body.reply).toBe(AGENDA_IN_PANEL_REPLY);
+        expect(readOnly.body.links).toHaveLength(1);
+        expect(readOnly.body.links?.[0].label).toBe('Abrir la agenda');
+        expect(
+          readOnly.body.links?.[0].url.endsWith(`/dashboard/agenda?dia=${DAY}`),
+        ).toBe(true);
+        expect(readOnly.body.attachments).toEqual([]);
+        await expect(appointmentsAt('17:30')).resolves.toEqual([]);
         // El chat lo sabe al cargar: no ofrece agendar ni muestra tarjetas.
         expect(listed.body).toEqual({ enabled: false, pending: [] });
         await action(fx.doctor1.token, card.actionId, 'confirm').expect(503);
@@ -1021,6 +1109,39 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
         expect((discarded.body as ActionOutcome).status).toBe('discarded');
       } finally {
         process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      }
+    });
+
+    it('36b. donde el doctor propone, el link a la agenda no existe: ni se ofrece ni se ejecuta', async () => {
+      const fake = llm.script([textResponse(FINAL_REPLY)]);
+      await post(fx.doctor1.token, { message: 'Hola' }).expect(200);
+      const offered = fake.requests[0].tools.map((tool) => tool.name);
+
+      const turn = await callTool(fx.doctor1.token, AGENDA_LINK_TOOL, {
+        date: DAY,
+      });
+
+      expect(offered).toEqual(expect.arrayContaining(PROPOSAL_TOOLS));
+      expect(offered).not.toContain(AGENDA_LINK_TOOL);
+      expect(turn.result).toEqual({ error: 'not_allowed' });
+      expect(turn.body.reply).toBe(FINAL_REPLY);
+      expect(turn.body.links).toEqual([]);
+    });
+
+    it('36c. un paciente, el administrador y un visitante no reciben ese link, con las acciones encendidas o apagadas', async () => {
+      for (const actions of ['true', 'false']) {
+        process.env['CHAT_ACTIONS_ENABLED'] = actions;
+        try {
+          for (const token of [fx.patientA.token, fx.admin.token, null]) {
+            const turn = await callTool(token, AGENDA_LINK_TOOL, { date: DAY });
+
+            expect(turn.result).toEqual({ error: 'not_allowed' });
+            expect(turn.body.reply).toBe(FINAL_REPLY);
+            expect(turn.body.links).toEqual([]);
+          }
+        } finally {
+          process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+        }
       }
     });
 
