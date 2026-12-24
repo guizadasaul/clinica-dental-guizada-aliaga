@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 import { unsavedChangesGuard } from '../../../core/guards/unsaved-changes.guard';
 
-/** Panel del administrador: Inicio (con los reportes) · Agenda · Doctores · Comentarios · Recibos, y Mi perfil desde su nombre (o la cuenta, en el celular). */
+/** Panel del administrador: Inicio (con los reportes) · Agenda · Doctores · Precios · Comentarios · Recibos, y Mi perfil desde su nombre (o la cuenta, en el celular). */
 export const adminRoutes: Routes = [
   {
     path: '',
@@ -28,6 +28,14 @@ export const adminRoutes: Routes = [
     runGuardsAndResolvers: 'paramsOrQueryParamsChange',
     loadComponent: () =>
       import('../../admin/components/admin-doctors/admin-doctors').then((c) => c.AdminDoctorsComponent),
+  },
+  {
+    path: 'precios',
+    title: 'Precios',
+    data: { page: true },
+    canDeactivate: [unsavedChangesGuard],
+    loadComponent: () =>
+      import('../../treatments/components/treatment-prices/treatment-prices').then((c) => c.TreatmentPricesComponent),
   },
   {
     path: 'comentarios',

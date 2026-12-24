@@ -1047,9 +1047,9 @@ async function upsertTreatmentCategories(): Promise<Map<string, string>> {
  * catálogo (p. ej. "Consulta" → "Consulta odontológica") sin duplicar la
  * fila ni desactivarla por accidente en deactivateLegacy. El `update` NO
  * toca `base_price` a propósito: el contenedor corre `prisma db seed` en
- * cada arranque, y con PATCH /treatments/:id ya disponible (CLI-14) un
- * upsert completo revertiría cualquier ajuste de precio que haga el doctor
- * en el siguiente `docker compose up`.
+ * cada arranque, y los precios los pone el administrador en su
+ * pantalla «Precios»: un upsert completo los revertiría en el siguiente
+ * `docker compose up`.
  */
 async function upsertCatalog(categoryIdByCode: Map<string, string>) {
   for (const [index, item] of CATALOG.entries()) {

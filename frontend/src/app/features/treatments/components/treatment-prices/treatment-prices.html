@@ -1,0 +1,110 @@
+<app-page-header
+  title="Precios"
+  subtitle="Son los mismos para todos los doctores. Un cambio vale desde ahora; lo que ya está en un presupuesto no cambia."
+/>
+
+@if (groups(); as list) {
+  <label class="search">
+    <span class="material-symbols-outlined" aria-hidden="true">search</span>
+    <span class="visually-hidden">Buscar tratamiento</span>
+    <input
+      class="search__input"
+      type="search"
+      placeholder="Buscar tratamiento"
+      autocomplete="off"
+      enterkeyhint="search"
+      [value]="query()"
+      (input)="query.set($any($event.target).value)"
+    />
+  </label>
+
+  <form class="prices" novalidate (submit)="$event.preventDefault(); save()">
+    @for (group of list; track group.code) {
+      <section class="group">
+        <h2 class="group__title">{{ group.name }}</h2>
+        <ul class="group__rows">
+          @for (row of group.rows; track row.price.id) {
+            @let id = 'price-' + row.price.id;
+            <li class="row">
+              <div class="row__what">
+                <label class="row__name" [attr.for]="id">{{ row.price.name }}</label>
+                <div [id]="id + '-note'">
+                  @if (row.error; as message) {
+                    <p class="row__note row__note--error" role="alert">{{ message }}</p>
+                  } @else if (row.changed) {
+                    <p class="row__note">Antes {{ row.symbol }} {{ row.before }}</p>
+                  } @else if (row.price.isWebConsultation) {
+                    <p class="row__note">Se cobra al reservar en la web</p>
+                  } @else if (row.price.currency === 'USD') {
+                    <p class="row__note">En dólares</p>
+                  }
+                </div>
+              </div>
+              <div class="field" [class.field--changed]="row.changed" [class.field--invalid]="row.error">
+                <span class="field__symbol" aria-hidden="true">{{ row.symbol }}</span>
+                <input
+                  #field
+                  class="field__input"
+                  type="text"
+                  inputmode="decimal"
+                  maxlength="14"
+                  autocomplete="off"
+                  [id]="id"
+                  [value]="row.text"
+                  [readOnly]="saving()"
+                  (focus)="enter(field)"
+                  (click)="tap(field)"
+                  (input)="write(row.price.id, field.value)"
+                  (blur)="leave(row.price.id, field)"
+                  (keydown.escape)="restore(row.price.id, field)"
+                  [attr.aria-invalid]="row.error ? true : null"
+                  [attr.aria-describedby]="id + '-note'"
+                />
+              </div>
+            </li>
+          }
+        </ul>
+      </section>
+    } @empty {
+      <p class="note">
+        Ningún tratamiento coincide con «{{ query() }}».
+        <button type="button" class="link" (click)="query.set('')">Ver todos</button>
+      </p>
+    }
+
+    <div class="bar" [class.bar--open]="status()">
+      <output class="bar__status">
+        @if (status(); as text) {
+          @if (changes().length === 0 && notice()?.kind === 'saved') {
+            <span class="material-symbols-outlined bar__done" aria-hidden="true">check_circle</span>
+          }
+          {{ text }}
+        }
+      </output>
+      @if (saveError(); as message) {
+        <p class="bar__error" role="alert">{{ message }}</p>
+      }
+      @if (changes().length > 0) {
+        <div class="bar__actions">
+          <button type="button" class="btn" data-action="discard" [disabled]="saving()" (click)="discard()">
+            Descartar
+          </button>
+          <button type="submit" class="btn btn--primary" data-action="save" [disabled]="saving()">
+            {{ saving() ? 'Guardando...' : 'Guardar' }}
+          </button>
+        </div>
+      } @else if (notice()?.kind === 'discarded') {
+        <div class="bar__actions">
+          <button type="button" class="btn" data-action="undo" (click)="undoDiscard()">Deshacer</button>
+        </div>
+      }
+    </div>
+  </form>
+} @else if (loadFailed()) {
+  <div class="failed" role="alert">
+    <p>No pudimos cargar los precios. Revisa tu conexión e inténtalo de nuevo.</p>
+    <button type="button" class="btn" data-action="retry" (click)="load()">Reintentar</button>
+  </div>
+} @else {
+  <p class="note">Cargando los precios...</p>
+}
