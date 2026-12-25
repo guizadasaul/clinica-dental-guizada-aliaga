@@ -147,8 +147,8 @@ export class ClinicalRecordViewComponent {
 
   protected emergencyContactLabel(p: Patient): string {
     const name = [p.emergencyContactFirstName, p.emergencyContactLastName].filter(Boolean).join(' ');
-    const relationship = p.emergencyContactRelationship;
-    return name ? (relationship ? `${name} (${relationship})` : name) : '—';
+    if (!name) { return '—'; }
+    return p.emergencyContactRelationship ? `${name} (${p.emergencyContactRelationship})` : name;
   }
 
   protected brushingFrequencyLabel(value: string | null): string {
