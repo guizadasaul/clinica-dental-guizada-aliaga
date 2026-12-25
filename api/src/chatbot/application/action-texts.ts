@@ -512,6 +512,20 @@ export const LINK = {
   finances: l('Abrir Finanzas', 'Open Finances', 'Abrir Finanças'),
   receipts: l('Ver los recibos', 'See the receipts', 'Ver os recibos'),
   profile: l('Abrir mi perfil', 'Open my profile', 'Abrir meu perfil'),
+  // Las pantallas del panel del paciente.
+  myAppointments: l(
+    'Ver mis citas',
+    'See my appointments',
+    'Ver minhas consultas',
+  ),
+  myTreatments: l(
+    'Ver mis tratamientos',
+    'See my treatments',
+    'Ver meus tratamentos',
+  ),
+  myPayments: l('Ver mis pagos', 'See my payments', 'Ver meus pagamentos'),
+  myProfile: l('Ver mis datos', 'See my details', 'Ver meus dados'),
+  guide: l('Abrir la guía', 'Open the guide', 'Abrir o guia'),
   openWhatsapp: l('Abrir WhatsApp', 'Open WhatsApp', 'Abrir WhatsApp'),
 };
 

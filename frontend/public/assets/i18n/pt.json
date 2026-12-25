@@ -369,7 +369,11 @@
       "charge": "Cobrar com QR",
       "chargeDraft": "Cobrança com QR para ",
       "record": "Registrar tratamento",
-      "recordDraft": "Registre para "
+      "recordDraft": "Registre para ",
+      "myNextAppointment": "Minha próxima consulta",
+      "myBalance": "Quanto devo?",
+      "payQr": "Pagar com QR",
+      "changeAppointment": "Mudar uma consulta"
     },
     "errors": {
       "limit": "Você atingiu o limite de mensagens por enquanto. Tente novamente mais tarde.",

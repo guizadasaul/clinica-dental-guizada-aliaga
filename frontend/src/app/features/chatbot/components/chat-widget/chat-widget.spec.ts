@@ -654,16 +654,24 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
     });
 
     it.each<[string, AuthenticatedUser | null, boolean]>([
-      ['un paciente', user('patient'), false],
       ['el administrador', user('admin'), false],
       ['un visitante', null, false],
       ['un doctor en la landing (modo invitado)', DOCTOR, true],
+      ['un paciente en la landing (modo invitado)', user('patient'), true],
     ])('%s no lo pregunta ni ve atajos', async (_who, currentUser, guest) => {
       const { chatbot, openPanel, q } = setup(currentUser, guest, enabled([proposal()]));
       await openPanel();
 
       expect(chatbot.actionsState).not.toHaveBeenCalled();
       expect(q('.chat-suggestions')).toBeNull();
+      expect(q('app-chat-action-card')).toBeNull();
+    });
+
+    it('un paciente no lo pregunta ni recibe tarjetas: él no cambia nada desde el chat', async () => {
+      const { chatbot, openPanel, q } = setup(user('patient'), false, enabled([proposal()]));
+      await openPanel();
+
+      expect(chatbot.actionsState).not.toHaveBeenCalled();
       expect(q('app-chat-action-card')).toBeNull();
     });
 
@@ -730,6 +738,37 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
         'chatbot.suggestions.debts',
         'chatbot.suggestions.payments',
       ]);
+    });
+
+    it('el paciente tiene los suyos: lo que más pregunta, y ninguno que cambie algo', async () => {
+      const { openPanel, root, q } = setup(user('patient'), false, enabled());
+      await openPanel();
+
+      expect(labels(root)).toEqual([
+        'chatbot.suggestions.myNextAppointment',
+        'chatbot.suggestions.myBalance',
+        'chatbot.suggestions.payQr',
+        'chatbot.suggestions.changeAppointment',
+      ]);
+      expect(q('.chat-suggestions')?.getAttribute('aria-label')).toBe('chatbot.suggestions.label');
+    });
+
+    it('un atajo del paciente se envía con un toque, sin dejar nada a medio escribir', async () => {
+      const { chatbot, openPanel, root, render, q } = setup(user('patient'));
+      TestBed.inject(TranslateService).use('es');
+      await openPanel();
+
+      [...root.querySelectorAll<HTMLButtonElement>('.chat-suggestion')]
+        .find((b) => b.textContent?.trim() === 'chatbot.suggestions.changeAppointment')!
+        .click();
+      await render();
+
+      expect(chatbot.send).toHaveBeenCalledWith(
+        'chatbot.suggestions.changeAppointment',
+        'es',
+        'account',
+      );
+      expect(q('.chat-suggestions')).toBeNull();
     });
 
     it('un atajo de consulta se envía con un toque y los atajos desaparecen', async () => {

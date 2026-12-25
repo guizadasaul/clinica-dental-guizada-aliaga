@@ -38,7 +38,7 @@
           <span class="material-symbols-outlined patient-empty__icon" aria-hidden="true">event_available</span>
           <div>
             <p class="patient-empty__text">Pide tu cita por WhatsApp</p>
-            <p class="patient-empty__sub">La clínica te responde con el horario.</p>
+            <p class="patient-empty__sub">{{ requestTo() }} te responde con el horario.</p>
             <a class="patient__cta" [href]="requestHref()" target="_blank" rel="noopener noreferrer">
               <app-whatsapp-icon class="patient__cta-icon" />
               Pedir cita

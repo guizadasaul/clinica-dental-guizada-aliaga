@@ -1,4 +1,6 @@
+import type { ClinicalExam } from '../../../patients/domain/ClinicalExam.js';
 import type { DentalExamFinding } from '../../../patients/domain/DentalExamFinding.js';
+import type { HygieneHabits } from '../../../patients/domain/HygieneHabits.js';
 import type { MedicalHistory } from '../../../patients/domain/MedicalHistory.js';
 import { normalizeText } from './clinic-time.js';
 
@@ -105,6 +107,57 @@ export function modifierCode(
 /** Una fecha de calendario guardada a medianoche UTC, como YYYY-MM-DD. */
 export function calendarDay(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+/** Por pieza, y los generales al final: así se leen en el odontograma. */
+export function byFirstTooth(a: GroupedFinding, b: GroupedFinding): number {
+  return (
+    (a.teeth[0] ?? Number.MAX_SAFE_INTEGER) -
+    (b.teeth[0] ?? Number.MAX_SAFE_INTEGER)
+  );
+}
+
+/** Sí / No / No sabe: null es un valor de la ficha, no un dato que falta. */
+export function triState(value: boolean | null): string {
+  if (value === null) return 'no sabe';
+  return value ? 'sí' : 'no';
+}
+
+const BRUSHING_LABEL: Record<string, string> = {
+  once_daily: '1 vez al día',
+  twice_daily: '2 veces al día',
+  thrice_daily: '3 veces al día',
+  more_than_thrice: 'más de 3 veces al día',
+  occasionally: 'ocasionalmente',
+};
+
+/** El examen clínico, igual para el doctor y para el propio paciente. */
+export function clinicalExamView(exam: ClinicalExam | null) {
+  if (!exam) return null;
+  return {
+    date: calendarDay(exam.examDate),
+    tartar: exam.tartar,
+    saburra: exam.saburra,
+    bacterialPlaque: exam.bacterialPlaque,
+    halitosis: exam.halitosis,
+    ...(exam.occlusion && { occlusion: exam.occlusion }),
+  };
+}
+
+/** Los hábitos de higiene, igual para el doctor y para el propio paciente. */
+export function hygieneView(habits: HygieneHabits | null) {
+  if (!habits) return null;
+  return {
+    usesToothbrush: habits.usesToothbrush,
+    ...(habits.brushingFrequency && {
+      brushingFrequency:
+        BRUSHING_LABEL[habits.brushingFrequency] ?? habits.brushingFrequency,
+    }),
+    usesDentalFloss: habits.usesDentalFloss,
+    usesToothpick: habits.usesToothpick,
+    brushesTongue: habits.brushesTongue,
+    usesMouthwash: habits.usesMouthwash,
+  };
 }
 
 /** Lo que identifica un hallazgo al compararlo con otro, sin importar el orden. */

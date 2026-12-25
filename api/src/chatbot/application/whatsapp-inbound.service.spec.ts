@@ -75,6 +75,7 @@ describe('WhatsappInboundService (CLI-101)', () => {
       WHATSAPP_ENABLED: 'true',
       WHATSAPP_APP_SECRET: 'secreto',
     };
+    delete process.env['CHAT_CLINICAL_ENABLED'];
     jest.resetAllMocks();
     service = new WhatsappInboundService(
       { fromChannelSender } as unknown as ActorResolver,
@@ -436,6 +437,46 @@ describe('WhatsappInboundService (CLI-101)', () => {
         expect(sendText).toHaveBeenCalledWith('+59171234567', reply);
       },
     );
+
+    it.each([
+      ['al paciente le suma su historia clínica', PATIENT, 'linkedClinical'],
+      ['al doctor le dice lo de siempre', DOCTOR, 'linkedDoctor'],
+      ['al administrador le dice lo de siempre', ADMIN, 'linkedAdmin'],
+    ] as const)(
+      'al vincular con la historia clínica encendida, %s',
+      async (_name, actor, reply) => {
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+        redeem.mockResolvedValue({
+          status: 'linked',
+          userId: actor.userId,
+          previousUserId: null,
+        });
+        fromChannelSender
+          .mockResolvedValueOnce({
+            actor: { kind: 'anonymous' },
+            match: 'unknown',
+          })
+          .mockResolvedValueOnce({ actor, match: 'linked' });
+
+        await service.process(message({ text: 'VINCULAR 123456' }));
+
+        expect(sendText).toHaveBeenCalledWith(
+          '+59171234567',
+          WHATSAPP_REPLIES[reply],
+        );
+      },
+    );
+
+    it('la historia clínica se nombra solo en la respuesta que la tiene encendida', () => {
+      expect(WHATSAPP_REPLIES.linkedClinical).toContain('tu historia clínica');
+      expect(WHATSAPP_REPLIES.linked).not.toContain('historia clínica');
+    });
+
+    it('a un número compartido le dice dónde pedir el código: en "Mis datos", o en "Mi perfil" si es doctor', () => {
+      expect(WHATSAPP_REPLIES.ambiguousHint).toContain(
+        'pide un código en "Mis datos" (en "Mi perfil" si eres doctor)',
+      );
+    });
 
     it('al doctor le avisa que por WhatsApp solo consulta', () => {
       expect(WHATSAPP_REPLIES.linkedDoctor).toContain(

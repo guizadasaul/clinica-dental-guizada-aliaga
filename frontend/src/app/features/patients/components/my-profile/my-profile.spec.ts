@@ -12,6 +12,7 @@ import type { DentalExamFinding } from '../../models/dental-exam.model';
 import { PushNotificationsService, type PushStatus } from '../../../pwa/services/push-notifications.service';
 import { PwaInstallService } from '../../../pwa/services/pwa-install.service';
 import { PwaSheetService } from '../../../pwa/services/pwa-sheet.service';
+import { WhatsappAssistantService } from '../../../settings/services/whatsapp-assistant.service';
 
 function patient(overrides: Partial<Patient> = {}): Patient {
   return {
@@ -131,6 +132,8 @@ interface AppOptions {
   canInstall?: boolean;
   /** El navegador de una computadora, no el celular. */
   computer?: boolean;
+  /** Con el número vinculado, por WhatsApp también se consulta la historia clínica. */
+  clinicalByWhatsapp?: boolean;
 }
 
 function setup(response: Observable<PatientClinicalRecord>, app: AppOptions = {}) {
@@ -142,6 +145,10 @@ function setup(response: Observable<PatientClinicalRecord>, app: AppOptions = {}
       provideTranslateService({ defaultLanguage: 'es' }),
       provideRouter([]),
       { provide: PatientsService, useValue: { getMyClinicalRecord: () => response, updateMyContact: vi.fn() } },
+      {
+        provide: WhatsappAssistantService,
+        useValue: { getStatus: () => of({ enabled: true, link: null, clinicalRecord: app.clinicalByWhatsapp ?? false }) },
+      },
       {
         provide: AuthService,
         useValue: { currentUser: signal({ displayName: 'María Quispe', email: 'maria@correo.com' }), logout },
@@ -299,6 +306,53 @@ describe('MyProfileComponent (CLI-214)', () => {
       ]);
       // El teléfono y el correo están arriba, donde se cambian: aquí no se repiten.
       expect([...root.querySelectorAll('.history dt')].map((t) => t.textContent)).not.toContain('Teléfono');
+    });
+
+    describe('Asistente por WhatsApp', () => {
+      it.each([
+        ['con ficha', () => of(record())],
+        ['sin ficha todavía (404)', () => throwError(() => ({ status: 404 }))],
+        ['mientras carga', () => NEVER],
+        ['si la ficha no cargó', () => throwError(() => ({ status: 500 }))],
+      ] as const)('está %s, en su tarjeta y antes de «La app en este dispositivo»', (_case, response) => {
+        const root = setup(response());
+
+        const section = root.querySelector('app-whatsapp-assistant-section');
+        expect(section?.querySelector('h2')?.textContent).toContain('Asistente por WhatsApp');
+        const card = section?.closest('.profile__whatsapp');
+        expect(card?.classList.contains('card')).toBe(true);
+        expect(card?.nextElementSibling?.querySelector('app-pwa-device-section')).not.toBeNull();
+        expect(section?.closest('details')).toBeNull();
+      });
+
+      it('le habla al paciente: vincular su número, sin prometer su historia clínica', async () => {
+        const root = setup(of(record()));
+
+        await vi.waitFor(() =>
+          expect(root.querySelector('.wa__lead')?.textContent?.trim()).toBe(
+            'Vincula tu número para que el asistente sepa que eres tú cuando le escribes por WhatsApp, aunque compartas el número con tu familia.',
+          ),
+        );
+        expect(root.querySelector('[data-action="link"]')?.textContent?.trim()).toBe('Vincular mi WhatsApp');
+        expect(root.querySelector('app-whatsapp-assistant-section')?.textContent).not.toContain('pacientes');
+      });
+
+      it('donde la historia clínica se consulta por WhatsApp, se lo dice', async () => {
+        const root = setup(of(record()), { clinicalByWhatsapp: true });
+
+        await vi.waitFor(() =>
+          expect(root.querySelector('.wa__lead')?.textContent?.trim()).toBe(
+            'Vincula tu número para que el asistente te reconozca por WhatsApp y puedas preguntarle también por tu historia clínica.',
+          ),
+        );
+      });
+
+      it('en el navegador de la computadora sigue estando: vincular no depende del dispositivo', () => {
+        const root = setup(of(record()), { push: 'off', canInstall: true, computer: true });
+
+        expect(root.querySelector('.profile__whatsapp app-whatsapp-assistant-section')).not.toBeNull();
+        expect(root.querySelector('.profile__whatsapp')?.nextElementSibling?.querySelector('app-guide-link')).not.toBeNull();
+      });
     });
 
     describe('La app en este dispositivo', () => {

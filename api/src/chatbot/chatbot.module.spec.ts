@@ -180,9 +180,29 @@ describe('ChatbotModule', () => {
   // y, en el panel con las acciones, 4 propuestas sobre ella y los datos del
   // paciente (17528 → tope 18400). Con el interruptor apagado nada
   // cambia, y con el número del perfil tampoco: ahí no recibe ninguna.
+  //
+  // Asistente del paciente: suma el botón a su doctor (contact_my_doctor) y a
+  // una pantalla de su panel (get_my_panel_link): 4602 → 5558, tope 5850. Con
+  // CHAT_CLINICAL_ENABLED y la identidad comprobada suma leer su propia
+  // historia clínica: 5989, tope 6300. Con el número de su ficha no la
+  // recibe y queda en 5558. Los demás roles no cambian.
   it.each<[string, ChatActor, ToolContext, string[], number]>([
     ['un visitante', ANONYMOUS, WEB_PUBLIC, [], 2100],
-    ['un paciente', PATIENT, WEB_SESSION, [ACTIONS, CLINICAL], 4900],
+    ['un paciente', PATIENT, WEB_SESSION, [ACTIONS], 5850],
+    [
+      'un paciente con su historia clínica',
+      PATIENT,
+      WEB_SESSION,
+      [ACTIONS, CLINICAL],
+      6300,
+    ],
+    [
+      'un paciente por WhatsApp con el número de su ficha',
+      PATIENT,
+      WHATSAPP_PHONE,
+      [ACTIONS, CLINICAL],
+      5850,
+    ],
     ['el administrador', ADMIN, WEB_SESSION, [ACTIONS, CLINICAL], 3550],
     [
       'el doctor por WhatsApp con el número del perfil',
@@ -282,6 +302,98 @@ describe('ChatbotModule', () => {
       expect(patientTools).not.toContain(tool);
       expect(withEverythingOn).not.toContain(tool);
     }
+  });
+
+  describe('tools del paciente', () => {
+    const OWN = [
+      'get_my_next_appointment',
+      'get_my_appointments',
+      'get_my_visits',
+      'get_my_quotes',
+      'get_my_balance',
+      'get_my_treatments',
+      'get_my_pending_treatments',
+      'create_my_qr_payment',
+      'check_my_qr_payment',
+      'cancel_my_qr_payment',
+      'contact_my_doctor',
+      'get_my_panel_link',
+    ];
+    const PUBLIC_FOR_PATIENT = [...PUBLIC_FOR_STAFF, 'get_booking_link'];
+    const CLINICAL_RECORD = 'get_my_clinical_record';
+
+    it.each([
+      ['en su panel', WEB_SESSION],
+      ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+      ['por WhatsApp con el número de su ficha', WHATSAPP_PHONE],
+    ])(
+      '%s, con la historia clínica apagada, tiene lo suyo y los dos botones, sin la historia clínica',
+      (_where, context) => {
+        process.env[ACTIONS] = 'true';
+
+        expect(toolNames(PATIENT, context)).toEqual(
+          sorted([...PUBLIC_FOR_PATIENT, ...OWN]),
+        );
+      },
+    );
+
+    it.each([
+      ['en su panel', WEB_SESSION],
+      ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+    ])(
+      '%s, con la historia clínica encendida, suma leer la suya',
+      (_where, context) => {
+        process.env[CLINICAL] = 'true';
+
+        expect(toolNames(PATIENT, context)).toEqual(
+          sorted([...PUBLIC_FOR_PATIENT, ...OWN, CLINICAL_RECORD]),
+        );
+      },
+    );
+
+    it('con el número de su ficha no recibe su historia clínica, aunque esté encendida', () => {
+      process.env[ACTIONS] = 'true';
+      process.env[CLINICAL] = 'true';
+
+      expect(toolNames(PATIENT, WHATSAPP_PHONE)).toEqual(
+        sorted([...PUBLIC_FOR_PATIENT, ...OWN]),
+      );
+    });
+
+    it('nunca recibe una herramienta que proponga un cambio', () => {
+      process.env[ACTIONS] = 'true';
+      process.env[CLINICAL] = 'true';
+
+      for (const context of [WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE]) {
+        expect(
+          toolNames(PATIENT, context).filter((name) =>
+            name.startsWith('propose_'),
+          ),
+        ).toEqual([]);
+      }
+    });
+
+    it('nadie más recibe las herramientas nuevas del paciente', () => {
+      process.env[ACTIONS] = 'true';
+      process.env[CLINICAL] = 'true';
+      const others: [ChatActor, ToolContext][] = [
+        [ANONYMOUS, WEB_PUBLIC],
+        [DOCTOR, WEB_SESSION],
+        [DOCTOR, WHATSAPP_LINKED],
+        [ADMIN, WEB_SESSION],
+      ];
+
+      for (const [actor, context] of others) {
+        const names = toolNames(actor, context);
+        for (const tool of [
+          'contact_my_doctor',
+          'get_my_panel_link',
+          CLINICAL_RECORD,
+        ]) {
+          expect(names).not.toContain(tool);
+        }
+      }
+    });
   });
 
   describe('tools del doctor', () => {

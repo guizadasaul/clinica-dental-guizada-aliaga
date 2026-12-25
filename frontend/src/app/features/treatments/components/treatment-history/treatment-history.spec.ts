@@ -87,10 +87,10 @@ describe('TreatmentHistoryComponent', () => {
   it('el doctor ve las citas próximas y pasadas del paciente, con las "No asistió" marcadas', () => {
     const { root, appointmentsService } = setup([], false, {
       upcoming: [
-        { id: 'a-3', appointmentDatetime: '2026-10-30T14:00:00.000Z', durationMinutes: 30, doctorName: 'Lucía Mamani', treatmentName: 'Resina', status: 'confirmed' },
+        { id: 'a-3', appointmentDatetime: '2026-10-30T14:00:00.000Z', durationMinutes: 30, doctorName: 'Lucía Mamani', doctorWhatsapp: null, treatmentName: 'Resina', status: 'confirmed' },
       ],
       past: [
-        { id: 'a-2', appointmentDatetime: '2026-10-01T14:00:00.000Z', durationMinutes: 30, doctorName: null, treatmentName: null, status: 'no_show' },
+        { id: 'a-2', appointmentDatetime: '2026-10-01T14:00:00.000Z', durationMinutes: 30, doctorName: null, doctorWhatsapp: null, treatmentName: null, status: 'no_show' },
       ],
     });
     const citas = root.querySelector('.th__appointments')!.textContent!;

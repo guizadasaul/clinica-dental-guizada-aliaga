@@ -15,7 +15,7 @@ import type { Doctor } from '../../models/booking.model';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { CLINIC_TIME_ZONE } from '../../../../shared/utils/clinic-date.util';
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
-import { requestAppointmentHref } from '../../../appointments/utils/patient-whatsapp';
+import { reachableDoctorName, requestAppointmentHref } from '../../../appointments/utils/patient-whatsapp';
 
 const SLOT_DAY = new Intl.DateTimeFormat('es-BO', {
   timeZone: CLINIC_TIME_ZONE,
@@ -85,8 +85,8 @@ export class BookingPageComponent implements OnInit {
   protected readonly loggedIn = computed(() => this.user() !== null);
   /**
    * Un paciente con cuenta no puede reservar como invitado (su teléfono ya es
-   * de una cuenta y la API lo rechaza): elige el horario aquí y lo pide por
-   * WhatsApp con el doctor y la hora ya escritos.
+   * de una cuenta y la API lo rechaza): elige el horario aquí y se lo pide por
+   * WhatsApp al doctor que eligió, con la hora ya escrita.
    */
   private readonly isPatient = computed(() => this.user()?.role === 'patient');
   protected readonly patientSlot = signal<string | null>(null);
@@ -99,11 +99,21 @@ export class BookingPageComponent implements OnInit {
     if (!slot) {
       return '';
     }
-    const doctor = this.selectedDoctorName();
-    const when = `el ${this.patientSlotLabel()}`;
-    const detail = doctor ? `con ${doctor} ${when}` : when;
-    return requestAppointmentHref(this.user()?.displayName, detail);
+    return requestAppointmentHref(
+      this.user()?.displayName,
+      this.patientRequestDoctor(),
+      `el ${this.patientSlotLabel()}`,
+    );
   });
+  /** El doctor que eligió, con el número al que le llega el pedido. */
+  private readonly patientRequestDoctor = computed(() => {
+    const doctor = this.selectedDoctor();
+    return doctor ? { name: doctor.displayName, whatsapp: doctor.phone } : null;
+  });
+  /** Quién le confirma el horario: ese doctor o, si no tiene número, la clínica. */
+  protected readonly patientRequestTo = computed(
+    () => reachableDoctorName(this.patientRequestDoctor()) ?? 'la clínica',
+  );
 
   protected clearPatientSlot(): void {
     this.patientSlot.set(null);

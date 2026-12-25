@@ -5,11 +5,13 @@ import {
   OnInit,
   computed,
   inject,
+  input,
   signal,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import type {
+  WhatsappAssistantAudience,
   WhatsappAssistantStatus,
   WhatsappLink,
   WhatsappLinkCode,
@@ -30,6 +32,27 @@ const CODE_LIMIT = 'Pediste muchos códigos seguidos. Espera unos minutos e int�
 const UNLINK_FAILED = 'No pudimos desvincular el número. Inténtalo de nuevo.';
 const LINKED_NOW = 'Listo: tu WhatsApp quedó vinculado.';
 
+const DOCTOR_LEAD =
+  'Pregúntale por tu agenda, tus pacientes y sus pagos desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.';
+/**
+ * Al paciente el asistente ya le responde con el número de su ficha. Vincular
+ * le sirve si lo comparte con su familia o escribe desde otro y, donde está
+ * encendida, para preguntar por su historia clínica.
+ */
+const PATIENT_LEAD = {
+  unlinked:
+    'Vincula tu número para que el asistente sepa que eres tú cuando le escribes por WhatsApp, aunque compartas el número con tu familia.',
+  unlinkedClinical:
+    'Vincula tu número para que el asistente te reconozca por WhatsApp y puedas preguntarle también por tu historia clínica.',
+  linked: 'El asistente te reconoce por WhatsApp: pregúntale por tus citas y tus pagos.',
+  linkedClinical:
+    'El asistente te reconoce por WhatsApp: pregúntale por tus citas, tus pagos y tu historia clínica.',
+} as const;
+const UNLINKED_NOTE: Record<WhatsappAssistantAudience, string> = {
+  doctor: 'Vincúlalo una vez para consultar a cualquier paciente.',
+  patient: 'Son dos toques: pedir el código y enviar un mensaje que ya va escrito.',
+};
+
 const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', hour12: false });
 const DAY = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -38,10 +61,11 @@ function statusOf(error: unknown): number | null {
 }
 
 /**
- * «Asistente por WhatsApp» en «Mi perfil» del doctor. Con el número vinculado
- * el asistente le responde por WhatsApp sobre cualquier paciente (solo
- * consulta: los cambios se hacen en el panel). Vincular son dos toques: pedir
- * el código y enviar el mensaje que ya va escrito; la sección pasa sola a
+ * «Asistente por WhatsApp» en «Mi perfil» del doctor y en «Mis datos» del
+ * paciente. Con el número vinculado el asistente responde por WhatsApp
+ * sabiendo quién escribe: al doctor, sobre cualquier paciente; al paciente,
+ * sobre lo suyo. Por ahí nadie cambia nada. Vincular son dos toques: pedir el
+ * código y enviar el mensaje que ya va escrito; la sección pasa sola a
  * «Vinculado» cuando el mensaje llega. Si el administrador se lo desactivó,
  * lo dice y no ofrece nada.
  */
@@ -54,6 +78,9 @@ function statusOf(error: unknown): number | null {
 })
 export class WhatsappAssistantSectionComponent implements OnInit {
   private readonly service = inject(WhatsappAssistantService);
+
+  /** Para quién es la sección. Cambia los textos; el resto es igual. */
+  readonly audience = input<WhatsappAssistantAudience>('doctor');
 
   private readonly status = signal<WhatsappAssistantStatus | null>(null);
   private readonly loadFailed = signal(false);
@@ -86,6 +113,18 @@ export class WhatsappAssistantSectionComponent implements OnInit {
   });
 
   protected readonly link = computed<WhatsappLink | null>(() => this.status()?.link ?? null);
+  /** Para qué sirve, según quién lo lee y si ya lo vinculó. */
+  protected readonly lead = computed(() => {
+    if (this.audience() === 'doctor') {
+      return DOCTOR_LEAD;
+    }
+    const clinical = this.status()?.clinicalRecord === true;
+    if (this.link()) {
+      return clinical ? PATIENT_LEAD.linkedClinical : PATIENT_LEAD.linked;
+    }
+    return clinical ? PATIENT_LEAD.unlinkedClinical : PATIENT_LEAD.unlinked;
+  });
+  protected readonly unlinkedNote = computed(() => UNLINKED_NOTE[this.audience()]);
   protected readonly linkedSince = computed(() => {
     const link = this.link();
     return link ? DAY.format(new Date(link.verifiedAt)) : '';

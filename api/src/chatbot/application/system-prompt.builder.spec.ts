@@ -291,31 +291,139 @@ describe('SystemPromptBuilder', () => {
       expect(build(doctor)).not.toContain(STAND_IN);
     });
 
-    it('la regla de reservar con el link de pago es de pacientes y visitantes, no del doctor', () => {
+    it('la regla de reservar con el link de pago es de los visitantes: quien ya tiene cuenta le pide la cita a su doctor', () => {
       for (const actor of [doctor, userActor(UserRole.PATIENT), anonymous]) {
         expect(build(actor)).toContain(
-          '- Para reservar (pacientes y visitantes): consulta los horarios libres.',
+          '- Para reservar (visitantes): consulta los horarios libres.',
         );
       }
     });
+
+    it.each([anonymous, userActor(UserRole.ADMIN)] as ChatActor[])(
+      'al visitante y al administrador les sigue diciendo que no cambian citas',
+      (actor) => {
+        expect(build(actor)).toContain(NO_CHANGES);
+      },
+    );
 
     it.each([
       anonymous,
       userActor(UserRole.PATIENT),
       userActor(UserRole.ADMIN),
-    ] as ChatActor[])(
-      'a los demás les sigue diciendo que no cambian citas, y nunca les habla de proponer',
-      (actor) => {
-        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+    ] as ChatActor[])('a los demás nunca les habla de proponer', (actor) => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
 
-        const prompt = build(actor);
+      const prompt = build(actor);
 
-        expect(prompt).toContain(NO_CHANGES);
-        expect(prompt).not.toContain(PROPOSES);
-        expect(prompt).not.toContain(STAND_IN);
-        expect(prompt).not.toContain('[Propuesta');
+      expect(prompt).not.toContain(PROPOSES);
+      expect(prompt).not.toContain(STAND_IN);
+      expect(prompt).not.toContain('[Propuesta');
+    });
+  });
+
+  describe('la guía del paciente', () => {
+    const patient = userActor(UserRole.PATIENT);
+    const CONTACT = 'contact_my_doctor';
+    const READS = 'get_my_clinical_record';
+    const IN_PANEL = 'Su historia clínica no la ves aquí: está en "Mis datos"';
+    const LINK_HINT = 'Si vincula este número ahí';
+    const places = [
+      ['su panel', WEB_SESSION],
+      ['WhatsApp con el número vinculado', WHATSAPP_LINKED],
+      ['WhatsApp con el número de su ficha', WHATSAPP_PHONE],
+    ] as const;
+
+    it.each(places)(
+      'en %s, cambiar, cancelar o pedir una cita va a la herramienta que deja el botón a su doctor',
+      (_where, context) => {
+        const prompt = builder.build(patient, NOW, context);
+
+        expect(prompt).toContain('No agendas, cambias ni cancelas citas');
+        expect(prompt).toContain(
+          `llama en ese mismo turno a ${CONTACT} (con date y time si los dijo)`,
+        );
+        expect(prompt).toContain('no des teléfonos ni busques horarios antes');
       },
     );
+
+    it('los contactos fijos quedan para quien no tiene esa herramienta', () => {
+      for (const actor of [anonymous, patient]) {
+        expect(build(actor)).toContain(
+          '- En horario de atención: para hablar con una persona y, si no tienes una herramienta para eso, para cancelar o cambiar una cita.',
+        );
+      }
+      // Al visitante no se le nombra una herramienta que no tiene.
+      expect(build(anonymous)).not.toContain(CONTACT);
+      expect(build(userActor(UserRole.ADMIN))).not.toContain(CONTACT);
+      expect(build(doctor)).not.toContain(CONTACT);
+    });
+
+    it('sigue sabiendo de quién son los horarios cuando pregunta por "su" doctor', () => {
+      expect(build(patient)).toContain(
+        'ese doctor sale de su próxima cita o su última visita',
+      );
+    });
+
+    it.each(places)(
+      'en %s nunca le habla de proponer ni de las herramientas del doctor',
+      (_where, context) => {
+        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+        const prompt = builder.build(patient, NOW, context);
+
+        expect(prompt).not.toContain('propose_');
+        expect(prompt).not.toContain('get_patient_clinical_record');
+        expect(prompt).not.toContain('tarjeta');
+      },
+    );
+
+    it.each(places)(
+      'con la historia clínica apagada, en %s la manda a "Mis datos" y no le ofrece vincular nada',
+      (_where, context) => {
+        const prompt = builder.build(patient, NOW, context);
+
+        expect(prompt).toContain(IN_PANEL);
+        expect(prompt).toContain('get_my_panel_link, screen profile');
+        expect(prompt).not.toContain(LINK_HINT);
+        expect(prompt).not.toContain(READS);
+      },
+    );
+
+    it.each([places[0], places[1]])(
+      'con la historia clínica encendida, en %s la lee: no la manda al panel',
+      (_where, context) => {
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+        const prompt = builder.build(patient, NOW, context);
+
+        expect(prompt).not.toContain(IN_PANEL);
+        expect(prompt).not.toContain(LINK_HINT);
+      },
+    );
+
+    it('con el número de su ficha no la lee: le dice dónde verla y que vinculando el número la puede preguntar', () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      const prompt = builder.build(patient, NOW, WHATSAPP_PHONE);
+
+      expect(prompt).toContain(IN_PANEL);
+      expect(prompt).toContain(
+        'Si vincula este número ahí, te la puede preguntar por aquí.',
+      );
+      expect(prompt).not.toContain(READS);
+    });
+
+    it('la guía es la misma en cada turno del mismo canal: el prefijo se sigue sirviendo desde la caché', () => {
+      const later = new Date(NOW.getTime() + 5 * 60_000);
+      const stable = (prompt: string) =>
+        prompt.slice(0, prompt.indexOf('Fecha y hora actual'));
+
+      expect(stable(builder.build(patient, NOW, WHATSAPP_PHONE))).toBe(
+        stable(builder.build(patient, later, WHATSAPP_PHONE)),
+      );
+    });
   });
 
   describe('la guía del doctor con la historia clínica', () => {
@@ -477,17 +585,36 @@ describe('SystemPromptBuilder', () => {
   // CLI-270 (el paciente que pide otra cita con "su" doctor: en los evals no
   // consultaba nada e inventaba la doctora) → 1150 con el calendario de los
   // próximos 8 días (unos 50 tokens: el modelo calculaba mal «el martes»).
-  it.each([
-    anonymous,
-    userActor(UserRole.PATIENT),
-    userActor(UserRole.ADMIN),
-  ] as ChatActor[])(
+  it.each([anonymous, userActor(UserRole.ADMIN)] as ChatActor[])(
     'se mantiene compacto (~1150 tokens como máximo)',
     (actor) => {
       // Aproximación de 4 caracteres por token.
       expect(build(actor).length / 4).toBeLessThanOrEqual(1150);
     },
   );
+
+  // Asistente del paciente: su guía ya no lo manda a dos teléfonos fijos sino
+  // a la herramienta que deja el botón a su doctor, y dice dónde ve su
+  // historia clínica. Medido: 1217 tokens (antes 1140); con la historia
+  // clínica encendida, 1191 donde la lee y 1232 con el número de su ficha.
+  // Sube a propósito. A cambio, cada pedido de cambiar, cancelar o pedir una
+  // cita se responde sin la segunda llamada al modelo.
+  it('la guía del paciente se mantiene compacta en cada canal', () => {
+    const patient = userActor(UserRole.PATIENT);
+    const tokens = (context: typeof WEB_SESSION) =>
+      builder.build(patient, NOW, context).length / 4;
+
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1250);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1250);
+
+    // Con la historia clínica encendida: donde la lee, la guía no dice nada
+    // de ella (lo explica la herramienta); con el número de su ficha suma
+    // cómo vincularlo.
+    process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1225);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1225);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1265);
+  });
 
   // El doctor ahora consulta a cualquier paciente: su guía explica cómo
   // buscarlo y qué se hace solo en el panel (1200). Cuando además puede

@@ -179,7 +179,11 @@
       }
     }
 
-    <!-- Fuera del estado de la ficha: instalar la app y los avisos no dependen de ella. -->
+    <!-- Fuera del estado de la ficha: el asistente por WhatsApp, instalar la app y los avisos no dependen de ella. -->
+    <div class="card profile__whatsapp">
+      <app-whatsapp-assistant-section audience="patient" />
+    </div>
+
     @if (pwaOffer.visible()) {
       <div class="card profile__device">
         <app-pwa-device-section [role]="'patient'" />

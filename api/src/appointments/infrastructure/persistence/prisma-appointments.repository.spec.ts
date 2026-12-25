@@ -204,7 +204,11 @@ describe('PrismaAppointmentsRepository', () => {
           status: 'confirmed',
           patient_id: 'patient-1',
           duration_minutes: 60,
-          users: { display_name: 'Dr. Ariel Guizada' },
+          users: {
+            display_name: 'Dr. Ariel Guizada',
+            phone: '67402602',
+            is_active: true,
+          },
           treatments: { name: 'Limpieza' },
         }),
       ]);
@@ -231,11 +235,37 @@ describe('PrismaAppointmentsRepository', () => {
           appointmentDatetime: SLOT,
           durationMinutes: 60,
           doctorName: 'Dr. Ariel Guizada',
+          // El número del doctor, en E.164, para que el paciente le escriba.
+          doctorWhatsapp: '+59167402602',
           treatmentName: 'Limpieza',
           status: 'confirmed',
         },
       ]);
     });
+
+    it.each([
+      ['no tiene un número cargado', { phone: null, is_active: true }],
+      ['su número no es válido', { phone: '123', is_active: true }],
+      ['está dado de baja', { phone: '67402602', is_active: false }],
+    ])(
+      'no da el WhatsApp del doctor si %s',
+      async (_case, doctor: { phone: string | null; is_active: boolean }) => {
+        prismaMock.appointments.findMany.mockResolvedValue([
+          fakeAppointmentRecord({
+            status: 'confirmed',
+            users: { display_name: 'Dr. Ariel Guizada', ...doctor },
+            treatments: null,
+          }),
+        ]);
+
+        const [item] = await repo.findForPatient('patient-1', {
+          order: 'asc',
+          limit: 1,
+        });
+
+        expect(item.doctorWhatsapp).toBeNull();
+      },
+    );
 
     it('con `to` filtra hacia atrás, y tolera citas sin tratamiento', async () => {
       const to = new Date('2026-09-25T12:00:00Z');
@@ -259,7 +289,11 @@ describe('PrismaAppointmentsRepository', () => {
         where: Record<string, unknown>;
       };
       expect(args.where).toMatchObject({ appointment_datetime: { lt: to } });
-      expect(item).toMatchObject({ doctorName: null, treatmentName: null });
+      expect(item).toMatchObject({
+        doctorName: null,
+        doctorWhatsapp: null,
+        treatmentName: null,
+      });
     });
 
     it('con includeNoShow suma las "No asistió" y sin limit trae todas (CLI-209)', async () => {

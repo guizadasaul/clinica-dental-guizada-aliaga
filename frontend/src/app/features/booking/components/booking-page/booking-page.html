@@ -53,7 +53,7 @@
               {{ selectedDoctorName() }} · <span class="booking-page__patient-slot">{{ patientSlotLabel() }}</span>
             </p>
             <p class="booking-page__patient-hint">
-              Como ya tienes cuenta, la clínica te confirma el horario por WhatsApp. El mensaje ya lleva el doctor y la hora.
+              Como ya tienes cuenta, {{ patientRequestTo() }} te confirma el horario por WhatsApp. El mensaje ya lleva el día y la hora.
             </p>
             <div class="booking-page__patient-actions">
               <a class="booking-page__patient-cta" [href]="patientRequestHref()" target="_blank" rel="noopener noreferrer">

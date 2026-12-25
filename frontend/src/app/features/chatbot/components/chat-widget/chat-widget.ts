@@ -144,6 +144,18 @@ const ACTION_SUGGESTIONS: readonly Suggestion[] = [
   { key: 'chatbot.suggestions.record', draftKey: 'chatbot.suggestions.recordDraft' },
 ];
 
+/**
+ * Lo que más pide un paciente. Se envían tal cual: ninguna necesita más
+ * datos. «Cambiar una cita» no la cambia: le deja el botón para escribirle a
+ * su doctor.
+ */
+const PATIENT_SUGGESTIONS: readonly Suggestion[] = [
+  { key: 'chatbot.suggestions.myNextAppointment' },
+  { key: 'chatbot.suggestions.myBalance' },
+  { key: 'chatbot.suggestions.payQr' },
+  { key: 'chatbot.suggestions.changeAppointment' },
+];
+
 type ActionPatch = Partial<Omit<ChatActionCardState, 'proposal'>>;
 
 /** Solo es clicable lo que apunta al propio frontend (ej. /reservar?...). */
@@ -273,14 +285,24 @@ export class ChatWidgetComponent {
     }
   });
 
-  /** El doctor en su panel: el único que hoy tiene atajos y tarjetas de confirmación. */
+  /** El doctor en su panel: el único que tiene tarjetas de confirmación. */
   private readonly isDoctor = computed(
     () => !this.guest() && this.auth.currentUser()?.role === 'odontologist',
   );
+  /** El paciente en su panel: tiene atajos, y nunca tarjetas. */
+  private readonly isPatient = computed(
+    () => !this.guest() && this.auth.currentUser()?.role === 'patient',
+  );
 
-  /** Atajos mientras el doctor no escribió nada: lo que más pide, a un toque. */
+  /** Atajos mientras no escribió nada: lo que más pide, a un toque. */
   protected readonly suggestions = computed<readonly Suggestion[]>(() => {
-    if (!this.isDoctor() || this.messages().some((entry) => entry.role === 'user')) {
+    if (this.messages().some((entry) => entry.role === 'user')) {
+      return [];
+    }
+    if (this.isPatient()) {
+      return PATIENT_SUGGESTIONS;
+    }
+    if (!this.isDoctor()) {
       return [];
     }
     return this.actionsEnabled()
@@ -410,7 +432,7 @@ export class ChatWidgetComponent {
     }
   }
 
-  /** Un atajo: lo envía tal cual, o deja la frase empezada para que el doctor la termine. */
+  /** Un atajo: lo envía tal cual, o deja la frase empezada para que la termine quien escribe. */
   protected useSuggestion(suggestion: Suggestion): void {
     if (this.sending()) return;
     if (suggestion.draftKey) {

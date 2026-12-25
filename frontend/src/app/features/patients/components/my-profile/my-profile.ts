@@ -16,6 +16,7 @@ import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-head
 import { GuideLinkComponent } from '../../../guide/components/guide-link/guide-link';
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
 import { PwaOfferService } from '../../../pwa/services/pwa-offer.service';
+import { WhatsappAssistantSectionComponent } from '../../../settings/components/whatsapp-assistant-section/whatsapp-assistant-section';
 import {
   examLegendItems,
   examToothColorMap,
@@ -90,7 +91,14 @@ function ageFrom(birthDate: string, now: Date): number {
   selector: 'app-my-profile',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OdontogramChartComponent, PageHeaderComponent, MyContactComponent, PwaDeviceSectionComponent, GuideLinkComponent],
+  imports: [
+    OdontogramChartComponent,
+    PageHeaderComponent,
+    MyContactComponent,
+    PwaDeviceSectionComponent,
+    WhatsappAssistantSectionComponent,
+    GuideLinkComponent,
+  ],
   templateUrl: './my-profile.html',
   styleUrl: './my-profile.scss',
 })

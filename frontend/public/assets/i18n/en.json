@@ -369,7 +369,11 @@
       "charge": "Charge by QR",
       "chargeDraft": "QR charge for ",
       "record": "Record a treatment",
-      "recordDraft": "Record for "
+      "recordDraft": "Record for ",
+      "myNextAppointment": "My next appointment",
+      "myBalance": "How much do I owe?",
+      "payQr": "Pay by QR",
+      "changeAppointment": "Change an appointment"
     },
     "errors": {
       "limit": "You've reached the message limit for now. Please try again later.",

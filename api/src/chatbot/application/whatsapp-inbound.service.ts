@@ -25,6 +25,7 @@ import {
 } from './channel-linking.service';
 import { ChatService } from './chat.service';
 import { fallbackReply } from './fallback-reply';
+import { isFeatureEnabled } from './tool-features';
 
 export interface ResolvedInboundMessage {
   message: InboundWhatsappMessage;
@@ -39,6 +40,9 @@ export const WHATSAPP_REPLIES = {
     'Por ahora solo puedo leer mensajes de texto. Cuéntame por escrito en qué te ayudo y con gusto te respondo.',
   linked:
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tus citas, tus tratamientos y tu saldo.',
+  // Con la historia clínica encendida, el número vinculado también la lee.
+  linkedClinical:
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tus citas, tus tratamientos, tu saldo y tu historia clínica.',
   linkedDoctor:
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tu agenda, tus pacientes, sus tratamientos y sus pagos. Los cambios se hacen desde tu panel.',
   linkedAdmin:
@@ -51,7 +55,7 @@ export const WHATSAPP_REPLIES = {
     'Por hoy alcanzaste el límite de mensajes. Escríbeme mañana y con gusto te ayudo.',
   busy: 'Todavía estoy respondiendo tu mensaje anterior. Escríbeme de nuevo cuando te llegue mi respuesta.',
   ambiguousHint:
-    'Este número está registrado en más de una cuenta, así que te atiendo como visitante. Para consultar tus datos, pide un código de vinculación en la web de la clínica.',
+    'Este número está registrado en más de una cuenta, así que te atiendo como visitante. Para consultar tus datos, inicia sesión en la web de la clínica y pide un código en "Mis datos" (en "Mi perfil" si eres doctor).',
 } as const;
 
 const TOO_MANY_REQUESTS: number = HttpStatus.TOO_MANY_REQUESTS;
@@ -257,7 +261,9 @@ export class WhatsappInboundService {
     const role = linked.actor.kind === 'user' ? linked.actor.role : null;
     if (role === UserRole.ODONTOLOGIST) return WHATSAPP_REPLIES.linkedDoctor;
     if (role === UserRole.ADMIN) return WHATSAPP_REPLIES.linkedAdmin;
-    return WHATSAPP_REPLIES.linked;
+    return isFeatureEnabled('clinical')
+      ? WHATSAPP_REPLIES.linkedClinical
+      : WHATSAPP_REPLIES.linked;
   }
 
   private replyForError(error: unknown): string {
