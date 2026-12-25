@@ -965,7 +965,27 @@ export class PatientsService {
   async findMyClinicalRecord(
     authUserId: string,
   ): Promise<PatientClinicalRecord> {
-    const patient = await this.findMyPatient(authUserId);
+    return this.initialClinicalRecord(await this.findMyPatient(authUserId));
+  }
+
+  /**
+   * La misma historia clínica inicial de "Mis datos", para quien ya sabe de
+   * qué ficha se trata: el asistente la resuelve con la sesión del paciente o
+   * con su número vinculado, nunca con un id que venga del texto.
+   */
+  async findInitialClinicalRecord(
+    patientId: string,
+  ): Promise<PatientClinicalRecord> {
+    const patient = await this.patientRepo.findPatientById(patientId);
+    if (!patient) {
+      throw new NotFoundException(`Paciente con id ${patientId} no encontrado`);
+    }
+    return this.initialClinicalRecord(patient);
+  }
+
+  private async initialClinicalRecord(
+    patient: Patient,
+  ): Promise<PatientClinicalRecord> {
     const [medicalHistory, hygieneHabits, clinicalExam, versions] =
       await Promise.all([
         this.patientRepo.findMedicalHistory(patient.id),

@@ -6,7 +6,7 @@ import type { ChatLocale } from '../../domain/ChatLocale.js';
 type Query = Record<string, string | undefined>;
 
 /**
- * Direcciones del panel del doctor. Las arma el servidor y van como botón
+ * Direcciones del panel. Las arma el servidor y van como botón
  * debajo de la respuesta: el modelo nunca ve ni escribe una URL ni un id.
  */
 function panelUrl(path: string, query: Query = {}): string {
@@ -82,6 +82,20 @@ export const panelLinks = {
     }),
   profile: (locale: ChatLocale): ChatLink =>
     link(LINK.profile, locale, '/dashboard/perfil'),
+};
+
+/** Las pantallas del panel del paciente: las mismas de su menú. */
+export const patientPanelLinks = {
+  appointments: (locale: ChatLocale): ChatLink =>
+    link(LINK.myAppointments, locale, '/dashboard/citas'),
+  treatments: (locale: ChatLocale): ChatLink =>
+    link(LINK.myTreatments, locale, '/dashboard/tratamientos'),
+  payments: (locale: ChatLocale): ChatLink =>
+    link(LINK.myPayments, locale, '/dashboard/pagos'),
+  profile: (locale: ChatLocale): ChatLink =>
+    link(LINK.myProfile, locale, '/dashboard/mis-datos'),
+  guide: (locale: ChatLocale): ChatLink =>
+    link(LINK.guide, locale, '/dashboard/guia'),
 };
 
 const BUTTONS_NOTE =

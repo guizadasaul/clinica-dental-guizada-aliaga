@@ -52,6 +52,7 @@ describe('PatientDashboardComponent', () => {
     appointmentDatetime: iso,
     durationMinutes: 60,
     doctorName: 'Saul Guizada',
+    doctorWhatsapp: null,
     treatmentName: 'Control de ortodoncia',
     status: 'confirmed',
     ...extra,
@@ -128,6 +129,34 @@ describe('PatientDashboardComponent', () => {
       const request = root.querySelector<HTMLAnchorElement>('.patient-empty .patient__cta')!;
       expect(request.textContent).toContain('Pedir cita');
       expect(new URL(request.href).searchParams.get('text')).toBe('Hola, soy Ana Pérez. Quiero pedir una cita.');
+      // Todavía no lo atendió nadie: va a la clínica, donde responde el asistente.
+      expect(new URL(request.href).pathname).toBe('/59157744250');
+      expect(root.querySelector('.patient-empty__sub')?.textContent).toBe('La clínica te responde con el horario.');
+    });
+
+    it('con el número de su doctor, "Cambiar o cancelar" le escribe a él y no a la clínica', () => {
+      const { root } = setup({
+        upcoming: of([cita('a-1', '2026-09-29T14:00:00.000Z', { doctorWhatsapp: '+59167402602' })]),
+      });
+
+      const change = root.querySelector<HTMLAnchorElement>('.appt-actions__btn')!;
+      expect(new URL(change.href).pathname).toBe('/59167402602');
+      expect(new URL(change.href).searchParams.get('text')).toBe(
+        'Hola, soy Ana Pérez. Quiero cambiar o cancelar mi cita del martes, 29 de septiembre a las 10:00.',
+      );
+    });
+
+    it('sin citas pero con un doctor que ya lo atendió, la pide a ese doctor y se lo dice', () => {
+      const { root } = setup({
+        past: of([
+          cita('a-0', '2026-08-04T14:00:00.000Z', { doctorName: 'Dra. Lucía Mamani', doctorWhatsapp: '+59167402602' }),
+        ]),
+      });
+
+      const request = root.querySelector<HTMLAnchorElement>('.patient-empty .patient__cta')!;
+      expect(new URL(request.href).pathname).toBe('/59167402602');
+      expect(new URL(request.href).searchParams.get('text')).toBe('Hola, soy Ana Pérez. Quiero pedir una cita.');
+      expect(root.querySelector('.patient-empty__sub')?.textContent).toBe('Dra. Lucía Mamani te responde con el horario.');
     });
 
     it('si falla la consulta, también muestra el estado vacío', () => {

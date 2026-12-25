@@ -22,6 +22,7 @@ import type {
 } from '../domain/ChannelIdentity';
 import { CLINIC_WHATSAPP } from '../domain/ClinicContacts';
 import { readEnvInt } from '../../shared/env.util';
+import { isFeatureEnabled } from './tool-features';
 
 export const LINK_CODE_DIGITS = 6;
 export const DEFAULT_LINK_CODE_TTL_MINUTES = 10;
@@ -70,6 +71,11 @@ export interface ChannelLinkView {
 export interface WhatsappAssistantStatus {
   enabled: boolean;
   link: ChannelLinkView | null;
+  /**
+   * Con el número vinculado, por WhatsApp también se consulta la historia
+   * clínica (CHAT_CLINICAL_ENABLED). La pantalla lo dice solo si es cierto.
+   */
+  clinicalRecord: boolean;
 }
 
 function maxIdleDays(): number {
@@ -214,6 +220,7 @@ export class ChannelLinkingService {
     return {
       enabled: account.chatWhatsappEnabled,
       link: links.find((link) => link.channel === 'whatsapp') ?? null,
+      clinicalRecord: isFeatureEnabled('clinical'),
     };
   }
 

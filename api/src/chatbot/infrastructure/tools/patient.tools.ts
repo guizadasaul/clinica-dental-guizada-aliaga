@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { ChatActor } from '../../domain/ChatActor.js';
+import { ChatChannel } from '../../domain/ChatChannel.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
+import type { ToolContext } from '../../domain/ToolContext.js';
 import { AppointmentsService } from '../../../appointments/application/appointments.service.js';
 import type { PatientAppointment } from '../../../appointments/domain/PatientAppointment.js';
 import { QuotesService } from '../../../quotes/application/quotes.service.js';
@@ -18,6 +20,11 @@ import {
   MyTreatmentsArgsDto,
   MyVisitsArgsDto,
 } from './dto/patient-tool-args.dto.js';
+import { patientPanelLinks, withButtons } from './panel-links.js';
+import { GetMyClinicalRecordTool } from './patient-clinical.tools.js';
+import { NO_PROFILE, patientIdOf } from './patient-common.js';
+import { ContactMyDoctorTool } from './patient-contact.tools.js';
+import { GetMyPanelLinkTool } from './patient-panel.tools.js';
 import { qrAttachment } from './qr-attachment.js';
 
 /**
@@ -38,11 +45,6 @@ const MAX_QUOTES = 5;
 const DEFAULT_APPOINTMENTS = 5;
 const DEFAULT_TREATMENTS = 10;
 const DEFAULT_VISITS = 10;
-
-const NO_PROFILE = {
-  error: 'no_patient_profile',
-  note: 'El usuario todavía no tiene ficha de paciente en la clínica.',
-};
 
 // Desde CLI-236 el paciente paga con un QR BANECO que genera el propio chat.
 // El modelo no cobra ni toma datos de pago: solo genera el QR si lo pide.
@@ -68,10 +70,6 @@ const QUOTE_STATUS_LABEL: Record<string, string> = {
   partially_paid: 'pago parcial',
   paid: 'pagado',
 };
-
-function patientIdOf(actor: ChatActor): string | null {
-  return actor.kind === 'user' ? actor.patientId : null;
-}
 
 function round2(amount: number): number {
   return Math.round(amount * 100) / 100;
@@ -225,7 +223,11 @@ export class GetMyQuotesTool implements ChatTool<object> {
 
   constructor(private readonly quotesService: QuotesService) {}
 
-  async execute(actor: ChatActor): Promise<unknown> {
+  async execute(
+    actor: ChatActor,
+    _args: object,
+    context: ToolContext,
+  ): Promise<unknown> {
     const patientId = patientIdOf(actor);
     if (!patientId) return NO_PROFILE;
     const all = await this.quotesService.findSharedByPatient(patientId);
@@ -237,11 +239,16 @@ export class GetMyQuotesTool implements ChatTool<object> {
         receipt: p.receiptNumber,
       })),
     }));
-    return {
+    const data = {
       total: all.length,
       quotes,
       note: `${PAYMENT_NOTE} ${NUMBERS_NOTE}`,
     };
+    // En "Pagos" de su panel está cada recibo para verlo o imprimirlo. El
+    // botón solo en la web: por WhatsApp alarga el mensaje.
+    return context.channel === ChatChannel.WEB && all.length > 0
+      ? withButtons(data, [patientPanelLinks.payments(context.locale)])
+      : data;
   }
 }
 
@@ -547,4 +554,7 @@ export const PATIENT_TOOLS = [
   CreateMyQrPaymentTool,
   CheckMyQrPaymentTool,
   CancelMyQrPaymentTool,
+  ContactMyDoctorTool,
+  GetMyClinicalRecordTool,
+  GetMyPanelLinkTool,
 ];

@@ -40,6 +40,11 @@ export const TOOL_PERMISSIONS = {
   create_my_qr_payment: PATIENT_ONLY,
   check_my_qr_payment: PATIENT_ONLY,
   cancel_my_qr_payment: PATIENT_ONLY,
+  // No cambian nada: el botón a su doctor, a una pantalla de su panel, y su
+  // propia historia clínica (con el interruptor de la historia clínica).
+  contact_my_doctor: PATIENT_ONLY,
+  get_my_panel_link: PATIENT_ONLY,
+  get_my_clinical_record: PATIENT_ONLY,
 
   get_my_agenda: ODONTOLOGIST_ONLY,
   get_my_next_patient: ODONTOLOGIST_ONLY,
@@ -175,6 +180,10 @@ export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
   create_my_qr_payment: BY_ROLE,
   check_my_qr_payment: BY_ROLE,
   cancel_my_qr_payment: BY_ROLE,
+  contact_my_doctor: BY_ROLE,
+  get_my_panel_link: BY_ROLE,
+  // Su historia clínica nunca con el número de la ficha: sesión o vinculado.
+  get_my_clinical_record: CLINICAL,
 
   // Lo que el doctor ya veía por WhatsApp con el número de su perfil. Las
   // que buscan pacientes se limitan solas a sus asignados en ese nivel.

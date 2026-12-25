@@ -9,7 +9,7 @@ import { AppointmentTicketComponent } from '../../../../shared/ui/appointment-ti
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientAppointmentActionsComponent } from '../patient-appointment-actions/patient-appointment-actions';
-import { requestAppointmentHref } from '../../utils/patient-whatsapp';
+import { reachableDoctorName, requestAppointmentHref, usualDoctor } from '../../utils/patient-whatsapp';
 
 const fmt = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('es-BO', { timeZone: CLINIC_TIME_ZONE, ...options });
@@ -72,9 +72,6 @@ export class MyVisitsComponent {
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly user = inject(AuthService).currentUser;
 
-  /** "Pedir cita": por WhatsApp, la clínica le da el horario. */
-  protected readonly requestHref = computed(() => requestAppointmentHref(this.user()?.displayName));
-
   /** null mientras carga; si falla, como si no hubiera. */
   private readonly upcomingRaw = toSignal(
     this.appointmentsService.getMyUpcoming().pipe(catchError(() => of([]))),
@@ -88,6 +85,13 @@ export class MyVisitsComponent {
   protected readonly loading = computed(() => this.upcomingRaw() === null || this.pastRaw() === null);
   /** Las próximas van como tarjetas de cita (CLI-267), con los datos tal cual llegan. */
   protected readonly upcoming = computed(() => this.upcomingRaw() ?? []);
+
+  /** A quién le pide la cita: el doctor con el que ya se atiende. */
+  private readonly doctor = computed(() => usualDoctor(this.upcomingRaw(), this.pastRaw()));
+  /** "Pedir cita": por WhatsApp a su doctor, que le da el horario. */
+  protected readonly requestHref = computed(() => requestAppointmentHref(this.user()?.displayName, this.doctor()));
+  /** Quién le da el horario, para decírselo cuando no tiene citas. */
+  protected readonly requestTo = computed(() => reachableDoctorName(this.doctor()) ?? 'la clínica');
 
   protected readonly months = computed<MonthGroup[]>(() => {
     const groups: MonthGroup[] = [];

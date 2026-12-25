@@ -203,6 +203,7 @@ describe('ChannelLinkingService (CLI-100)', () => {
     process.env = { ...originalEnv };
     delete process.env['CHAT_LINK_CODE_TTL_MINUTES'];
     delete process.env['CHAT_LINK_MAX_IDLE_DAYS'];
+    delete process.env['CHAT_CLINICAL_ENABLED'];
     repo = new InMemoryChannelIdentityRepository();
     service = new ChannelLinkingService(repo);
   });
@@ -502,7 +503,15 @@ describe('ChannelLinkingService (CLI-100)', () => {
     it('sin número vinculado: activado y sin vínculo', async () => {
       await expect(
         service.whatsappStatus(account('user-1'), NOW),
-      ).resolves.toEqual({ enabled: true, link: null });
+      ).resolves.toEqual({ enabled: true, link: null, clinicalRecord: false });
+    });
+
+    it('dice si con el número vinculado también se consulta la historia clínica', async () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      await expect(
+        service.whatsappStatus(account('user-1'), NOW),
+      ).resolves.toEqual({ enabled: true, link: null, clinicalRecord: true });
     });
 
     it('con número vinculado lo muestra enmascarado', async () => {
@@ -518,13 +527,14 @@ describe('ChannelLinkingService (CLI-100)', () => {
           number: '•••• 4567',
           verifiedAt: NOW,
         },
+        clinicalRecord: false,
       });
     });
 
     it('desactivado por el administrador', async () => {
       await expect(
         service.whatsappStatus(account('user-1', false)),
-      ).resolves.toEqual({ enabled: false, link: null });
+      ).resolves.toEqual({ enabled: false, link: null, clinicalRecord: false });
     });
   });
 

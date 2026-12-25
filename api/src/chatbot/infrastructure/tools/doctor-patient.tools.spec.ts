@@ -58,6 +58,7 @@ function visit(
     appointmentDatetime: new Date(`${date}T14:00:00Z`), // 10:00 en la clínica
     durationMinutes: 30,
     doctorName: 'Dra. Lucía',
+    doctorWhatsapp: null,
     treatmentName,
     status,
   };

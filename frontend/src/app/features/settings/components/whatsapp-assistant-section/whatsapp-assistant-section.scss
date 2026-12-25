@@ -1,7 +1,11 @@
 @use '../settings-rows';
 
-// «Asistente por WhatsApp» en «Mi perfil»: las mismas filas que el resto del
-// perfil. Mientras se espera el mensaje, la fila deja su lugar al código.
+// «Asistente por WhatsApp» en «Mi perfil» del doctor y en «Mis datos» del
+// paciente: las mismas filas que el resto del perfil. Mientras se espera el
+// mensaje, la fila deja su lugar al código. Dentro de una tarjeta la pantalla
+// ajusta lo mismo que en «La app en este dispositivo»: el tamaño del título
+// (`--pwa-device-title-size`) y la línea de la última fila
+// (`--pwa-device-last-line`).
 
 :host {
   display: block;
@@ -9,6 +13,7 @@
 
 .wa__title {
   @extend %settings-title;
+  font-size: var(--pwa-device-title-size, var(--font-size-xl));
 }
 
 .wa__lead,
@@ -39,6 +44,10 @@
 
 .wa__row {
   @extend %settings-row;
+
+  &:last-child {
+    border-bottom-width: var(--pwa-device-last-line, 1px);
+  }
 }
 
 .wa__label {
@@ -88,7 +97,7 @@
   gap: var(--space-3);
   padding: var(--space-3) 0 var(--space-4);
   border-top: 1px solid var(--color-surface-var);
-  border-bottom: 1px solid var(--color-surface-var);
+  border-bottom: var(--pwa-device-last-line, 1px) solid var(--color-surface-var);
   font-family: var(--font-body);
 }
 

@@ -10,7 +10,11 @@ import { formatBs } from '../../../../shared/utils/money.util';
 import { AppointmentTicketComponent } from '../../../../shared/ui/appointment-ticket/appointment-ticket';
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
 import { PatientAppointmentActionsComponent } from '../../../appointments/components/patient-appointment-actions/patient-appointment-actions';
-import { requestAppointmentHref } from '../../../appointments/utils/patient-whatsapp';
+import {
+  reachableDoctorName,
+  requestAppointmentHref,
+  usualDoctor,
+} from '../../../appointments/utils/patient-whatsapp';
 import { clinicWhatsappHref } from '../../../../shared/utils/contact-links.util';
 import { firstNameOf, helloLine } from '../../utils/panel-text';
 import { patientHeadline } from '../../utils/patient-headline';
@@ -107,8 +111,12 @@ export class PatientDashboardComponent {
     );
   });
 
-  /** "Pedir cita": la clínica le da el horario por WhatsApp. */
-  protected readonly requestHref = computed(() => requestAppointmentHref(this.user()?.displayName));
+  /** A quién le pide la cita: el doctor con el que ya se atiende. */
+  private readonly doctor = computed(() => usualDoctor(this.upcoming(), this.visits()));
+  /** "Pedir cita": por WhatsApp a su doctor, que le da el horario. */
+  protected readonly requestHref = computed(() => requestAppointmentHref(this.user()?.displayName, this.doctor()));
+  /** Quién le responde, para decírselo cuando no tiene citas. */
+  protected readonly requestTo = computed(() => reachableDoctorName(this.doctor()) ?? 'La clínica');
 
   protected readonly hello = computed(() => helloLine(firstNameOf(this.user()?.displayName, 'Paciente')));
 

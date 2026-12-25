@@ -20,10 +20,7 @@
       </p>
     }
     @default {
-      <p class="wa__lead">
-        Pregúntale por tu agenda, tus pacientes y sus pagos desde WhatsApp. Por ahí solo consultas:
-        los cambios se hacen en el panel.
-      </p>
+      <p class="wa__lead">{{ lead() }}</p>
 
       @if (view() === 'code') {
         <div class="wa__link" data-state="code">
@@ -75,9 +72,7 @@
                   El código venció sin que llegara tu mensaje.
                 } @else {
                   Sin vincular
-                  <span class="wa__note"
-                    >Vincúlalo una vez para consultar a cualquier paciente.</span
-                  >
+                  <span class="wa__note">{{ unlinkedNote() }}</span>
                 }
               </dd>
               <dd class="wa__action">

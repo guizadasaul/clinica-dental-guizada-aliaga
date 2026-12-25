@@ -2362,6 +2362,46 @@ describe('PatientsService', () => {
     });
   });
 
+  describe('findInitialClinicalRecord (para el asistente)', () => {
+    it('arma la misma historia inicial a partir del id de la ficha, sin pasar por la sesión', async () => {
+      const patient = fakePatient();
+      mockPatientRepo.findPatientById.mockResolvedValue(patient);
+      mockPatientRepo.findMedicalHistory.mockResolvedValue('history');
+      mockPatientRepo.findHygieneHabits.mockResolvedValue('hygiene');
+      mockPatientRepo.findFirstClinicalExam.mockResolvedValue('exam');
+      mockPatientRepo.findDentalExam.mockResolvedValue('diagnosis');
+      mockPatientRepo.findDentalExamVersions.mockResolvedValue([
+        { id: 'v1', version: 1, kind: 'correction' },
+        { id: 'v0', version: 0, kind: 'diagnosis' },
+      ]);
+
+      await expect(
+        service.findInitialClinicalRecord(patient.id),
+      ).resolves.toEqual({
+        patient,
+        medicalHistory: 'history',
+        hygieneHabits: 'hygiene',
+        clinicalExam: 'exam',
+        initialDiagnosis: 'diagnosis',
+      });
+      expect(mockPatientRepo.findPatientById).toHaveBeenCalledWith(patient.id);
+      expect(mockPatientRepo.findDentalExam).toHaveBeenCalledWith(
+        patient.id,
+        'v0',
+      );
+      expect(mockUserRepo.findByAuthUserId).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si esa ficha no existe', async () => {
+      mockPatientRepo.findPatientById.mockResolvedValue(null);
+
+      await expect(
+        service.findInitialClinicalRecord('no-existe'),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockPatientRepo.findMedicalHistory).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findMyPatientStatus', () => {
     it('sin usuario en la base: no existe', async () => {
       mockUserRepo.findByAuthUserId.mockResolvedValue(null);

@@ -37,6 +37,7 @@ function userActor(role: UserRole): ChatActor {
 }
 
 const doctor = userActor(UserRole.ODONTOLOGIST);
+const patient = userActor(UserRole.PATIENT);
 
 const PUBLIC_TOOLS = [
   'get_clinic_info',
@@ -56,7 +57,12 @@ const PATIENT_TOOLS = [
   'create_my_qr_payment',
   'check_my_qr_payment',
   'cancel_my_qr_payment',
+  // No cambian nada: el botón a su doctor y a una pantalla de su panel.
+  'contact_my_doctor',
+  'get_my_panel_link',
 ];
+/** Su propia historia clínica: identidad comprobada y el interruptor de la historia clínica. */
+const PATIENT_CLINICAL_TOOLS = ['get_my_clinical_record'];
 /** Lo que el doctor ya veía con el número de su perfil. */
 const DOCTOR_BASIC_TOOLS = [
   'get_my_agenda',
@@ -126,9 +132,24 @@ describe('toolPermissions', () => {
     });
 
     it('a patient gets the public tools, the booking link and their own tools', () => {
-      expect(sorted(toolsAllowedFor(userActor(UserRole.PATIENT), WEB))).toEqual(
-        sorted([...PUBLIC_TOOLS, 'get_booking_link', ...PATIENT_TOOLS]),
+      expect(sorted(toolsAllowedFor(patient, WEB))).toEqual(
+        sorted([
+          ...PUBLIC_TOOLS,
+          'get_booking_link',
+          ...PATIENT_TOOLS,
+          ...PATIENT_CLINICAL_TOOLS,
+        ]),
       );
+    });
+
+    it('never lets a patient propose a change, wherever the message comes from', () => {
+      for (const place of EVERY_PLACE) {
+        expect(
+          toolsAllowedFor(patient, place).filter((name) =>
+            isProposalTool(name),
+          ),
+        ).toEqual([]);
+      }
     });
 
     it('an odontologist in the panel gets the public tools and all their own, without the booking link', () => {
@@ -144,17 +165,26 @@ describe('toolPermissions', () => {
     });
 
     it('never gives private tools to anonymous, wherever the message comes from', () => {
-      for (const name of [...PATIENT_TOOLS, ...DOCTOR_TOOLS, ...ADMIN_TOOLS]) {
+      for (const name of [
+        ...PATIENT_TOOLS,
+        ...PATIENT_CLINICAL_TOOLS,
+        ...DOCTOR_TOOLS,
+        ...ADMIN_TOOLS,
+      ]) {
         for (const place of EVERY_PLACE) {
           expect(isToolAllowed(anonymous, name, place)).toBe(false);
         }
       }
     });
 
-    it('does not give patient tools to odontologists or admins', () => {
-      for (const name of PATIENT_TOOLS) {
-        expect(isToolAllowed(doctor, name, WEB)).toBe(false);
-        expect(isToolAllowed(userActor(UserRole.ADMIN), name, WEB)).toBe(false);
+    it('does not give patient tools to odontologists or admins, wherever the message comes from', () => {
+      for (const name of [...PATIENT_TOOLS, ...PATIENT_CLINICAL_TOOLS]) {
+        for (const place of EVERY_PLACE) {
+          expect(isToolAllowed(doctor, name, place)).toBe(false);
+          expect(isToolAllowed(userActor(UserRole.ADMIN), name, place)).toBe(
+            false,
+          );
+        }
       }
     });
 
@@ -255,13 +285,28 @@ describe('toolPermissions', () => {
       },
     );
 
-    it('keeps the patient tools as they were on WhatsApp', () => {
-      expect(
-        sorted(toolsAllowedFor(userActor(UserRole.PATIENT), WA_PHONE)),
-      ).toEqual(
+    it('keeps a patient known only by the number of their file without the clinical record', () => {
+      expect(sorted(toolsAllowedFor(patient, WA_PHONE))).toEqual(
         sorted([...PUBLIC_TOOLS, 'get_booking_link', ...PATIENT_TOOLS]),
       );
     });
+
+    it('gives the patient the same on WhatsApp with a linked number as in the web', () => {
+      expect(sorted(toolsAllowedFor(patient, WA_LINKED))).toEqual(
+        sorted(toolsAllowedFor(patient, WEB)),
+      );
+    });
+
+    it.each(PATIENT_CLINICAL_TOOLS)(
+      'asks the patient for a session or a linked number for %s',
+      (name) => {
+        for (const place of EVERY_PLACE) {
+          expect(isToolAllowed(patient, name, place)).toBe(
+            assuranceAtLeast(place.assurance, 'linked'),
+          );
+        }
+      },
+    );
 
     it('orders the assurance levels from none to session', () => {
       expect(assuranceAtLeast('session', 'linked')).toBe(true);
@@ -287,6 +332,7 @@ describe('toolPermissions', () => {
         ...PUBLIC_TOOLS,
         'get_booking_link',
         ...PATIENT_TOOLS,
+        ...PATIENT_CLINICAL_TOOLS,
         ...DOCTOR_TOOLS,
         ...ADMIN_TOOLS,
       ];
@@ -312,6 +358,7 @@ describe('toolPermissions', () => {
       const clinical = [
         ...DOCTOR_CLINICAL_READ_TOOLS,
         ...DOCTOR_CLINICAL_PROPOSAL_TOOLS,
+        ...PATIENT_CLINICAL_TOOLS,
       ];
       for (const name of TOOL_NAMES) {
         expect(toolFeatures(name).includes('clinical')).toBe(

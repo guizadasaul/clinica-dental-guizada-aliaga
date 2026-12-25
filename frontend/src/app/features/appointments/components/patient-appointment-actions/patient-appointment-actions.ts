@@ -6,8 +6,8 @@ import { changeAppointmentHref } from '../../utils/patient-whatsapp';
 
 /**
  * Lo que el paciente hace con una cita suya: pedir el cambio o la
- * cancelación (por WhatsApp, con la cita ya escrita), ver cómo llegar y
- * llamar a la clínica. La decisión de mover la cita es de la clínica.
+ * cancelación (por WhatsApp a su doctor, con la cita ya escrita), ver cómo
+ * llegar y llamar a la clínica. La decisión de mover la cita es del doctor.
  */
 @Component({
   selector: 'app-patient-appointment-actions',
@@ -20,7 +20,11 @@ import { changeAppointmentHref } from '../../utils/patient-whatsapp';
 export class PatientAppointmentActionsComponent {
   private readonly user = inject(AuthService).currentUser;
 
-  readonly appointment = input.required<{ appointmentDatetime: string; doctorName: string | null }>();
+  readonly appointment = input.required<{
+    appointmentDatetime: string;
+    doctorName: string | null;
+    doctorWhatsapp?: string | null;
+  }>();
   /** En el inicio se muestra también la dirección. */
   readonly showAddress = input(false);
 

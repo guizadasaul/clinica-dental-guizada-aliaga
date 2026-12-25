@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PatientsService } from '../../../patients/application/patients.service.js';
-import type { ClinicalExam } from '../../../patients/domain/ClinicalExam.js';
 import type { DentalExam } from '../../../patients/domain/DentalExam.js';
-import type { HygieneHabits } from '../../../patients/domain/HygieneHabits.js';
 import type { MedicalHistory } from '../../../patients/domain/MedicalHistory.js';
 import type { Patient } from '../../../patients/domain/Patient.js';
 import type { PatientWithUser } from '../../../patients/domain/PatientWithUser.js';
@@ -12,7 +10,15 @@ import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
 import { assuranceAtLeast } from '../../domain/ToolContext.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
 import { clinicDate } from './clinic-time.js';
-import { calendarDay, groupFindings, modifierLabel } from './clinical-views.js';
+import {
+  byFirstTooth,
+  calendarDay,
+  clinicalExamView,
+  groupFindings,
+  hygieneView,
+  modifierLabel,
+  triState,
+} from './clinical-views.js';
 import type { GroupedFinding } from './clinical-views.js';
 import { PATIENT_NAME_PARAMETER, teethLabel } from './doctor-common.js';
 import { PatientQueryTool, withLinks } from './doctor-patient.tools.js';
@@ -46,20 +52,6 @@ const DEFAULT_SECTIONS: readonly ClinicalSection[] = [
 ];
 
 const NOT_VERIFIED = { error: 'not_allowed' };
-
-const BRUSHING_LABEL: Record<string, string> = {
-  once_daily: '1 vez al día',
-  twice_daily: '2 veces al día',
-  thrice_daily: '3 veces al día',
-  more_than_thrice: 'más de 3 veces al día',
-  occasionally: 'ocasionalmente',
-};
-
-/** Sí / No / No sabe: null es un valor de la ficha, no un dato que falta. */
-function triState(value: boolean | null): string {
-  if (value === null) return 'no sabe';
-  return value ? 'sí' : 'no';
-}
 
 function firstVisitView(patient: Patient) {
   const view = {
@@ -120,14 +112,6 @@ function findingView(finding: GroupedFinding) {
   };
 }
 
-/** Por pieza, y los generales al final: así los lee el doctor en el odontograma. */
-function byFirstTooth(a: GroupedFinding, b: GroupedFinding): number {
-  return (
-    (a.teeth[0] ?? Number.MAX_SAFE_INTEGER) -
-    (b.teeth[0] ?? Number.MAX_SAFE_INTEGER)
-  );
-}
-
 function diagnosisView(exam: DentalExam | null) {
   if (!exam) return null;
   const findings = groupFindings(exam.findings).toSorted(byFirstTooth);
@@ -139,33 +123,6 @@ function diagnosisView(exam: DentalExam | null) {
     ...(exam.notes && { notes: exam.notes }),
     totalFindings: findings.length,
     findings: findings.slice(0, MAX_FINDINGS).map(findingView),
-  };
-}
-
-function clinicalExamView(exam: ClinicalExam | null) {
-  if (!exam) return null;
-  return {
-    date: calendarDay(exam.examDate),
-    tartar: exam.tartar,
-    saburra: exam.saburra,
-    bacterialPlaque: exam.bacterialPlaque,
-    halitosis: exam.halitosis,
-    ...(exam.occlusion && { occlusion: exam.occlusion }),
-  };
-}
-
-function hygieneView(habits: HygieneHabits | null) {
-  if (!habits) return null;
-  return {
-    usesToothbrush: habits.usesToothbrush,
-    ...(habits.brushingFrequency && {
-      brushingFrequency:
-        BRUSHING_LABEL[habits.brushingFrequency] ?? habits.brushingFrequency,
-    }),
-    usesDentalFloss: habits.usesDentalFloss,
-    usesToothpick: habits.usesToothpick,
-    brushesTongue: habits.brushesTongue,
-    usesMouthwash: habits.usesMouthwash,
   };
 }
 

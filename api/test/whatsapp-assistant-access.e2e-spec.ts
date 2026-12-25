@@ -41,7 +41,10 @@ const DISABLED_MESSAGE =
 interface WhatsappStatus {
   enabled: boolean;
   link: { id: string; number: string; verifiedAt: string } | null;
+  clinicalRecord: boolean;
 }
+/** Sin número vinculado y con la historia clínica apagada, como arranca. */
+const NOT_LINKED = { link: null, clinicalRecord: false };
 
 describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)', () => {
   let app: NestExpressApplication;
@@ -169,6 +172,7 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
     process.env['WHATSAPP_ENABLED'] = 'true';
     process.env['THROTTLE_CHAT_LINK_CODES_PER_HOUR'] = '1000';
     delete process.env['CHAT_LINK_MAX_IDLE_DAYS'];
+    delete process.env['CHAT_CLINICAL_ENABLED'];
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     })
@@ -275,11 +279,14 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
 
   describe('el recorrido completo de un doctor', () => {
     it('empieza activado y sin número vinculado', async () => {
-      await expect(myStatus()).resolves.toEqual({ enabled: true, link: null });
+      await expect(myStatus()).resolves.toEqual({
+        ...NOT_LINKED,
+        enabled: true,
+      });
       const res = await call('get', assistantPath('doctor'), 'admin').expect(
         200,
       );
-      expect(res.body).toEqual({ enabled: true, link: null });
+      expect(res.body).toEqual({ ...NOT_LINKED, enabled: true });
     });
 
     it('vincula su número con el código y el asistente le dice qué puede preguntar', async () => {
@@ -336,7 +343,7 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
         .send({ enabled: false })
         .expect(200);
 
-      expect(res.body).toEqual({ enabled: false, link: null });
+      expect(res.body).toEqual({ ...NOT_LINKED, enabled: false });
       const row = await prisma.users.findUniqueOrThrow({
         where: { id: ids['doctor'] },
       });
@@ -382,7 +389,10 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
       ).expect(403);
 
       expect((res.body as { message: string }).message).toBe(DISABLED_MESSAGE);
-      await expect(myStatus()).resolves.toEqual({ enabled: false, link: null });
+      await expect(myStatus()).resolves.toEqual({
+        ...NOT_LINKED,
+        enabled: false,
+      });
       await expect(pendingCodes('doctor')).resolves.toBe(0);
     });
 
@@ -401,8 +411,8 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
 
     it('a otro doctor no le cambia nada', async () => {
       await expect(myStatus('other')).resolves.toEqual({
+        ...NOT_LINKED,
         enabled: true,
-        link: null,
       });
     });
 
@@ -411,7 +421,7 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
         .send({ enabled: true })
         .expect(200);
 
-      expect(res.body).toEqual({ enabled: true, link: null });
+      expect(res.body).toEqual({ ...NOT_LINKED, enabled: true });
       await expect(
         actors.fromChannelSender('whatsapp', PHONE_LINKED),
       ).resolves.toMatchObject({ match: 'unknown' });
@@ -486,8 +496,8 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
       ).resolves.toEqual({ actor: { kind: 'anonymous' }, match: 'unknown' });
       expect((await linkRow(id)).revoked_at).not.toBeNull();
       await expect(myStatus('other')).resolves.toEqual({
+        ...NOT_LINKED,
         enabled: true,
-        link: null,
       });
     });
 
@@ -495,8 +505,8 @@ describe('Asistente por WhatsApp del doctor: vincular, baja y vencimiento (e2e)'
       await seedLink(PHONE_STALE, daysAgo(91), null);
 
       await expect(myStatus('other')).resolves.toEqual({
+        ...NOT_LINKED,
         enabled: true,
-        link: null,
       });
     });
 
