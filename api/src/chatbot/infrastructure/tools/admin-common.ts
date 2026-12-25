@@ -1,5 +1,4 @@
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
-import { seesClinic } from '../../domain/ChatActor.js';
 import type { ChatActor } from '../../domain/ChatActor.js';
 import { ChatChannel } from '../../domain/ChatChannel.js';
 import type { ChatLink } from '../../domain/ChatLink.js';
@@ -51,7 +50,7 @@ export const REPORT_PARAMETERS: JsonSchema = {
   additionalProperties: false,
 };
 
-export { seesClinic };
+export { seesClinic } from '../../domain/ChatActor.js';
 
 export function isAdmin(actor: ChatActor): boolean {
   return actor.kind === 'user' && actor.role === UserRole.ADMIN;
