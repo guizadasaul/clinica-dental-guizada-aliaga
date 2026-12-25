@@ -238,6 +238,38 @@ describe('ClinicalRecordViewComponent — ficha', () => {
     expect(await text(setupRecord({ patient: { lastNameMaternal: 'Rojas' } }))).toContain('Julian Alvarez Rojas');
   });
 
+  // Las fechas sin hora llegan como medianoche UTC: en la hora de La Paz son el día anterior.
+  it('nacimiento, última visita y FUM se muestran en su día, no en el anterior', async () => {
+    const content = await text(
+      setupRecord({
+        patient: { birthDate: '1990-11-11T00:00:00.000Z', lastDentistVisit: '2023-12-08T00:00:00.000Z' },
+        medicalHistory: { ...MEDICAL_HISTORY, gestationLmpDate: '2026-07-01T00:00:00.000Z', gestationTrimester: 1 },
+      }),
+    );
+
+    expect(content).toContain('11/11/1990');
+    expect(content).toContain('08/12/2023');
+    expect(content).toContain('FUM 01/07/2026');
+  });
+
+  it('los teléfonos van con espacio, y el contacto de emergencia con su parentesco', async () => {
+    const content = await text(
+      setupRecord({
+        patient: {
+          phone: '+59171234567',
+          emergencyContactFirstName: 'Rosa',
+          emergencyContactLastName: 'Rojas',
+          emergencyContactRelationship: 'Mamá',
+          emergencyContactPhone: '+59170022233',
+        },
+      }),
+    );
+
+    expect(content).toContain('+591 71234567');
+    expect(content).toContain('Rosa Rojas (Mamá)');
+    expect(content).toContain('+591 70022233');
+  });
+
   it.each([
     [{ dni: null }, '—'],
     [{ dni: '1234567', documentType: 'ci' }, 'CI 1234567'],

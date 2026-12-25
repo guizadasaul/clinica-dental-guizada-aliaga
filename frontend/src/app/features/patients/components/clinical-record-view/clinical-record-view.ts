@@ -15,6 +15,7 @@ import type { DentalExam, DentalExamVersionSummary } from '../../models/dental-e
 import { BRUSHING_FREQUENCY_LABELS } from '../patient-wizard/steps/step-oral-hygiene/step-oral-hygiene';
 import type { BrushingFrequency } from '../../../../shared/validation/clinical-options';
 import { DentalExamHistoryComponent } from '../dental-exam-history/dental-exam-history';
+import { formatPhone } from '../../../../shared/validation/phone.validator';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import {
   changesClinicalRecord,
@@ -140,9 +141,14 @@ export class ClinicalRecordViewComponent {
     return typeLabel ? `${typeLabel} ${p.dni}` : p.dni;
   }
 
+  protected phoneLabel(phone: string | null): string {
+    return formatPhone(phone) ?? '—';
+  }
+
   protected emergencyContactLabel(p: Patient): string {
     const name = [p.emergencyContactFirstName, p.emergencyContactLastName].filter(Boolean).join(' ');
-    return name || '—';
+    if (!name) { return '—'; }
+    return p.emergencyContactRelationship ? `${name} (${p.emergencyContactRelationship})` : name;
   }
 
   protected brushingFrequencyLabel(value: string | null): string {

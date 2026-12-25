@@ -195,29 +195,27 @@ describe('MyProfileComponent (CLI-214)', () => {
   it('el encabezado dice cuándo y quién hizo la historia inicial', () => {
     const root = setup(of(record()));
 
-    expect(root.querySelector('.profile__record-head')?.textContent).toContain('14/03/2025 · Dra. Lucía Mamani');
+    expect(root.querySelector('.history__head')?.textContent).toContain('14/03/2025 · Dra. Lucía Mamani');
   });
 
   it('muestra los datos personales una sola vez, legibles', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-06T12:00:00Z'));
-    const personal = facts(setup(of(record())).querySelectorAll('.fold')[0]);
+    const personal = facts(setup(of(record())).querySelectorAll('.history__part')[0]);
 
     expect(personal).toMatchObject({
       Nombre: 'María Quispe Mamani',
       Documento: 'CI 6543210',
       'Fecha de nacimiento': '14/03/1992 (34 años)',
       Sexo: 'Femenino',
-      Teléfono: '+59171234567',
-      Correo: 'maria@correo.com',
       Dirección: 'Calle 21 #45, Calacoto, La Paz',
-      'Contacto de emergencia': 'Juan Quispe (Esposo) +59170000000',
+      'Contacto de emergencia': 'Juan Quispe (Esposo) +591 70000000',
       'Motivo de la primera consulta': 'Dolor en una muela',
     });
   });
 
   it('muestra antecedentes, medicamentos y reacción a la anestesia', () => {
-    const medical = facts(setup(of(record())).querySelectorAll('.fold')[1]);
+    const medical = facts(setup(of(record())).querySelectorAll('.history__part')[1]);
 
     expect(medical).toMatchObject({
       Condiciones: 'Hipertensión',
@@ -228,7 +226,7 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra los hábitos de higiene con Sí/No en texto', () => {
-    const hygiene = facts(setup(of(record())).querySelectorAll('.fold')[2]);
+    const hygiene = facts(setup(of(record())).querySelectorAll('.history__part')[2]);
 
     expect(hygiene).toMatchObject({
       Cepillado: '3 veces al día',
@@ -238,13 +236,13 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   it('muestra el examen clínico', () => {
-    const exam = facts(setup(of(record())).querySelectorAll('.fold')[3]);
+    const exam = facts(setup(of(record())).querySelectorAll('.history__part')[3]);
 
     expect(exam).toMatchObject({ Sarro: 'Sí', Saburra: 'No', 'Placa bacteriana': 'Sí', Oclusión: 'Normal' });
   });
 
   it('muestra el odontograma de solo lectura y los hallazgos ordenados por pieza', () => {
-    const diagnosis = setup(of(record())).querySelectorAll('.fold')[4];
+    const diagnosis = setup(of(record())).querySelectorAll('.history__part')[4];
 
     expect(diagnosis.querySelector('app-odontogram-chart')).not.toBeNull();
     const items = [...diagnosis.querySelectorAll('.findings__item')];
@@ -269,8 +267,8 @@ describe('MyProfileComponent (CLI-214)', () => {
     );
     const text = root.textContent ?? '';
 
-    expect(root.querySelector('.profile__record-head')?.textContent).toContain('14/03/2025');
-    expect(facts(root.querySelectorAll('.fold')[0])).not.toHaveProperty('Documento');
+    expect(root.querySelector('.history__head')?.textContent).toContain('14/03/2025');
+    expect(facts(root.querySelectorAll('.history__part')[0])).not.toHaveProperty('Documento');
     expect(text).toContain('Sin antecedentes registrados');
     expect(text).toContain('Sin hábitos registrados');
     expect(text).toContain('Todavía no hay un diagnóstico registrado');
@@ -285,20 +283,22 @@ describe('MyProfileComponent (CLI-214)', () => {
   });
 
   describe('Mis datos', () => {
-    it('arriba van sus datos de contacto; la historia clínica queda plegada', () => {
+    it('arriba van sus datos de contacto y debajo su historia clínica, entera y sin nada que abrir', () => {
       const root = setup(of(record()));
 
       expect(root.querySelector('h1')?.textContent).toContain('Mis datos');
       expect(root.querySelector('app-my-contact')).not.toBeNull();
-      const folds = [...root.querySelectorAll<HTMLDetailsElement>('details.fold')];
-      expect(folds.map((f) => f.querySelector('summary')?.textContent?.replace('expand_more', '').trim())).toEqual([
+      expect(root.querySelector('details')).toBeNull();
+      expect(root.querySelector('.history h2')?.textContent).toContain('Tu historia clínica inicial');
+      expect([...root.querySelectorAll('.history__title')].map((t) => t.textContent)).toEqual([
         'Datos personales',
         'Antecedentes médicos',
         'Hábitos de higiene',
         'Examen clínico',
         'Diagnóstico inicial',
       ]);
-      expect(folds.every((f) => !f.open)).toBe(true);
+      // El teléfono y el correo están arriba, donde se cambian: aquí no se repiten.
+      expect([...root.querySelectorAll('.history dt')].map((t) => t.textContent)).not.toContain('Teléfono');
     });
 
     describe('La app en este dispositivo', () => {
@@ -326,13 +326,11 @@ describe('MyProfileComponent (CLI-214)', () => {
         expect(root.querySelector('app-pwa-device-section')).toBeNull();
       });
 
-      it('no es una sección plegable: va abierta, fuera de la historia clínica', () => {
+      it('va fuera de la historia clínica', () => {
         const root = setup(of(record()));
 
         const section = root.querySelector('app-pwa-device-section');
-        expect(section?.closest('details')).toBeNull();
-        expect(section?.closest('.fold')).toBeNull();
-        expect(root.querySelectorAll('.fold')).toHaveLength(5);
+        expect(section?.closest('.history')).toBeNull();
         // El título de la página sigue siendo el único h1.
         expect(root.querySelectorAll('h1')).toHaveLength(1);
       });

@@ -107,6 +107,25 @@
     </p>
   }
 
+  <!-- A la vista y primero: es lo que se mira antes de atender. -->
+  <section class="ficha__section" aria-labelledby="ficha-record">
+    <h2 id="ficha-record" class="ficha__heading">Historia clínica</h2>
+    <app-clinical-record-view [patient]="patient()" [embedded]="true" />
+    @if (hasDiagnosis()) {
+      <div class="ficha__diagnosis">
+        <p class="ficha__muted">Si cambió su boca, registra un diagnóstico nuevo; si te equivocaste, corrige el actual.</p>
+        <div class="ficha__links">
+          <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'diagnostico']" [queryParams]="{ modo: 'nuevo' }">
+            Nuevo diagnóstico
+          </a>
+          <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'diagnostico']" [queryParams]="{ modo: 'corregir' }">
+            Corregir el actual
+          </a>
+        </div>
+      </div>
+    }
+  </section>
+
   <app-patient-xrays [patientId]="patientId()" [openId]="radiografia()" />
 
   <section class="ficha__section" id="pagos" #payments aria-labelledby="ficha-payments">
@@ -119,21 +138,6 @@
     <app-treatment-history [patientId]="patientId()" [embedded]="true" />
   </section>
 
-  @if (hasDiagnosis()) {
-    <section class="ficha__section" aria-labelledby="ficha-diagnosis">
-      <h2 id="ficha-diagnosis" class="ficha__heading">Diagnóstico</h2>
-      <p class="ficha__muted">Si cambió su boca, registra uno nuevo; si te equivocaste, corrige el actual.</p>
-      <div class="ficha__links">
-        <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'diagnostico']" [queryParams]="{ modo: 'nuevo' }">
-          Nuevo diagnóstico
-        </a>
-        <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'diagnostico']" [queryParams]="{ modo: 'corregir' }">
-          Corregir el actual
-        </a>
-      </div>
-    </section>
-  }
-
   @if (!hasAccount()) {
     <section class="ficha__section" aria-labelledby="ficha-account">
       <h2 id="ficha-account" class="ficha__heading">Cuenta en la web</h2>
@@ -143,12 +147,4 @@
       </div>
     </section>
   }
-
-  <details class="ficha__section ficha__record">
-    <summary class="ficha__summary-toggle">
-      <span class="ficha__heading">Historia clínica</span>
-      <span class="ficha__muted">Datos personales, antecedentes, higiene y exámenes</span>
-    </summary>
-    <app-clinical-record-view [patient]="patient()" [embedded]="true" />
-  </details>
 </article>
