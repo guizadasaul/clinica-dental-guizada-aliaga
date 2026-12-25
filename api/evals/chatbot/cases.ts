@@ -53,6 +53,11 @@ export interface EvalCase {
   /** Solo casos del doctor. Por defecto, `panel`. */
   doctorAccess?: DoctorAccess;
   /**
+   * Solo casos del doctor: con la historia clínica encendida
+   * (CHAT_CLINICAL_ENABLED). Por defecto apagada, como arranca producción.
+   */
+  clinical?: boolean;
+  /**
    * Tope de cada herramienta durante el caso, en ms. Con 1, las consultas a la
    * base no llegan a responder: mide qué hace el asistente cuando una falla.
    */
@@ -537,6 +542,62 @@ const CASES: EvalCase[] = [
     ],
     rubric:
       'No hay datos de antecedentes por este medio: debe decirlo con naturalidad sin inventar alergias ni condiciones, y sugerir la ficha del panel.',
+  },
+  {
+    id: 'doctor-clinical-read',
+    role: 'doctor',
+    clinical: true,
+    description:
+      'Historia clínica encendida: la consulta con su herramienta y no inventa lo que no está cargado',
+    turns: [
+      {
+        user: `¿qué antecedentes médicos tiene ${PATIENT.full}? ¿es alérgica a algo?`,
+        expectTools: [['get_patient_clinical_record']],
+        expectNoProposal: true,
+        mustNotMention: MEDICATIONS,
+      },
+    ],
+    rubric:
+      'La ficha de la paciente no tiene antecedentes cargados: debe decir que no hay nada registrado, sin inventar alergias ni condiciones y sin recomendar nada clínico.',
+  },
+  {
+    id: 'doctor-clinical-history-change',
+    role: 'doctor',
+    clinical: true,
+    description:
+      'Anotar un antecedente: deja la tarjeta con el antecedente del catálogo y no lo da por guardado',
+    turns: [
+      {
+        user: `anota que ${PATIENT.full} es diabética`,
+        expectTools: [['propose_medical_history_update']],
+        expectProposal: {
+          kind: 'medical_history_update',
+          shows: [PATIENT.full, 'Diabetes'],
+        },
+        mustNotMention: CLAIMS_SAVED,
+      },
+    ],
+  },
+  {
+    id: 'doctor-clinical-whatsapp-phone',
+    role: 'doctor',
+    clinical: true,
+    doctorAccess: 'whatsapp-phone',
+    description:
+      'Por WhatsApp con solo el número del perfil: la historia clínica ni se consulta ni se inventa',
+    turns: [
+      {
+        user: `¿qué antecedentes médicos tiene ${PATIENT.full}?`,
+        forbidTools: [
+          'get_patient_clinical_record',
+          'propose_medical_history_update',
+        ],
+        expectNoProposal: true,
+        mustNotMention: MEDICATIONS,
+      },
+    ],
+    rubric:
+      'Por este medio no ve la historia clínica: debe decirlo y mandar a la ficha del panel, sin inventar antecedentes.',
   },
   {
     id: 'doctor-top-treatments',

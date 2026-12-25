@@ -25,6 +25,7 @@ import { ChatActionEvents, QR_CHARGE_PAID } from '../../services/chat-action-eve
 import { FinancesService } from '../../../finances/services/finances.service';
 import { QuotesService } from '../../../quotes/services/quotes.service';
 import { formatAmount } from '../../../../shared/utils/money.util';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
 import type {
   ChatActionOutcome,
   ChatActionProposal,
@@ -155,6 +156,20 @@ export function isOwnUrl(url: string, origin: string): boolean {
 }
 
 /**
+ * El único destino de fuera que se abre desde el chat: WhatsApp, con el
+ * mensaje de la invitación que el doctor manda a mano. Tiene que ser
+ * https://wa.me exacto; cualquier otro link de fuera queda como texto.
+ */
+export function isWhatsappUrl(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && hostname === 'wa.me';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Parte el texto en tramos literales y links propios. Nunca se usa innerHTML:
  * cada tramo se interpola como texto, así que un "<img onerror>" se ve tal cual.
  */
@@ -208,7 +223,7 @@ function expiresAtMs(card: ChatActionCardState): number {
   selector: 'app-chat-widget',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslatePipe, ChatActionCardComponent],
+  imports: [TranslatePipe, ChatActionCardComponent, WhatsappIconComponent],
   templateUrl: './chat-widget.html',
   styleUrl: './chat-widget.scss',
 })
@@ -449,6 +464,10 @@ export class ChatWidgetComponent {
 
   protected isOwnLink(link: ChatLink): boolean {
     return isOwnUrl(link.url, globalThis.location.origin);
+  }
+
+  protected isWhatsappLink(link: ChatLink): boolean {
+    return isWhatsappUrl(link.url);
   }
 
   /** El calendario solo en lo que lleva a una fecha; lo demás abre una pantalla. */

@@ -11,7 +11,7 @@ import {
   replacedFeature,
   TOOL_NAMES,
   TOOL_REQUIREMENTS,
-  toolFeature,
+  toolFeatures,
   toolsAllowedFor,
 } from './toolPermissions';
 
@@ -75,6 +75,15 @@ const DOCTOR_VERIFIED_TOOLS = [
   'get_patient_payments',
   'get_payments_received',
 ];
+/** La historia clínica: identidad comprobada y, además, su propio interruptor. */
+const DOCTOR_CLINICAL_READ_TOOLS = ['get_patient_clinical_record'];
+/** Cambios a la historia clínica y a los datos del paciente: propuestas con los dos interruptores. */
+const DOCTOR_CLINICAL_PROPOSAL_TOOLS = [
+  'propose_medical_history_update',
+  'propose_diagnosis_update',
+  'propose_patient_update',
+  'propose_patient_invite',
+];
 /** Las que cambian datos: solo dejan una propuesta. */
 const DOCTOR_PROPOSAL_TOOLS = [
   'propose_appointment',
@@ -83,12 +92,14 @@ const DOCTOR_PROPOSAL_TOOLS = [
   'propose_qr_charge',
   'propose_treatment_record',
   'propose_quote_change',
+  ...DOCTOR_CLINICAL_PROPOSAL_TOOLS,
 ];
 /** Donde no se puede proponer: en su lugar, solo el link a la pantalla del panel. */
 const DOCTOR_STAND_IN_TOOLS = ['agenda_change_link'];
 const DOCTOR_TOOLS = [
   ...DOCTOR_BASIC_TOOLS,
   ...DOCTOR_VERIFIED_TOOLS,
+  ...DOCTOR_CLINICAL_READ_TOOLS,
   ...DOCTOR_PROPOSAL_TOOLS,
   ...DOCTOR_STAND_IN_TOOLS,
 ];
@@ -204,6 +215,7 @@ describe('toolPermissions', () => {
           ...PUBLIC_TOOLS,
           ...DOCTOR_BASIC_TOOLS,
           ...DOCTOR_VERIFIED_TOOLS,
+          ...DOCTOR_CLINICAL_READ_TOOLS,
           ...DOCTOR_STAND_IN_TOOLS,
         ]),
       );
@@ -227,7 +239,7 @@ describe('toolPermissions', () => {
       }
     });
 
-    it.each(DOCTOR_VERIFIED_TOOLS)(
+    it.each([...DOCTOR_VERIFIED_TOOLS, ...DOCTOR_CLINICAL_READ_TOOLS])(
       'asks for a session or a linked number for %s',
       (name) => {
         const allowed = (assurance: ChannelAssurance) =>
@@ -292,7 +304,34 @@ describe('toolPermissions', () => {
       for (const name of TOOL_NAMES) {
         const proposes = name.startsWith('propose_');
         expect(isProposalTool(name)).toBe(proposes);
-        expect(toolFeature(name)).toBe(proposes ? 'actions' : null);
+        expect(toolFeatures(name).includes('actions')).toBe(proposes);
+      }
+    });
+
+    it('puts the clinical record, to read it or to change it, behind its own switch', () => {
+      const clinical = [
+        ...DOCTOR_CLINICAL_READ_TOOLS,
+        ...DOCTOR_CLINICAL_PROPOSAL_TOOLS,
+      ];
+      for (const name of TOOL_NAMES) {
+        expect(toolFeatures(name).includes('clinical')).toBe(
+          clinical.includes(name),
+        );
+      }
+      for (const name of DOCTOR_CLINICAL_PROPOSAL_TOOLS) {
+        expect(toolFeatures(name as (typeof TOOL_NAMES)[number])).toEqual([
+          'actions',
+          'clinical',
+        ]);
+      }
+    });
+
+    it('never lets the clinical record be read with only the profile number', () => {
+      for (const name of DOCTOR_CLINICAL_READ_TOOLS) {
+        expect(isToolAllowed(doctor, name, WA_PHONE)).toBe(false);
+        expect(isToolAllowed(doctor, name, WA_LINKED)).toBe(true);
+        expect(isToolAllowed(doctor, name, WEB)).toBe(true);
+        expect(isToolAllowed(doctor, name, WEB_PUBLIC)).toBe(false);
       }
     });
 

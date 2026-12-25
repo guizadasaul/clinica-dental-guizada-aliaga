@@ -72,6 +72,46 @@ export interface PlanFixtures {
   crown: { treatmentId: string; itemId: string };
 }
 
+/**
+ * Datos de las propuestas sobre la historia clínica: una paciente sin cuenta
+ * todavía (D), con antecedentes cargados y un diagnóstico vigente de un
+ * catálogo propio. Igual que los del plan, se crean y se borran alrededor de
+ * sus pruebas.
+ */
+export const PATIENT_D = { firstName: 'Dora', lastName: 'Duran' };
+const PATIENT_D_EMAIL = `patient-d${FIXTURE_DOMAIN}`;
+const CLINICAL_CATEGORY_CODE = 'e2e_chatbot_dx';
+export const CLINICAL = {
+  phone: '+59170012399',
+  /** El documento entero nunca sale de la base: al modelo, los 3 últimos dígitos. */
+  dni: '99887766',
+  address: 'Calle Vieja 10',
+  otherDiseases: 'Gastritis crónica E2E',
+  medication: 'Losartán E2E',
+  condition: { code: 'e2e_chatbot_condition', name: 'Condición Asistente E2E' },
+  caries: {
+    code: 'e2e_chatbot_caries',
+    name: 'Caries Asistente E2E',
+    tooth: 16,
+    modifier: 'clase_ii',
+    description: 'Cara oclusal E2E',
+  },
+  gingivitis: {
+    code: 'e2e_chatbot_gingivitis',
+    name: 'Gingivitis Asistente E2E',
+  },
+} as const;
+
+export interface ClinicalFixtures {
+  patientId: string;
+  userId: string;
+  /** El diagnóstico vigente al empezar (versión 1, con la caries). */
+  examId: string;
+  conditionId: string;
+  cariesId: string;
+  gingivitisId: string;
+}
+
 function clinicDay(date: Date): string {
   // America/La_Paz es UTC-4 fijo (sin horario de verano).
   return new Date(date.getTime() - 4 * 60 * 60 * 1000)
@@ -197,11 +237,120 @@ export async function createPlanFixtures(
   };
 }
 
+export async function cleanupClinicalFixtures(
+  prisma: PrismaService,
+): Promise<void> {
+  // Sus antecedentes, su medicación, su diagnóstico y sus invitaciones caen con ella.
+  await prisma.patients.deleteMany({
+    where: { users: { email: PATIENT_D_EMAIL } },
+  });
+  await prisma.users.deleteMany({ where: { email: PATIENT_D_EMAIL } });
+  await prisma.diagnoses.deleteMany({
+    where: { code: { in: [CLINICAL.caries.code, CLINICAL.gingivitis.code] } },
+  });
+  await prisma.diagnosis_categories.deleteMany({
+    where: { code: CLINICAL_CATEGORY_CODE },
+  });
+  await prisma.medical_conditions.deleteMany({
+    where: { code: CLINICAL.condition.code },
+  });
+}
+
+export async function createClinicalFixtures(
+  prisma: PrismaService,
+  doctorId: string,
+): Promise<ClinicalFixtures> {
+  await cleanupClinicalFixtures(prisma);
+  // Sin auth_user_id: una ficha que el doctor cargó y que todavía no tiene cuenta.
+  const user = await prisma.users.create({
+    data: {
+      email: PATIENT_D_EMAIL,
+      display_name: `${PATIENT_D.firstName} ${PATIENT_D.lastName}`,
+      phone: CLINICAL.phone,
+      role: 'patient',
+    },
+  });
+  const patient = await prisma.patients.create({
+    data: {
+      user_id: user.id,
+      first_name: PATIENT_D.firstName,
+      last_name_paternal: PATIENT_D.lastName,
+      document_type: 'ci',
+      dni: CLINICAL.dni,
+      address: CLINICAL.address,
+    },
+  });
+  const condition = await prisma.medical_conditions.create({
+    data: { ...CLINICAL.condition, display_order: 999 },
+  });
+  await prisma.medical_history.create({
+    data: { patient_id: patient.id, other_diseases: CLINICAL.otherDiseases },
+  });
+  await prisma.patient_medications.create({
+    data: { patient_id: patient.id, drug_name: CLINICAL.medication },
+  });
+  const category = await prisma.diagnosis_categories.create({
+    data: {
+      code: CLINICAL_CATEGORY_CODE,
+      name: 'Categoría E2E del asistente (diagnósticos)',
+      display_order: 999,
+    },
+  });
+  const caries = await prisma.diagnoses.create({
+    data: {
+      category_id: category.id,
+      code: CLINICAL.caries.code,
+      name: CLINICAL.caries.name,
+      scope: 'single_tooth',
+      modifier: 'black_class',
+      color: '#dc2626',
+      display_order: 1,
+    },
+  });
+  const gingivitis = await prisma.diagnoses.create({
+    data: {
+      category_id: category.id,
+      code: CLINICAL.gingivitis.code,
+      name: CLINICAL.gingivitis.name,
+      scope: 'multiple_teeth',
+      color: '#0d9488',
+      display_order: 2,
+    },
+  });
+  const exam = await prisma.dental_exams.create({
+    data: {
+      patient_id: patient.id,
+      version: 1,
+      kind: 'diagnosis',
+      recorded_by: doctorId,
+      dental_exam_findings: {
+        create: {
+          diagnosis_id: caries.id,
+          tooth_number: CLINICAL.caries.tooth,
+          tooth_type: 'permanent',
+          modifier_value: CLINICAL.caries.modifier,
+          description: CLINICAL.caries.description,
+        },
+      },
+    },
+  });
+  return {
+    patientId: patient.id,
+    userId: user.id,
+    examId: exam.id,
+    conditionId: condition.id,
+    cariesId: caries.id,
+    gingivitisId: gingivitis.id,
+  };
+}
+
 export async function cleanupChatbotFixtures(
   prisma: PrismaService,
 ): Promise<void> {
-  // Lo que haya quedado de una corrida abortada de las pruebas del plan.
+  // Lo que haya quedado de una corrida abortada de las pruebas del plan y de
+  // la historia clínica.
   await cleanupPlanFixtures(prisma);
+  await cleanupClinicalFixtures(prisma);
   const users = await prisma.users.findMany({
     where: { email: { endsWith: FIXTURE_DOMAIN } },
     select: { id: true },

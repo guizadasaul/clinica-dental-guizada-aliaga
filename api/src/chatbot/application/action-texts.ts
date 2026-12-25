@@ -169,6 +169,56 @@ export const KIND_TEXTS: Record<ChatActionKind, KindTexts> = {
       'Orçamento compartilhado',
     ),
   },
+  medical_history_update: {
+    title: l(
+      'Cambio en sus antecedentes médicos',
+      'Change to their medical history',
+      'Mudança nos antecedentes médicos',
+    ),
+    confirm: l(
+      'Guardar antecedentes',
+      'Save medical history',
+      'Salvar antecedentes',
+    ),
+    done: l(
+      'Antecedentes actualizados',
+      'Medical history updated',
+      'Antecedentes atualizados',
+    ),
+  },
+  diagnosis_update: {
+    title: l(
+      'Cambio en su diagnóstico',
+      'Change to their diagnosis',
+      'Mudança no diagnóstico',
+    ),
+    confirm: l('Guardar diagnóstico', 'Save diagnosis', 'Salvar diagnóstico'),
+    done: l(
+      'Diagnóstico actualizado',
+      'Diagnosis updated',
+      'Diagnóstico atualizado',
+    ),
+  },
+  patient_contact_update: {
+    title: l(
+      'Cambio en los datos del paciente',
+      "Change to the patient's details",
+      'Mudança nos dados do paciente',
+    ),
+    confirm: l('Guardar datos', 'Save details', 'Salvar dados'),
+    done: l('Datos actualizados', 'Details updated', 'Dados atualizados'),
+  },
+  patient_invite_send: {
+    title: l(
+      'Invitación para crear su cuenta',
+      'Invitation to create their account',
+      'Convite para criar a conta',
+    ),
+    confirm: l('Crear invitación', 'Create invitation', 'Criar convite'),
+    done: l('Invitación creada', 'Invitation created', 'Convite criado'),
+    history:
+      'el doctor confirmó y la invitación se creó: por correo ya se envió; por WhatsApp la envía él con el botón que le quedó en la tarjeta',
+  },
 };
 
 /** Etiquetas de las filas de la tarjeta. */
@@ -192,6 +242,60 @@ export const FIELD = {
   total: l('Total', 'Total', 'Total'),
   date: l('Fecha', 'Date', 'Data'),
   more: l('Otros tratamientos', 'Other treatments', 'Outros tratamentos'),
+  phone: l('Teléfono', 'Phone', 'Telefone'),
+  email: l('Correo', 'Email', 'E-mail'),
+  address: l('Dirección', 'Address', 'Endereço'),
+  zona: l('Zona', 'Area', 'Bairro'),
+  ciudad: l('Ciudad', 'City', 'Cidade'),
+  emergencyName: l(
+    'Contacto de emergencia',
+    'Emergency contact',
+    'Contato de emergência',
+  ),
+  emergencyPhone: l(
+    'Teléfono de emergencia',
+    'Emergency phone',
+    'Telefone de emergência',
+  ),
+  emergencyRelationship: l('Parentesco', 'Relationship', 'Parentesco'),
+  sendBy: l('Se envía por', 'Sent by', 'Enviado por'),
+  sendTo: l('A', 'To', 'Para'),
+  adds: l('Se agrega', 'Added', 'Adiciona-se'),
+  removes: l('Se quita', 'Removed', 'Remove-se'),
+  replaces: l('Reemplaza a', 'Replaces', 'Substitui'),
+  medicationAdded: l(
+    'Medicación que se agrega',
+    'Medication added',
+    'Medicação adicionada',
+  ),
+  medicationRemoved: l(
+    'Medicación que se quita',
+    'Medication removed',
+    'Medicação removida',
+  ),
+  otherDiseases: l(
+    'Otras enfermedades (se suma)',
+    'Other conditions (added)',
+    'Outras doenças (soma-se)',
+  ),
+  anesthesia: l(
+    'Reacción a la anestesia',
+    'Reaction to anaesthesia',
+    'Reação à anestesia',
+  ),
+  pregnancy: l('Embarazo', 'Pregnancy', 'Gravidez'),
+};
+
+/** Sí / No / No sabe, como lo muestra la ficha. */
+export const TRI_STATE_LABEL = {
+  yes: l('Sí', 'Yes', 'Sim'),
+  no: l('No', 'No', 'Não'),
+  unknown: l('No sabe', 'Does not know', 'Não sabe'),
+};
+
+export const CHANNEL_LABEL = {
+  email: l('Correo', 'Email', 'E-mail'),
+  whatsapp: l('WhatsApp', 'WhatsApp', 'WhatsApp'),
 };
 
 /** La consecuencia de confirmar, en una línea. */
@@ -276,6 +380,41 @@ export const NOTE = {
     'The patient will see it in their account. They are notified if they have alerts turned on.',
     'O paciente verá na conta dele. É avisado se tiver os avisos ativados.',
   ),
+  restUnchanged: l(
+    'Lo demás queda igual.',
+    'Everything else stays the same.',
+    'O resto fica igual.',
+  ),
+  phoneLogin: l(
+    'Ya tiene cuenta: pasará a entrar con este teléfono.',
+    'They already have an account: they will sign in with this phone from now on.',
+    'Já tem conta: passará a entrar com este telefone.',
+  ),
+  inviteExpires: l(
+    'El link sirve una sola vez y vence en 1 hora. Si tenía una invitación anterior, deja de servir.',
+    'The link works once and expires in 1 hour. Any earlier invitation stops working.',
+    'O link serve uma única vez e expira em 1 hora. Se havia um convite anterior, deixa de valer.',
+  ),
+  inviteByWhatsapp: l(
+    'Al confirmar te queda el botón para abrir WhatsApp con el mensaje escrito: lo envías tú.',
+    'After you confirm you get a button that opens WhatsApp with the message written: you send it.',
+    'Ao confirmar fica o botão para abrir o WhatsApp com a mensagem escrita: você envia.',
+  ),
+  firstDiagnosis: l(
+    'Es su primer diagnóstico.',
+    'This is their first diagnosis.',
+    'É o primeiro diagnóstico.',
+  ),
+  diagnosisVersion: l(
+    'Se guarda como una corrección: la versión anterior queda en el historial.',
+    'It is saved as a correction: the previous version stays in the history.',
+    'É salvo como correção: a versão anterior fica no histórico.',
+  ),
+  newMedicalHistory: l(
+    'Todavía no tenía antecedentes cargados: se crean con esto.',
+    'They had no medical history yet: it is created with this.',
+    'Ainda não tinha antecedentes: são criados com isto.',
+  ),
 };
 
 /** Las caras de una pieza, como las dice el doctor. */
@@ -299,6 +438,29 @@ export const PHRASE = {
       `El presupuesto decía ${from}: pasa a ${to}.`,
       `The quote said ${from}: it becomes ${to}.`,
       `O orçamento dizia ${from}: passa a ${to}.`,
+    ),
+  lastPeriod: (date: string): Localized =>
+    l(
+      `última menstruación el ${date}`,
+      `last period on ${date}`,
+      `última menstruação em ${date}`,
+    ),
+  noLongerPregnant: l(
+    'ya no: se quita la fecha',
+    'no longer: the date is removed',
+    'não mais: a data é removida',
+  ),
+  inviteSentTo: (destination: string): Localized =>
+    l(
+      `enviada por correo a ${destination}`,
+      `emailed to ${destination}`,
+      `enviado por e-mail para ${destination}`,
+    ),
+  inviteViaWhatsapp: (name: string): Localized =>
+    l(
+      `toca «Abrir WhatsApp» para enviársela a ${name}`,
+      `tap "Open WhatsApp" to send it to ${name}`,
+      `toque em «Abrir WhatsApp» para enviar a ${name}`,
     ),
   quoteTotalChanges: (from: string, to: string): Localized =>
     l(
@@ -350,6 +512,7 @@ export const LINK = {
   finances: l('Abrir Finanzas', 'Open Finances', 'Abrir Finanças'),
   receipts: l('Ver los recibos', 'See the receipts', 'Ver os recibos'),
   profile: l('Abrir mi perfil', 'Open my profile', 'Abrir meu perfil'),
+  openWhatsapp: l('Abrir WhatsApp', 'Open WhatsApp', 'Abrir WhatsApp'),
 };
 
 /** Lo que dice la tarjeta según cómo terminó. */

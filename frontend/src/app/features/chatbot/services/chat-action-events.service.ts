@@ -47,6 +47,25 @@ export function changesTreatments(kind: string): boolean {
   return kind === 'treatment_record';
 }
 
+/** El diagnóstico de un paciente: cada cambio guarda una versión nueva. */
+export function changesDiagnosis(kind: string): boolean {
+  return kind === 'diagnosis_update';
+}
+
+/** Sus datos de contacto: teléfono, correo, dirección, contacto de emergencia. */
+export function changesPatientContact(kind: string): boolean {
+  return kind === 'patient_contact_update';
+}
+
+/**
+ * Las que cambian lo que muestra la ficha de un paciente: sus antecedentes
+ * médicos, su diagnóstico y sus datos de contacto. Mandarle la invitación no
+ * cambia nada de lo que se ve.
+ */
+export function changesClinicalRecord(kind: string): boolean {
+  return kind === 'medical_history_update' || changesDiagnosis(kind) || changesPatientContact(kind);
+}
+
 /**
  * Para el constructor de una pantalla: llama a `refresh` cada vez que el
  * asistente termina una acción de las que le importan, hasta que la pantalla

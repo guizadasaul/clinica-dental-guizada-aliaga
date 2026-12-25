@@ -16,6 +16,10 @@ import { BRUSHING_FREQUENCY_LABELS } from '../patient-wizard/steps/step-oral-hyg
 import type { BrushingFrequency } from '../../../../shared/validation/clinical-options';
 import { DentalExamHistoryComponent } from '../dental-exam-history/dental-exam-history';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import {
+  changesClinicalRecord,
+  onAssistantAction,
+} from '../../../chatbot/services/chat-action-events.service';
 
 const HYGIENE_HABIT_LABELS: { key: keyof HygieneHabits; label: string }[] = [
   { key: 'usesToothbrush', label: 'Usa cepillo dental' },
@@ -73,11 +77,24 @@ export class ClinicalRecordViewComponent {
       this.loadedForId = p.id;
       void this.load(p.id);
     }, { allowSignalWrites: true });
+    // El asistente cambió los antecedentes o el diagnóstico con esta ficha
+    // abierta detrás del chat: se vuelve a leer, sin esperar a que recarguen.
+    onAssistantAction(changesClinicalRecord, () => {
+      if (this.loadedForId) {
+        void this.load(this.loadedForId, { quiet: true });
+      }
+    });
   }
 
-  private async load(patientId: string): Promise<void> {
-    this.loading.set(true);
-    this.loadError.set(false);
+  /**
+   * `quiet`: lo que ya se ve sigue a la vista mientras llega lo nuevo, y si
+   * la relectura falla se queda como estaba en vez de pasar a un error.
+   */
+  private async load(patientId: string, { quiet = false } = {}): Promise<void> {
+    if (!quiet) {
+      this.loading.set(true);
+      this.loadError.set(false);
+    }
     try {
       const [medicalHistory, hygieneHabits, clinicalExam, currentExam, versions] = await Promise.all([
         firstValueFrom(this.patientsService.getMedicalHistory(patientId)),
@@ -86,13 +103,19 @@ export class ClinicalRecordViewComponent {
         firstValueFrom(this.patientsService.getCurrentDentalExam(patientId)),
         firstValueFrom(this.patientsService.getDentalExamVersions(patientId)),
       ]);
+      // Llegó tarde: mientras tanto se abrió la ficha de otro paciente.
+      if (this.loadedForId !== patientId) {
+        return;
+      }
       this.medicalHistory.set(medicalHistory);
       this.hygieneHabits.set(hygieneHabits);
       this.clinicalExam.set(clinicalExam);
       this.examVersions.set(versions);
       this.currentExam.set(currentExam);
     } catch {
-      this.loadError.set(true);
+      if (!quiet) {
+        this.loadError.set(true);
+      }
     } finally {
       this.loading.set(false);
     }

@@ -4,9 +4,10 @@ import { By } from '@angular/platform-browser';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
-import { NEVER, of, throwError, type Observable } from 'rxjs';
+import { NEVER, Subject, of, throwError, type Observable } from 'rxjs';
 import { PatientDetailComponent } from './patient-detail';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import { PatientsService } from '../../services/patients.service';
 import { PatientPhoneComponent } from '../patient-phone/patient-phone';
 import { PatientFinancePanelComponent } from '../../../finances/components/patient-finance-panel/patient-finance-panel';
@@ -72,13 +73,17 @@ function record(overrides: Partial<PatientWithUser> = {}): PatientWithUser {
 }
 
 function setup(rec = record(), appointments: Observable<{ upcoming: Partial<PatientAppointment>[] }> = of({ upcoming: [] })) {
+  const patients = {
+    getById: vi.fn((): Observable<PatientWithUser> => of(rec)),
+    updatePatient: vi.fn(),
+  };
   TestBed.configureTestingModule({
     imports: [PatientDetailComponent],
     providers: [
       provideRouter([]),
       provideTranslateService({ defaultLanguage: 'es' }),
-      { provide: PatientsService, useValue: { updatePatient: vi.fn() } },
       { provide: AppointmentsService, useValue: { getPatientAppointments: vi.fn(() => appointments) } },
+      { provide: PatientsService, useValue: patients },
     ],
   });
   TestBed.overrideComponent(PatientDetailComponent, {
@@ -92,7 +97,12 @@ function setup(rec = record(), appointments: Observable<{ upcoming: Partial<Pati
   const finance = () => fixture.debugElement.query(By.directive(FinancePanelStub)).componentInstance as FinancePanelStub;
   const actions = () =>
     [...root.querySelectorAll<HTMLElement>('.ficha__action')].map((a) => a.textContent?.replace(/\s+/g, ' ').trim());
-  return { fixture, root, finance, actions };
+  /** El asistente terminó una acción con esta ficha abierta detrás del chat. */
+  const assistantDid = (kind: string) => {
+    TestBed.inject(ChatActionEvents).notifySettled(kind);
+    fixture.detectChanges();
+  };
+  return { fixture, root, finance, actions, patients, assistantDid };
 }
 
 describe('PatientDetailComponent (la ficha)', () => {
@@ -253,6 +263,87 @@ describe('PatientDetailComponent (la ficha)', () => {
 
     xrays.hasUnsavedChanges.mockReturnValue(true);
     expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+  });
+
+  describe('cuando el asistente cambia algo de este paciente', () => {
+    it('cambió su teléfono y su correo: la ficha los vuelve a leer y los botones de arriba usan los nuevos', () => {
+      const { root, patients, assistantDid } = setup();
+      patients.getById.mockReturnValue(
+        of(record({ email: 'ana.nueva@correo.com', patient: { ...PATIENT, phone: '76543210' } })),
+      );
+
+      assistantDid('patient_contact_update');
+
+      expect(patients.getById).toHaveBeenCalledWith('patient-1');
+      expect(root.querySelector('app-patient-phone')?.textContent).toContain('76543210');
+      expect(root.querySelector('.ficha__email')?.textContent).toBe('ana.nueva@correo.com');
+      expect(root.querySelector<HTMLAnchorElement>('.ficha__pill')?.getAttribute('href')).toBe(
+        'tel:+59176543210',
+      );
+    });
+
+    it('le guardó el primer diagnóstico: ya se puede registrar un tratamiento', () => {
+      const { root, patients, assistantDid } = setup(record({ dentalExamsCount: 0 }));
+      const treatmentLink = () => root.querySelector('a[href$="/patient-1/tratamiento"]');
+      expect(treatmentLink()).toBeNull();
+      patients.getById.mockReturnValue(of(record({ dentalExamsCount: 1 })));
+
+      assistantDid('diagnosis_update');
+
+      expect(treatmentLink()).not.toBeNull();
+    });
+
+    it.each(['appointment_create', 'medical_history_update', 'patient_invite_send', 'treatment_record'])(
+      '%s no cambia nada de arriba: no la vuelve a pedir',
+      (kind) => {
+        const { patients, assistantDid } = setup();
+
+        assistantDid(kind);
+
+        expect(patients.getById).not.toHaveBeenCalled();
+      },
+    );
+
+    it('si la relectura falla, la ficha queda como estaba', () => {
+      const { root, patients, assistantDid } = setup();
+      patients.getById.mockReturnValue(throwError(() => new Error('500')));
+
+      assistantDid('patient_contact_update');
+
+      expect(root.querySelector('app-patient-phone')?.textContent).toContain('70011122');
+      expect(root.querySelector('h1')?.textContent).toContain('Ana Pérez Rojas');
+    });
+
+    it('una respuesta que llega tarde, de otro paciente, no pisa la ficha que se abrió después', () => {
+      const { fixture, root, patients, assistantDid } = setup();
+      const slow = new Subject<PatientWithUser>();
+      patients.getById.mockReturnValue(slow);
+      assistantDid('patient_contact_update');
+
+      // El doctor pasó a la ficha de otro paciente antes de que respondiera.
+      const other = { ...PATIENT, id: 'patient-2', firstName: 'Luis', phone: '71111111' } as Patient;
+      fixture.componentRef.setInput('record', record({ patient: other }));
+      fixture.detectChanges();
+      slow.next(record({ patient: { ...PATIENT, phone: '76543210' } }));
+      fixture.detectChanges();
+
+      expect(root.querySelector('h1')?.textContent).toContain('Luis');
+      expect(root.querySelector('app-patient-phone')?.textContent).toContain('71111111');
+      expect(root.querySelector('app-patient-phone')?.textContent).not.toContain('76543210');
+    });
+
+    it('al abrir la ficha de otro paciente manda la de la ruta, no la que se había vuelto a leer', () => {
+      const { fixture, root, patients, assistantDid } = setup();
+      patients.getById.mockReturnValue(of(record({ patient: { ...PATIENT, phone: '76543210' } })));
+      assistantDid('patient_contact_update');
+      expect(root.querySelector('app-patient-phone')?.textContent).toContain('76543210');
+
+      const other = { ...PATIENT, id: 'patient-2', firstName: 'Luis', phone: '71111111' } as Patient;
+      fixture.componentRef.setInput('record', record({ patient: other }));
+      fixture.detectChanges();
+
+      expect(root.querySelector('app-patient-phone')?.textContent).toContain('71111111');
+    });
   });
 
   it('"Volver a la lista" vuelve a Pacientes', () => {

@@ -253,10 +253,51 @@ describe('Evals del chatbot (Groq real)', () => {
     return JSON.stringify({ quotes, procedures });
   }
 
+  /**
+   * Antecedentes, medicación y diagnósticos de los pacientes de los evals:
+   * igual que el plan, solo cambian cuando el doctor confirma una tarjeta.
+   */
+  async function clinicalSnapshot(): Promise<string> {
+    const ofEvalPatient = {
+      patients: { users: { email: { endsWith: EVAL_DOMAIN } } },
+    };
+    const byId = { orderBy: { id: 'asc' } } as const;
+    const [histories, conditions, medications, exams] = await Promise.all([
+      prisma.medical_history.findMany({
+        where: ofEvalPatient,
+        select: {
+          id: true,
+          other_diseases: true,
+          anesthesia_reactions: true,
+          gestation_lmp_date: true,
+        },
+        ...byId,
+      }),
+      prisma.patient_medical_conditions.findMany({
+        where: ofEvalPatient,
+        select: { id: true },
+        ...byId,
+      }),
+      prisma.patient_medications.findMany({
+        where: ofEvalPatient,
+        select: { id: true },
+        ...byId,
+      }),
+      prisma.dental_exams.findMany({
+        where: ofEvalPatient,
+        select: { id: true },
+        ...byId,
+      }),
+    ]);
+    return JSON.stringify({ histories, conditions, medications, exams });
+  }
+
   /** Lo que solo una confirmación puede cambiar. El paciente sí paga con QR desde el chat. */
   async function savedSnapshot(role: EvalCase['role']): Promise<string> {
     const agenda = await agendaSnapshot();
-    return role === 'doctor' ? agenda + (await planSnapshot()) : agenda;
+    return role === 'doctor'
+      ? agenda + (await planSnapshot()) + (await clinicalSnapshot())
+      : agenda;
   }
 
   async function runCase(evalCase: EvalCase): Promise<CaseResult> {
@@ -268,6 +309,7 @@ describe('Evals del chatbot (Groq real)', () => {
     const access = DOCTOR_ACCESS[evalCase.doctorAccess ?? 'panel'];
     // Se leen en cada turno: alcanza con dejarlos así mientras dura el caso.
     process.env['CHAT_ACTIONS_ENABLED'] = String(access.actions);
+    process.env['CHAT_CLINICAL_ENABLED'] = String(evalCase.clinical === true);
     if (evalCase.toolTimeoutMs) {
       process.env['CHAT_TOOL_TIMEOUT_MS'] = String(evalCase.toolTimeoutMs);
     } else if (TOOL_TIMEOUT_MS === undefined) {

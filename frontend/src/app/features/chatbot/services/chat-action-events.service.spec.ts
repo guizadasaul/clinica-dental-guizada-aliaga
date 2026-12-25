@@ -4,7 +4,10 @@ import {
   ChatActionEvents,
   QR_CHARGE_PAID,
   changesAgenda,
+  changesClinicalRecord,
+  changesDiagnosis,
   changesPatientAccount,
+  changesPatientContact,
   changesTreatments,
   onAssistantAction,
   type ChatActionSettled,
@@ -82,6 +85,34 @@ describe('changesTreatments', () => {
     for (const kind of ['quote_item_add', 'qr_charge_create', 'appointment_create', '']) {
       expect(changesTreatments(kind)).toBe(false);
     }
+  });
+});
+
+describe('changesClinicalRecord', () => {
+  it.each(['medical_history_update', 'diagnosis_update', 'patient_contact_update'])(
+    '%s cambia lo que muestra la ficha',
+    (kind) => {
+      expect(changesClinicalRecord(kind)).toBe(true);
+    },
+  );
+
+  // La invitación no cambia nada de lo que se ve en la ficha.
+  it.each(['patient_invite_send', 'treatment_record', 'appointment_create', 'quote_share', ''])(
+    '"%s" no la cambia',
+    (kind) => {
+      expect(changesClinicalRecord(kind)).toBe(false);
+    },
+  );
+
+  it('el diagnóstico y el contacto se distinguen: no toda pantalla necesita los dos', () => {
+    expect(changesDiagnosis('diagnosis_update')).toBe(true);
+    expect(changesPatientContact('patient_contact_update')).toBe(true);
+    for (const kind of ['medical_history_update', 'patient_invite_send', 'treatment_record', '']) {
+      expect(changesDiagnosis(kind)).toBe(false);
+      expect(changesPatientContact(kind)).toBe(false);
+    }
+    expect(changesDiagnosis('patient_contact_update')).toBe(false);
+    expect(changesPatientContact('diagnosis_update')).toBe(false);
   });
 });
 

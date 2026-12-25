@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { ClinicalRecordViewComponent } from './clinical-record-view';
 import { PatientsService } from '../../services/patients.service';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import type { Patient } from '../../models/patient.model';
 import type { DentalExam, DentalExamFinding, DentalExamVersionSummary } from '../../models/dental-exam.model';
 
@@ -309,5 +310,99 @@ describe('ClinicalRecordViewComponent — ficha', () => {
     (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('app-page-header button')!.click();
 
     expect(closed).toBe(1);
+  });
+});
+
+describe('ClinicalRecordViewComponent — cuando el asistente cambia la ficha', () => {
+  const HISTORY = {
+    id: 'mh-1',
+    patientId: 'patient-1',
+    conditions: [],
+    otherDiseases: null,
+    gestationLmpDate: null,
+    gestationTrimester: null,
+    anesthesiaReactions: null,
+    medications: [],
+    updatedAt: '2026-09-01T00:00:00Z',
+  };
+
+  function setupLive() {
+    const patients = {
+      getMedicalHistory: vi.fn(() => of<object | null>(HISTORY)),
+      getHygieneHabits: vi.fn(() => of(null)),
+      getLatestClinicalExam: vi.fn(() => of(null)),
+      getCurrentDentalExam: vi.fn(() => of<DentalExam | null>(null)),
+      getDentalExamVersions: vi.fn(() => of<DentalExamVersionSummary[]>([])),
+      getDentalExam: vi.fn(),
+    };
+    TestBed.configureTestingModule({
+      imports: [ClinicalRecordViewComponent],
+      providers: [{ provide: PatientsService, useValue: patients }],
+    });
+    const fixture = TestBed.createComponent(ClinicalRecordViewComponent);
+    fixture.componentRef.setInput('patient', PATIENT);
+    const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const notify = (kind: string) => TestBed.inject(ChatActionEvents).notifySettled(kind);
+    return { fixture, patients, text, notify };
+  }
+
+  it.each(['medical_history_update', 'diagnosis_update', 'patient_contact_update'])(
+    '%s: vuelve a leer la historia clínica y muestra lo nuevo',
+    async (kind) => {
+      const { fixture, patients, text, notify } = setupLive();
+      await settle(fixture);
+      expect(text()).not.toContain('Alergia a la penicilina');
+
+      patients.getMedicalHistory.mockReturnValue(
+        of({ ...HISTORY, otherDiseases: 'Alergia a la penicilina' }),
+      );
+      patients.getCurrentDentalExam.mockReturnValue(of(CURRENT));
+      patients.getDentalExamVersions.mockReturnValue(of(VERSIONS));
+      notify(kind);
+      await settle(fixture);
+
+      expect(patients.getMedicalHistory).toHaveBeenCalledTimes(2);
+      expect(text()).toContain('Alergia a la penicilina');
+      expect((fixture.nativeElement as HTMLElement).querySelectorAll('.exam-history__item')).toHaveLength(2);
+    },
+  );
+
+  it.each(['appointment_create', 'treatment_record', 'patient_invite_send'])(
+    '%s no la toca: no vuelve a pedir nada',
+    async (kind) => {
+      const { fixture, patients, notify } = setupLive();
+      await settle(fixture);
+
+      notify(kind);
+      await settle(fixture);
+
+      expect(patients.getMedicalHistory).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('mientras llega lo nuevo sigue a la vista lo que ya había, sin volver a «cargando»', async () => {
+    const { fixture, patients, text, notify } = setupLive();
+    patients.getMedicalHistory.mockReturnValue(of({ ...HISTORY, otherDiseases: 'Asma leve' }));
+    await settle(fixture);
+
+    patients.getMedicalHistory.mockReturnValue(NEVER);
+    notify('medical_history_update');
+    fixture.detectChanges();
+
+    expect(text()).toContain('Asma leve');
+    expect(text()).not.toContain('Cargando');
+  });
+
+  it('si la relectura falla, queda lo que ya se veía y no un error', async () => {
+    const { fixture, patients, text, notify } = setupLive();
+    patients.getMedicalHistory.mockReturnValue(of({ ...HISTORY, otherDiseases: 'Asma leve' }));
+    await settle(fixture);
+
+    patients.getMedicalHistory.mockReturnValue(throwError(() => new Error('500')));
+    notify('medical_history_update');
+    await settle(fixture);
+
+    expect(text()).toContain('Asma leve');
+    expect(text()).not.toContain('No se pudo cargar la historia clínica');
   });
 });

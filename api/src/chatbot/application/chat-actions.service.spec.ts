@@ -116,6 +116,7 @@ describe('ChatActionsService', () => {
   beforeEach(() => {
     jest.useFakeTimers({ now: NOW });
     process.env = { ...originalEnv, CHAT_ACTIONS_ENABLED: 'true' };
+    delete process.env['CHAT_CLINICAL_ENABLED'];
     delete process.env['CHAT_ACTION_TTL_MINUTES'];
     delete process.env['CHAT_ACTION_RETENTION_DAYS'];
     logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
@@ -879,6 +880,90 @@ describe('ChatActionsService', () => {
       delete process.env['CHAT_ACTIONS_ENABLED'];
 
       await expect(service.listPending(doctor)).resolves.toEqual([]);
+    });
+  });
+
+  describe('un tipo de acción con su propio interruptor (la historia clínica)', () => {
+    let clinical: typeof handler;
+    const clinicalProposal = () =>
+      proposal({ kind: 'medical_history_update', payload: { patientId: 'p' } });
+
+    beforeEach(() => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+      clinical = {
+        kind: 'medical_history_update',
+        requires: 'clinical',
+        execute: jest.fn().mockResolvedValue({ ref: 'p-ana', links: [] }),
+        manualLink: jest.fn().mockReturnValue(MANUAL_LINK),
+      };
+      service = new ChatActionsService(
+        repo,
+        [handler, clinical],
+        new ChatAuditLogger(),
+      );
+    });
+
+    it('con los dos interruptores encendidos se propone y se confirma', async () => {
+      const card = await propose(clinicalProposal());
+
+      await expect(
+        service.confirm(doctor, card.actionId),
+      ).resolves.toMatchObject({ status: 'done' });
+      expect(clinical.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('con el suyo apagado no se propone, aunque las acciones estén encendidas', async () => {
+      delete process.env['CHAT_CLINICAL_ENABLED'];
+
+      await expect(
+        service.propose(doctorActor, WEB_SESSION, clinicalProposal()),
+      ).resolves.toBe(PROPOSAL_UNAVAILABLE);
+      expect(repo.actions).toEqual([]);
+    });
+
+    it('apagarlo no frena las demás acciones', async () => {
+      delete process.env['CHAT_CLINICAL_ENABLED'];
+
+      const card = await propose();
+
+      await expect(
+        service.confirm(doctor, card.actionId),
+      ).resolves.toMatchObject({ status: 'done' });
+    });
+
+    it('si se apaga con la tarjeta a la vista, esa tarjeta ya no se ejecuta (503) y sigue sin guardar nada', async () => {
+      const card = await propose(clinicalProposal());
+      delete process.env['CHAT_CLINICAL_ENABLED'];
+
+      await expect(
+        service.confirm(doctor, card.actionId),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(clinical.execute).not.toHaveBeenCalled();
+      expect(repo.actions[0].status).toBe('pending');
+    });
+
+    it('apagado, el chat no vuelve a mostrar esas tarjetas, y sí las otras', async () => {
+      const agenda = await propose();
+      advance(MINUTE_MS);
+      const record = await propose(clinicalProposal());
+
+      await expect(service.listPending(doctor)).resolves.toEqual([
+        agenda,
+        record,
+      ]);
+
+      delete process.env['CHAT_CLINICAL_ENABLED'];
+
+      await expect(service.listPending(doctor)).resolves.toEqual([agenda]);
+    });
+
+    it('apagado, igual se puede descartar', async () => {
+      const card = await propose(clinicalProposal());
+      delete process.env['CHAT_CLINICAL_ENABLED'];
+
+      await expect(
+        service.discard(doctor, card.actionId),
+      ).resolves.toMatchObject({ status: 'discarded' });
     });
   });
 

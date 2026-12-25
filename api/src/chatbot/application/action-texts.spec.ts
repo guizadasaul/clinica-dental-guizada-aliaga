@@ -136,15 +136,19 @@ describe('textos de las tarjetas de propuesta', () => {
     expect(minutesLabel(45)).toBe('45 min');
   });
 
-  // «Guardada» se leería como un pago recibido: solo el QR cambia la frase.
-  it('solo el cobro con QR le cuenta al modelo otra cosa que «guardada»', () => {
+  // «Guardada» se leería como un pago recibido, o como una invitación ya
+  // enviada cuando por WhatsApp todavía la tiene que mandar él.
+  it('solo el cobro con QR y la invitación le cuentan al modelo otra cosa que «guardada»', () => {
     const withHistory = CHAT_ACTION_KINDS.filter(
       (kind) => KIND_TEXTS[kind].history,
     );
 
-    expect(withHistory).toEqual(['qr_charge_create']);
+    expect(withHistory).toEqual(['qr_charge_create', 'patient_invite_send']);
     expect(KIND_TEXTS.qr_charge_create.history).toContain(
       'el pago NO está confirmado todavía',
+    );
+    expect(KIND_TEXTS.patient_invite_send.history).toContain(
+      'por WhatsApp la envía él',
     );
   });
 

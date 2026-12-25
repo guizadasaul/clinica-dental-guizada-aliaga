@@ -61,6 +61,12 @@ export const TOOL_PERMISSIONS = {
   propose_treatment_record: ODONTOLOGIST_ONLY,
   propose_quote_change: ODONTOLOGIST_ONLY,
   agenda_change_link: ODONTOLOGIST_ONLY,
+  // Historia clínica y datos del paciente: con su propio interruptor.
+  get_patient_clinical_record: ODONTOLOGIST_ONLY,
+  propose_medical_history_update: ODONTOLOGIST_ONLY,
+  propose_diagnosis_update: ODONTOLOGIST_ONLY,
+  propose_patient_update: ODONTOLOGIST_ONLY,
+  propose_patient_invite: ODONTOLOGIST_ONLY,
 
   get_clinic_operational_report: ADMIN_ONLY,
   get_clinic_financial_report: ADMIN_ONLY,
@@ -77,8 +83,12 @@ export function isKnownToolName(name: string): name is ToolName {
   return Object.hasOwn(TOOL_PERMISSIONS, name);
 }
 
-/** Funciones que se encienden por entorno (apagadas si no se definen). */
-export type ToolFeature = 'actions';
+/**
+ * Funciones que se encienden por entorno (apagadas si no se definen).
+ * `actions`: proponer cambios con una tarjeta. `clinical`: la historia
+ * clínica y los datos del paciente, que llegan al proveedor del modelo.
+ */
+export type ToolFeature = 'actions' | 'clinical';
 
 /**
  * Además del rol, por dónde llega el turno y con qué certeza se sabe quién
@@ -87,7 +97,8 @@ export type ToolFeature = 'actions';
 export interface ToolRequirement {
   readonly channels: readonly ChatChannel[];
   readonly minAssurance: ChannelAssurance;
-  readonly feature?: ToolFeature;
+  /** Los interruptores que necesita encendidos: si falta uno, no existe. */
+  readonly features?: readonly ToolFeature[];
   /** true si no devuelve datos sino que deja una propuesta para confirmar. */
   readonly proposes?: boolean;
   /**
@@ -117,8 +128,18 @@ const VERIFIED: ToolRequirement = {
 const PROPOSAL: ToolRequirement = {
   channels: [ChatChannel.WEB],
   minAssurance: 'session',
-  feature: 'actions',
+  features: ['actions'],
   proposes: true,
+};
+/**
+ * Leer la historia clínica de un paciente: como VERIFIED (nunca con el número
+ * del perfil), y además con el interruptor propio.
+ */
+const CLINICAL: ToolRequirement = { ...VERIFIED, features: ['clinical'] };
+/** Cambiar la historia clínica o los datos de un paciente: una propuesta, con los dos interruptores. */
+const CLINICAL_PROPOSAL: ToolRequirement = {
+  ...PROPOSAL,
+  features: ['actions', 'clinical'],
 };
 
 /**
@@ -176,6 +197,11 @@ export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
   propose_treatment_record: PROPOSAL,
   propose_quote_change: PROPOSAL,
   agenda_change_link: INSTEAD_OF_PROPOSAL,
+  get_patient_clinical_record: CLINICAL,
+  propose_medical_history_update: CLINICAL_PROPOSAL,
+  propose_diagnosis_update: CLINICAL_PROPOSAL,
+  propose_patient_update: CLINICAL_PROPOSAL,
+  propose_patient_invite: CLINICAL_PROPOSAL,
 
   get_clinic_operational_report: BY_ROLE,
   get_clinic_financial_report: BY_ROLE,
@@ -183,9 +209,9 @@ export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
   get_top_treatments: BY_ROLE,
 };
 
-/** La función de entorno que la herramienta necesita encendida, o null. */
-export function toolFeature(toolName: ToolName): ToolFeature | null {
-  return TOOL_REQUIREMENTS[toolName].feature ?? null;
+/** Las funciones de entorno que la herramienta necesita encendidas. */
+export function toolFeatures(toolName: ToolName): readonly ToolFeature[] {
+  return TOOL_REQUIREMENTS[toolName].features ?? [];
 }
 
 /** La función cuyas propuestas reemplaza donde no las hay, o null. */

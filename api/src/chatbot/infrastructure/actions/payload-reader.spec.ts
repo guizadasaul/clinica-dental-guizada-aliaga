@@ -132,4 +132,81 @@ describe('PayloadReader', () => {
       expect(() => read(r)).toThrow(InvalidActionPayloadError);
     });
   });
+
+  describe('datos anidados y valores de una lista cerrada', () => {
+    const nested = reader({
+      changes: { phone: '+59171234567', zona: '' },
+      previous: { phone: null },
+      findings: [{ diagnosisCode: 'endodoncia', toothNumbers: [21] }, {}],
+      channel: 'email',
+      teeth: [16],
+    });
+
+    it('un objeto anidado se lee con las mismas comprobaciones', () => {
+      const changes = nested.object('changes');
+
+      expect(changes.keys()).toEqual(['phone', 'zona']);
+      expect(changes.string('phone')).toBe('+59171234567');
+      expect(() => changes.string('zona')).toThrow(InvalidActionPayloadError);
+      expect(() => changes.string('zona')).toThrow('appointment_create');
+    });
+
+    it('una lista de objetos da un lector por cada uno', () => {
+      const [first, second] = nested.objects('findings');
+
+      expect(first.string('diagnosisCode')).toBe('endodoncia');
+      expect(first.optionalIntegers('toothNumbers')).toEqual([21]);
+      expect(second.optionalIntegers('toothNumbers')).toBeUndefined();
+      expect(() => second.string('diagnosisCode')).toThrow(
+        InvalidActionPayloadError,
+      );
+    });
+
+    it('un dato de la ficha puede ser null o estar vacío, pero tiene que estar', () => {
+      expect(nested.object('previous').nullableText('phone')).toBeNull();
+      expect(nested.object('changes').nullableText('zona')).toBe('');
+      expect(() => nested.object('previous').nullableText('zona')).toThrow(
+        InvalidActionPayloadError,
+      );
+    });
+
+    it('un valor de una lista cerrada vuelve con su tipo', () => {
+      expect(nested.oneOf('channel', ['email', 'whatsapp'])).toBe('email');
+      expect(nested.optionalOneOf('channel', ['email'])).toBe('email');
+      expect(nested.optionalOneOf('missing', ['email'])).toBeUndefined();
+    });
+
+    it.each([
+      ['un objeto que falta', (r: PayloadReader) => r.object('missing')],
+      ['un objeto que es una lista', (r: PayloadReader) => r.object('teeth')],
+      ['un objeto que es texto', (r: PayloadReader) => r.object('channel')],
+      ['una lista de objetos que falta', (r: PayloadReader) => r.objects('x')],
+      [
+        'una lista de objetos con otra cosa adentro',
+        (r: PayloadReader) => r.objects('teeth'),
+      ],
+      [
+        'una lista de objetos que es un objeto',
+        (r: PayloadReader) => r.objects('changes'),
+      ],
+      [
+        'un valor fuera de la lista cerrada',
+        (r: PayloadReader) => r.oneOf('channel', ['whatsapp']),
+      ],
+      [
+        'un opcional fuera de la lista cerrada',
+        (r: PayloadReader) => r.optionalOneOf('channel', ['whatsapp']),
+      ],
+      [
+        'piezas opcionales con otro tipo',
+        (r: PayloadReader) => r.optionalIntegers('channel'),
+      ],
+      [
+        'un número donde iba un dato de la ficha',
+        (r: PayloadReader) => r.nullableText('teeth'),
+      ],
+    ])('corta la ejecución ante %s', (_case, read) => {
+      expect(() => read(nested)).toThrow(InvalidActionPayloadError);
+    });
+  });
 });

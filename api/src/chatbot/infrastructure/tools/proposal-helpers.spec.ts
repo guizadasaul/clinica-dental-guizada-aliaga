@@ -21,6 +21,7 @@ import {
   instantOf,
   isOnStep,
   line,
+  namedLike,
   nameMatches,
   splitTeeth,
   plusMinutes,
@@ -353,6 +354,35 @@ describe('piezas comunes de las propuestas', () => {
         dictatedTeeth(undefined, 'limpieza', 'Limpieza dental'),
       ).toBeUndefined();
       expect(dictatedTeeth([], 'endodoncia molar', 'Endodoncia')).toEqual([]);
+    });
+  });
+
+  describe('namedLike', () => {
+    const names = [
+      'Endodoncia',
+      'Endodoncia con pigmentación',
+      'Caries de primer grado',
+      'Caries de segundo grado',
+    ];
+    const like = (query: string) => namedLike(names, (name) => name, query);
+
+    it('el que se llama exactamente así gana a los que solo lo contienen', () => {
+      expect(like('endodoncia')).toEqual(['Endodoncia']);
+      expect(like('ENDODONCIA con pigmentacion')).toEqual([
+        'Endodoncia con pigmentación',
+      ]);
+    });
+
+    it('sin uno exacto, devuelve los que contienen cada palabra', () => {
+      expect(like('caries')).toEqual([
+        'Caries de primer grado',
+        'Caries de segundo grado',
+      ]);
+      expect(like('caries segundo')).toEqual(['Caries de segundo grado']);
+    });
+
+    it('si ninguno coincide, ninguno', () => {
+      expect(like('bruxismo')).toEqual([]);
     });
   });
 

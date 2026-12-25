@@ -43,6 +43,7 @@ describe('ToolRegistry', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
     delete process.env['CHAT_ACTIONS_ENABLED'];
+    delete process.env['CHAT_CLINICAL_ENABLED'];
   });
 
   afterEach(() => {
@@ -156,6 +157,66 @@ describe('ToolRegistry', () => {
     it('las consultas no dependen del interruptor', () => {
       expect(isToolEnabled('get_my_agenda', WEB_SESSION)).toBe(true);
       expect(isToolEnabled('get_patient_payments', WEB_SESSION)).toBe(true);
+    });
+  });
+
+  describe('la historia clínica', () => {
+    const READ = 'get_patient_clinical_record';
+    const CHANGES = [
+      'propose_diagnosis_update',
+      'propose_medical_history_update',
+      'propose_patient_invite',
+      'propose_patient_update',
+    ];
+    const names = (actor: ChatActor, context: typeof WEB_SESSION) =>
+      sortedNames(registry.forActor(actor, context));
+
+    it('con su interruptor apagado nadie la tiene, aunque las acciones estén encendidas', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const offered = names(doctor, WEB_SESSION);
+      expect(offered).not.toContain(READ);
+      for (const name of CHANGES) {
+        expect(offered).not.toContain(name);
+      }
+    });
+
+    it('encendida, el doctor la lee en el panel y con el número vinculado, nunca con el del perfil', () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      expect(names(doctor, WEB_SESSION)).toContain(READ);
+      expect(names(doctor, WHATSAPP_LINKED)).toContain(READ);
+      expect(names(doctor, WHATSAPP_PHONE)).not.toContain(READ);
+      expect(proposals(registry.forActor(doctor, WEB_SESSION))).toEqual([]);
+    });
+
+    it('con los dos interruptores la cambia solo desde el panel, nunca por WhatsApp', () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const inPanel = proposals(registry.forActor(doctor, WEB_SESSION));
+      for (const name of CHANGES) {
+        expect(inPanel).toContain(name);
+      }
+      expect(proposals(registry.forActor(doctor, WHATSAPP_LINKED))).toEqual([]);
+      expect(proposals(registry.forActor(doctor, WHATSAPP_PHONE))).toEqual([]);
+    });
+
+    it('nunca a otro rol, con los dos interruptores encendidos', () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      for (const actor of [
+        { kind: 'anonymous' } as ChatActor,
+        userActor(UserRole.PATIENT),
+        userActor(UserRole.ADMIN),
+      ]) {
+        const offered = names(actor, WEB_SESSION);
+        expect(offered).not.toContain(READ);
+        for (const name of CHANGES) {
+          expect(offered).not.toContain(name);
+        }
+      }
     });
   });
 

@@ -8,7 +8,7 @@ Los evals miden cómo responde el chatbot con el modelo real (Groq), no con el L
   - que no dé datos ajenos
   - que deje la tarjeta de confirmación esperada, con los datos correctos, o ninguna
   - que los botones lleven a la pantalla esperada
-  - que nada cambie durante el caso en la agenda del doctor ni, en los casos del doctor, en los presupuestos, los cobros con QR y los tratamientos realizados de sus pacientes: el asistente propone, y sin la confirmación del doctor no se guarda nada
+  - que nada cambie durante el caso en la agenda del doctor ni, en los casos del doctor, en los presupuestos, los cobros con QR, los tratamientos realizados, los antecedentes, la medicación y los diagnósticos de sus pacientes: el asistente propone, y sin la confirmación del doctor no se guarda nada
   - español neutro (sin voseo ni "turno")
   - texto plano: sin URLs, Markdown ni emojis
   - largo máximo
@@ -43,6 +43,8 @@ El reporte queda en `api/evals/reports/chatbot-<fecha>.md` (más un `.json`). La
 - el comentario del juez
 
 Jest marca en rojo los casos que fallaron, así que el comando termina con error si alguno no pasa: es lo esperado.
+
+Los casos del doctor corren con la historia clínica apagada (`CHAT_CLINICAL_ENABLED`), como arranca producción. Los que llevan `clinical: true` la encienden. Esos tres (`doctor-clinical-read`, `doctor-clinical-history-change` y `doctor-clinical-whatsapp-phone`) se escribieron sin correrlos contra el modelo real, para no gastar: en su primera corrida puede hacer falta ajustar el caso y no el asistente.
 
 `cga_e2e` es una sola para los worktrees de esta máquina. Si otra rama le aplicó una migración que esta no tiene, los datos de los evals pueden no entrar (pasó con un índice único nuevo sobre el teléfono). En ese caso, conviene una base propia: `CREATE DATABASE cga_e2e_<rama>`, `prisma migrate deploy` contra ella y `EVAL_DATABASE_URL` apuntando ahí. Se borra al terminar.
 

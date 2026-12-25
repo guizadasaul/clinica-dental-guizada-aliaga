@@ -21,7 +21,12 @@ import {
   xrayObjectKey,
 } from '../domain/xray-file';
 import { pendingXrayRequests } from '../domain/pending-xray-requests';
-import type { PatientXrays, XrayUploadTicket, XrayView } from './xray-view';
+import type {
+  PatientXrayInventory,
+  PatientXrays,
+  XrayUploadTicket,
+  XrayView,
+} from './xray-view';
 
 /** Alcanza para 25 MB con una conexión lenta de celular. */
 export const UPLOAD_URL_TTL_SECONDS = 15 * 60;
@@ -59,6 +64,26 @@ export class XraysService {
         xrays.length > 0
           ? new Date(now.getTime() + DOWNLOAD_URL_TTL_SECONDS * 1000)
           : null,
+    };
+  }
+
+  /**
+   * Las radiografías del paciente sin firmar ningún enlace: nadie que use
+   * esto puede abrir un archivo.
+   */
+  async findInventory(patientId: string): Promise<PatientXrayInventory> {
+    await this.assertPatient(patientId);
+    if (!this.storage.isEnabled()) {
+      return { enabled: false, xrays: [], requests: [] };
+    }
+    const [xrays, exams] = await Promise.all([
+      this.xrayRepo.findByPatient(patientId),
+      this.xrayRepo.findExamRequests(patientId),
+    ]);
+    return {
+      enabled: true,
+      xrays,
+      requests: pendingXrayRequests(exams, xrays),
     };
   }
 

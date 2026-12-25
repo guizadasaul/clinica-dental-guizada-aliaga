@@ -138,6 +138,17 @@
                     }}</span>
                     {{ link.label }}
                   </a>
+                } @else if (isWhatsappLink(link)) {
+                  <!-- Sale de la app: pestaña nueva, y el chat queda como estaba. -->
+                  <a
+                    class="chat-msg__link"
+                    [href]="link.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <app-whatsapp-icon />
+                    {{ link.label }}
+                  </a>
                 } @else {
                   <span class="chat-msg__link-text">{{ link.label }}: {{ link.url }}</span>
                 }

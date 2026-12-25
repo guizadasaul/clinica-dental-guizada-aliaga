@@ -35,6 +35,7 @@ describe('SystemPromptBuilder', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
     delete process.env['CHAT_ACTIONS_ENABLED'];
+    delete process.env['CHAT_CLINICAL_ENABLED'];
   });
 
   afterEach(() => {
@@ -297,6 +298,110 @@ describe('SystemPromptBuilder', () => {
     );
   });
 
+  describe('la guía del doctor con la historia clínica', () => {
+    const READS = 'get_patient_clinical_record';
+    const CHANGES = [
+      'propose_medical_history_update',
+      'propose_diagnosis_update',
+      'propose_patient_update',
+      'propose_patient_invite',
+    ];
+    const ALL = [READS, ...CHANGES];
+
+    it.each([
+      ['su panel con las acciones apagadas', WEB_SESSION, undefined],
+      ['su panel con las acciones encendidas', WEB_SESSION, 'true'],
+      ['WhatsApp con el número vinculado', WHATSAPP_LINKED, 'true'],
+      ['WhatsApp con el número del perfil', WHATSAPP_PHONE, 'true'],
+    ] as const)(
+      'apagada, no nombra ninguna de sus herramientas (%s): ahí no existen',
+      (_where, context, actions) => {
+        if (actions) process.env['CHAT_ACTIONS_ENABLED'] = actions;
+
+        const prompt = builder.build(doctor, NOW, context);
+
+        for (const tool of ALL) {
+          expect(prompt).not.toContain(tool);
+        }
+        expect(prompt).toContain(
+          'paciente nuevo y la historia clínica (antecedentes, alergias, odontograma)',
+        );
+      },
+    );
+
+    it('en su panel, con las dos encendidas, la lee y la cambia con tarjeta; higiene, examen clínico y paciente nuevo siguen en el panel', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      const prompt = build(doctor);
+
+      for (const tool of ALL) {
+        expect(prompt).toContain(tool);
+      }
+      expect(prompt).toContain(
+        'di lo que está registrado, tal cual, sin interpretarlo ni recomendar nada',
+      );
+      expect(prompt).toContain('Manda solo lo que cambia');
+      expect(prompt).toContain(
+        'Solo en el panel, no aquí: cobrar en efectivo, paciente nuevo, hábitos de higiene y examen clínico',
+      );
+      expect(prompt).not.toContain('(antecedentes, alergias, odontograma)');
+    });
+
+    it.each([
+      ['su panel con las acciones apagadas', WEB_SESSION, undefined],
+      ['WhatsApp con el número vinculado', WHATSAPP_LINKED, 'true'],
+    ] as const)(
+      'donde solo consulta (%s) la lee y no la cambia',
+      (_where, context, actions) => {
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+        if (actions) process.env['CHAT_ACTIONS_ENABLED'] = actions;
+
+        const prompt = builder.build(doctor, NOW, context);
+
+        expect(prompt).toContain(READS);
+        for (const tool of CHANGES) {
+          expect(prompt).not.toContain(tool);
+        }
+        expect(prompt).toContain(
+          'paciente nuevo y cambiar la historia clínica (aquí solo la consultas)',
+        );
+      },
+    );
+
+    it('por WhatsApp con el número del perfil no se la nombra: ahí no la lee', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      const prompt = builder.build(doctor, NOW, WHATSAPP_PHONE);
+
+      for (const tool of ALL) {
+        expect(prompt).not.toContain(tool);
+      }
+      expect(prompt).toContain(
+        'paciente nuevo y la historia clínica (antecedentes, alergias, odontograma)',
+      );
+    });
+
+    it.each([
+      anonymous,
+      userActor(UserRole.PATIENT),
+      userActor(UserRole.ADMIN),
+    ] as ChatActor[])(
+      'a los demás nunca se la nombra, con las dos encendidas',
+      (actor) => {
+        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+        const prompt = build(actor);
+
+        for (const tool of ALL) {
+          expect(prompt).not.toContain(tool);
+        }
+      },
+    );
+  });
+
   describe('el calendario de los próximos días', () => {
     const CALENDAR = /^Hoy y los próximos días: (.+)\.$/m;
 
@@ -390,5 +495,23 @@ describe('SystemPromptBuilder', () => {
     process.env['CHAT_ACTIONS_ENABLED'] = 'true';
     expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1500);
     expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1275);
+  });
+
+  // Parte 3: con la historia clínica encendida la guía suma leerla (medido
+  // 1276 donde solo consulta → tope 1325) y, donde propone, cambiarla con
+  // tarjeta (medido 1553 → tope 1600). Con el número del perfil no cambia.
+  it('con la historia clínica encendida, la guía del doctor sigue compacta', () => {
+    const tokens = (context: typeof WEB_SESSION) =>
+      builder.build(doctor, NOW, context).length / 4;
+    process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1325);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1325);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1225);
+
+    process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1600);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1325);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1225);
   });
 });

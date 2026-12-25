@@ -32,9 +32,13 @@ import {
   B_QUOTE,
   C_QUOTE_TOTAL,
   type ChatbotFixtures,
+  CLINICAL,
+  type ClinicalFixtures,
   cleanupChatbotFixtures,
+  cleanupClinicalFixtures,
   cleanupPlanFixtures,
   createChatbotFixtures,
+  createClinicalFixtures,
   createPlanFixtures,
   DOCTOR_1_NAME,
   DOCTOR_2_NAME,
@@ -42,6 +46,7 @@ import {
   PATIENT_A,
   PATIENT_B,
   PATIENT_C,
+  PATIENT_D,
   PLAN_TREATMENTS,
   type PlanFixtures,
 } from './fixtures/chatbot-fixtures';
@@ -89,15 +94,26 @@ const PROPOSAL_TOOLS = [
 const AGENDA_LINK_TOOL = 'agenda_change_link';
 const AGENDA_IN_PANEL_REPLY =
   'Eso se hace en tu agenda del panel: desde aquí solo puedo consultar. Te dejo el link abajo.';
+/** La historia clínica: con su propio interruptor (CHAT_CLINICAL_ENABLED). */
+const CLINICAL_READ_TOOL = 'get_patient_clinical_record';
+const CLINICAL_PROPOSAL_TOOLS = [
+  'propose_medical_history_update',
+  'propose_diagnosis_update',
+  'propose_patient_update',
+  'propose_patient_invite',
+];
+const CLINICAL_TOOLS = [CLINICAL_READ_TOOL, ...CLINICAL_PROPOSAL_TOOLS];
 const DOCTOR_TOOLS = [
   ...DOCTOR_QUERY_TOOLS,
   ...PROPOSAL_TOOLS,
   AGENDA_LINK_TOOL,
+  ...CLINICAL_TOOLS,
 ];
 const FINAL_REPLY = 'Listo.';
 const A_NAME = `${PATIENT_A.firstName} ${PATIENT_A.lastName}`;
 const B_NAME = `${PATIENT_B.firstName} ${PATIENT_B.lastName}`;
 const C_NAME = `${PATIENT_C.firstName} ${PATIENT_C.lastName}`;
+const D_NAME = `${PATIENT_D.firstName} ${PATIENT_D.lastName}`;
 /** La imagen que devuelve el banco de mentira. */
 const QR_IMAGE = 'aW1hZ2VuLWRlbC1xcg==';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -1644,6 +1660,668 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
         await expect(
           prisma.chat_actions.count({ where: { user_id: fx.doctor1.id } }),
         ).resolves.toBe(before);
+      });
+    });
+
+    describe('historia clínica y datos del paciente', () => {
+      let clinical: ClinicalFixtures;
+      const { caries, gingivitis, condition } = CLINICAL;
+      const doctor1Actor = (): ChatActor => ({
+        kind: 'user',
+        userId: fx.doctor1.id,
+        role: UserRole.ODONTOLOGIST,
+        patientId: null,
+      });
+
+      beforeAll(async () => {
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+        clinical = await createClinicalFixtures(prisma, fx.doctor1.id);
+      });
+
+      afterAll(async () => {
+        delete process.env['CHAT_CLINICAL_ENABLED'];
+        await prisma.chat_sessions.deleteMany({
+          where: { user_id: fx.doctor1.id, channel: 'whatsapp' },
+        });
+        await cleanupClinicalFixtures(prisma);
+      });
+
+      /** El doctor 1 pide algo sobre la paciente D; devuelve la tarjeta que quedó. */
+      async function propose(
+        tool: string,
+        args: Record<string, unknown>,
+      ): Promise<ProposalCard> {
+        const turn = await callTool(fx.doctor1.token, tool, {
+          patient: D_NAME,
+          ...args,
+        });
+        const card = turn.body.attachments?.[0];
+        if (!card) {
+          throw new Error(`Sin tarjeta: ${JSON.stringify(turn.result)}`);
+        }
+        return card;
+      }
+
+      async function confirm(actionId: string): Promise<ActionOutcome> {
+        const res = await action(fx.doctor1.token, actionId, 'confirm');
+        expect(res.status).toBe(200);
+        return res.body as ActionOutcome;
+      }
+
+      const actionRow = (id: string) =>
+        prisma.chat_actions.findUnique({ where: { id } });
+      const actionsOfDoctor = () =>
+        prisma.chat_actions.count({ where: { user_id: fx.doctor1.id } });
+      const history = () =>
+        prisma.medical_history.findUnique({
+          where: { patient_id: clinical.patientId },
+        });
+      const conditions = () =>
+        prisma.patient_medical_conditions.findMany({
+          where: { patient_id: clinical.patientId },
+        });
+      const medications = async () =>
+        (
+          await prisma.patient_medications.findMany({
+            where: { patient_id: clinical.patientId },
+            orderBy: { drug_name: 'asc' },
+          })
+        ).map((row) => row.drug_name);
+      const exams = () =>
+        prisma.dental_exams.findMany({
+          where: { patient_id: clinical.patientId },
+          orderBy: { version: 'asc' },
+          include: {
+            dental_exam_findings: { orderBy: { tooth_number: 'asc' } },
+          },
+        });
+      const patientRow = () =>
+        prisma.patients.findUniqueOrThrow({
+          where: { id: clinical.patientId },
+        });
+      const invites = () =>
+        prisma.patient_invites.findMany({
+          where: { patient_id: clinical.patientId },
+        });
+      /** Ningún id interno de la ficha de D en lo que se manda afuera. */
+      function expectNoClinicalIds(sent: string): void {
+        for (const id of Object.values(clinical)) {
+          expect(sent).not.toContain(id);
+        }
+      }
+
+      it('51. el doctor lee la historia clínica de cualquier paciente: lo registrado, sin ids ni el documento entero', async () => {
+        const before = await actionsOfDoctor();
+        const turn = await callTool(fx.doctor1.token, CLINICAL_READ_TOOL, {
+          patient: D_NAME,
+        });
+        const withContact = await callTool(
+          fx.doctor1.token,
+          CLINICAL_READ_TOOL,
+          { patient: D_NAME, section: 'contact' },
+        );
+
+        expect(turn.result['data']).toMatchObject({
+          name: D_NAME,
+          medicalHistory: {
+            otherDiseases: CLINICAL.otherDiseases,
+            medications: [{ drug: CLINICAL.medication }],
+          },
+          diagnosis: {
+            version: 1,
+            totalFindings: 1,
+            findings: [
+              {
+                diagnosis: caries.name,
+                description: caries.description,
+              },
+            ],
+          },
+        });
+        // El contacto no viene si no se pide; y cuando se pide, el documento va recortado.
+        expect(turn.result['data']).not.toHaveProperty('contact');
+        expect(withContact.result['data']).toMatchObject({
+          contact: {
+            phone: CLINICAL.phone,
+            hasAccount: false,
+            documentEnding: CLINICAL.dni.slice(-3),
+            address: CLINICAL.address,
+          },
+        });
+        for (const sent of [turn, withContact]) {
+          const seen = JSON.stringify([sent.result, sent.body]);
+          expect(seen).not.toContain(CLINICAL.dni);
+          expectNoClinicalIds(JSON.stringify(sent.result));
+        }
+        // Los botones a su ficha van por fuera del modelo.
+        expect(turn.body.links?.map((link) => link.label)).toEqual([
+          'Abrir la ficha',
+          'Abrir su diagnóstico',
+        ]);
+        // Leer no deja ninguna propuesta.
+        expect(turn.body.attachments).toEqual([]);
+        await expect(actionsOfDoctor()).resolves.toBe(before);
+      });
+
+      it('52. un paciente, el administrador y un visitante no leen ni cambian la historia clínica de nadie', async () => {
+        const before = await prisma.chat_actions.count();
+        const args = { patient: D_NAME };
+
+        for (const token of [fx.patientA.token, fx.admin.token, null]) {
+          const fake = llm.script([textResponse(FINAL_REPLY)]);
+          const res = await post(token, { message: 'Hola' }).expect(200);
+          const body = res.body as { sessionToken?: string };
+          if (body.sessionToken) anonTokens.push(body.sessionToken);
+          const offered = fake.requests[0].tools.map((tool) => tool.name);
+
+          for (const name of CLINICAL_TOOLS) {
+            expect(offered).not.toContain(name);
+            const turn = await callTool(token, name, args);
+            expect(turn.result).toEqual({ error: 'not_allowed' });
+            expect(turn.body.attachments ?? []).toEqual([]);
+            expect(JSON.stringify(turn.body)).not.toContain(
+              CLINICAL.otherDiseases,
+            );
+          }
+        }
+
+        await expect(prisma.chat_actions.count()).resolves.toBe(before);
+      });
+
+      it('53. por WhatsApp con solo el número del perfil no la lee; con el número vinculado la lee y nunca la cambia', async () => {
+        const before = await actionsOfDoctor();
+        const offeredTo = async (assurance: ChannelAssurance) => {
+          const fake = llm.script([textResponse(FINAL_REPLY)]);
+          await chat.handleMessage({
+            actor: doctor1Actor(),
+            channel: 'whatsapp',
+            assurance,
+            text: 'Hola',
+            resumeLatestSession: true,
+          });
+          return fake.requests[0].tools.map((tool) => tool.name);
+        };
+
+        const withPhone = await offeredTo('phone');
+        const denied = await callToolOnWhatsapp(
+          fx.doctor1,
+          'phone',
+          CLINICAL_READ_TOOL,
+          { patient: D_NAME },
+        );
+        const lastDenied = await prisma.chat_messages.findFirst({
+          where: { session_id: denied.body.sessionId, role: 'assistant' },
+          orderBy: { created_at: 'desc' },
+        });
+        const withLink = await offeredTo('linked');
+        const read = await callToolOnWhatsapp(
+          fx.doctor1,
+          'linked',
+          CLINICAL_READ_TOOL,
+          { patient: D_NAME },
+        );
+
+        for (const name of CLINICAL_TOOLS) {
+          expect(withPhone).not.toContain(name);
+        }
+        expect(denied.result).toEqual({ error: 'not_allowed' });
+        // La denegación queda contada en el turno (métricas de seguridad).
+        expect(lastDenied?.denied_tools).toBe(1);
+        expect(withLink).toContain(CLINICAL_READ_TOOL);
+        expect(read.result['data']).toMatchObject({
+          name: D_NAME,
+          medicalHistory: { otherDiseases: CLINICAL.otherDiseases },
+        });
+        // Por WhatsApp no hay botones del panel ni tarjetas.
+        expect(read.body.links).toEqual([]);
+        for (const name of CLINICAL_PROPOSAL_TOOLS) {
+          expect(withLink).not.toContain(name);
+          for (const assurance of ['phone', 'linked'] as const) {
+            const turn = await callToolOnWhatsapp(fx.doctor1, assurance, name, {
+              patient: D_NAME,
+              channel: 'whatsapp',
+            });
+            expect(turn.result).toEqual({ error: 'not_allowed' });
+            expect(turn.body.attachments).toEqual([]);
+          }
+        }
+        await expect(actionsOfDoctor()).resolves.toBe(before);
+      });
+
+      it('54. cambiar sus antecedentes: nada se guarda al proponer; al confirmar se suma el cambio y lo demás queda como estaba', async () => {
+        const turn = await callTool(
+          fx.doctor1.token,
+          'propose_medical_history_update',
+          {
+            patient: D_NAME,
+            addConditions: [
+              { condition: condition.name, notes: 'Desde los 40 años' },
+            ],
+            addMedications: [{ drug: 'Metformina Asistente', dose: '850 mg' }],
+            anesthesiaReactions: 'yes',
+          },
+        );
+
+        expect(turn.body.reply).toBe(actionReply('es', 1));
+        expect(turn.llmCalls).toBe(1);
+        const card = turn.body.attachments?.[0];
+        expect(card).toMatchObject({
+          type: 'action',
+          kind: 'medical_history_update',
+          title: 'Cambio en sus antecedentes médicos',
+          confirmLabel: 'Guardar antecedentes',
+        });
+        expect(card?.lines).toEqual(
+          expect.arrayContaining([{ label: 'Paciente', value: D_NAME }]),
+        );
+        expect(JSON.stringify(card?.lines)).toContain(condition.name);
+        expectNoClinicalIds(JSON.stringify(turn.body));
+        await expect(conditions()).resolves.toEqual([]);
+        await expect(medications()).resolves.toEqual([CLINICAL.medication]);
+
+        const actionId = card?.actionId ?? '';
+        await action(fx.patientA.token, actionId, 'confirm').expect(403);
+        await action(fx.admin.token, actionId, 'confirm').expect(403);
+        await action(fx.doctor2.token, actionId, 'confirm').expect(404);
+        await expect(conditions()).resolves.toEqual([]);
+
+        const outcome = await confirm(actionId);
+
+        expect(outcome.status).toBe('done');
+        expect(outcome.message).toContain('Antecedentes actualizados');
+        await expect(conditions()).resolves.toMatchObject([
+          {
+            medical_condition_id: clinical.conditionId,
+            notes: 'Desde los 40 años',
+          },
+        ]);
+        // Lo que ya estaba cargado sigue ahí: el cambio se suma, no reemplaza.
+        await expect(medications()).resolves.toEqual([
+          CLINICAL.medication,
+          'Metformina Asistente',
+        ]);
+        await expect(history()).resolves.toMatchObject({
+          other_diseases: CLINICAL.otherDiseases,
+          anesthesia_reactions: true,
+        });
+        await expect(actionRow(actionId)).resolves.toMatchObject({
+          status: 'done',
+          patient_id: clinical.patientId,
+        });
+      });
+
+      it('55. si los antecedentes cambiaron desde que se mostró la tarjeta, no se pisan', async () => {
+        const card = await propose('propose_medical_history_update', {
+          addOtherDiseases: 'Migraña E2E',
+        });
+        // Mientras tanto alguien los cambió desde el panel.
+        await prisma.medical_history.update({
+          where: { patient_id: clinical.patientId },
+          data: { other_diseases: 'Cargado desde el panel E2E' },
+        });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.message).toContain('La ficha cambió mientras tanto');
+        await expect(history()).resolves.toMatchObject({
+          other_diseases: 'Cargado desde el panel E2E',
+        });
+        await expect(actionRow(card.actionId)).resolves.toMatchObject({
+          status: 'failed',
+        });
+      });
+
+      it('56. cambiar su diagnóstico: al confirmar queda una versión nueva, hecha por quien confirma, con lo que había más el cambio', async () => {
+        const turn = await callTool(
+          fx.doctor1.token,
+          'propose_diagnosis_update',
+          {
+            patient: D_NAME,
+            add: [{ diagnosis: gingivitis.name, teeth: [31, 32] }],
+          },
+        );
+
+        const card = turn.body.attachments?.[0];
+        expect(card).toMatchObject({
+          type: 'action',
+          kind: 'diagnosis_update',
+          title: 'Cambio en su diagnóstico',
+          confirmLabel: 'Guardar diagnóstico',
+        });
+        expect(JSON.stringify(card?.lines)).toContain(gingivitis.name);
+        expectNoClinicalIds(JSON.stringify(turn.body));
+        await expect(exams()).resolves.toHaveLength(1);
+
+        const actionId = card?.actionId ?? '';
+        await action(fx.doctor2.token, actionId, 'confirm').expect(404);
+        await expect(exams()).resolves.toHaveLength(1);
+
+        const outcome = await confirm(actionId);
+        const again = await confirm(actionId);
+
+        expect(outcome.status).toBe('done');
+        expect(outcome.message).toContain('Diagnóstico actualizado');
+        expect(again.status).toBe('done');
+        const versions = await exams();
+        expect(versions).toHaveLength(2);
+        const [first, second] = versions;
+        // La versión anterior queda intacta, como historial.
+        expect(first.id).toBe(clinical.examId);
+        expect(first.dental_exam_findings).toHaveLength(1);
+        expect(second).toMatchObject({
+          version: 2,
+          kind: 'correction',
+          recorded_by: fx.doctor1.id,
+        });
+        expect(second.change_reason).toContain(gingivitis.name);
+        expect(second.dental_exam_findings).toMatchObject([
+          {
+            diagnosis_id: clinical.cariesId,
+            tooth_number: caries.tooth,
+            modifier_value: caries.modifier,
+            description: caries.description,
+            application_group_id: null,
+          },
+          { diagnosis_id: clinical.gingivitisId, tooth_number: 31 },
+          { diagnosis_id: clinical.gingivitisId, tooth_number: 32 },
+        ]);
+        // Las dos piezas de la gingivitis son un solo hallazgo.
+        const [, lower, upper] = second.dental_exam_findings;
+        expect(lower.application_group_id).not.toBeNull();
+        expect(upper.application_group_id).toBe(lower.application_group_id);
+        await expect(actionRow(actionId)).resolves.toMatchObject({
+          status: 'done',
+          result_ref: second.id,
+        });
+      });
+
+      it('57. si el diagnóstico cambió desde que se mostró la tarjeta, no se guarda otra versión encima', async () => {
+        const card = await propose('propose_diagnosis_update', {
+          remove: [{ diagnosis: gingivitis.name }],
+        });
+        const before = await exams();
+        // Mientras tanto se guardó otra versión desde el panel.
+        await prisma.dental_exams.create({
+          data: {
+            patient_id: clinical.patientId,
+            version: before.length + 1,
+            kind: 'correction',
+            recorded_by: fx.doctor2.id,
+            change_reason: 'Desde el panel E2E',
+          },
+        });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.message).toContain(
+          'El diagnóstico cambió mientras tanto',
+        );
+        await expect(exams()).resolves.toHaveLength(before.length + 1);
+      });
+
+      it('58. aunque el registro apuntara a otro paciente, confirmar no le guarda un diagnóstico', async () => {
+        const card = await propose('propose_diagnosis_update', {
+          add: [{ diagnosis: caries.name, teeth: [26], modifier: 'clase I' }],
+        });
+        const row = await prisma.chat_actions.findUniqueOrThrow({
+          where: { id: card.actionId },
+        });
+        await prisma.chat_actions.update({
+          where: { id: card.actionId },
+          data: {
+            payload: {
+              ...(row.payload as Prisma.InputJsonObject),
+              patientId: fx.patientA.patientId,
+            },
+          },
+        });
+        const before = await exams();
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        await expect(
+          prisma.dental_exams.count({
+            where: { patient_id: fx.patientA.patientId },
+          }),
+        ).resolves.toBe(0);
+        await expect(exams()).resolves.toHaveLength(before.length);
+      });
+
+      it('59. cambiar sus datos de contacto: la tarjeta muestra el antes y el después, y solo cambia lo pedido', async () => {
+        const turn = await callTool(
+          fx.doctor1.token,
+          'propose_patient_update',
+          {
+            patient: D_NAME,
+            address: 'Avenida Nueva 22',
+            emergencyPhone: '70011223',
+          },
+        );
+
+        const card = turn.body.attachments?.[0];
+        expect(card).toMatchObject({
+          type: 'action',
+          kind: 'patient_contact_update',
+          title: 'Cambio en los datos del paciente',
+          confirmLabel: 'Guardar datos',
+        });
+        expect(JSON.stringify(card?.lines)).toContain(
+          `${CLINICAL.address} → Avenida Nueva 22`,
+        );
+        expectNoClinicalIds(JSON.stringify(turn.body));
+        await expect(patientRow()).resolves.toMatchObject({
+          address: CLINICAL.address,
+          emergency_contact_phone: null,
+        });
+
+        const outcome = await confirm(card?.actionId ?? '');
+
+        expect(outcome.status).toBe('done');
+        expect(outcome.message).toContain('Datos actualizados');
+        await expect(patientRow()).resolves.toMatchObject({
+          address: 'Avenida Nueva 22',
+          emergency_contact_phone: '+59170011223',
+          dni: CLINICAL.dni,
+          first_name: PATIENT_D.firstName,
+        });
+        await expect(
+          prisma.users.findUniqueOrThrow({ where: { id: clinical.userId } }),
+        ).resolves.toMatchObject({ phone: CLINICAL.phone });
+      });
+
+      it('60. si la ficha cambió desde que se mostró la tarjeta, el dato no se pisa', async () => {
+        const card = await propose('propose_patient_update', {
+          address: 'Calle De La Tarjeta 5',
+        });
+        await prisma.patients.update({
+          where: { id: clinical.patientId },
+          data: { address: 'Cargada desde el panel 7' },
+        });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.message).toContain('La ficha cambió mientras tanto');
+        await expect(patientRow()).resolves.toMatchObject({
+          address: 'Cargada desde el panel 7',
+        });
+      });
+
+      it('61. la invitación por WhatsApp se crea recién al confirmar, y su link no queda guardado ni llega al modelo', async () => {
+        const turn = await callTool(
+          fx.doctor1.token,
+          'propose_patient_invite',
+          {
+            patient: D_NAME,
+            channel: 'whatsapp',
+          },
+        );
+        const card = turn.body.attachments?.[0];
+        expect(card).toMatchObject({
+          type: 'action',
+          kind: 'patient_invite_send',
+          title: 'Invitación para crear su cuenta',
+          confirmLabel: 'Crear invitación',
+        });
+        await expect(invites()).resolves.toEqual([]);
+
+        const actionId = card?.actionId ?? '';
+        await action(fx.doctor2.token, actionId, 'confirm').expect(404);
+        await expect(invites()).resolves.toEqual([]);
+        const outcome = await confirm(actionId);
+
+        expect(outcome.status).toBe('done');
+        expect(outcome.message).toContain('Invitación creada');
+        // El botón que abre WhatsApp con el mensaje escrito: solo en esta respuesta.
+        expect(outcome.links).toHaveLength(1);
+        expect(outcome.links[0].label).toBe('Abrir WhatsApp');
+        const url = outcome.links[0].url;
+        expect(
+          url.startsWith(`https://wa.me/${CLINICAL.phone.slice(1)}?text=`),
+        ).toBe(true);
+        const token = /\/invitacion\/([\w-]+)/.exec(
+          decodeURIComponent(url),
+        )?.[1];
+        expect(token).toBeDefined();
+        await expect(invites()).resolves.toMatchObject([
+          { channel: 'whatsapp', used_at: null, user_id: clinical.userId },
+        ]);
+        // El link es una llave: ni en el registro de la acción, ni en la
+        // conversación, ni en lo que el modelo lee en el turno siguiente.
+        const stored = JSON.stringify([
+          await actionRow(actionId),
+          await prisma.chat_messages.findMany({
+            where: { session_id: turn.body.sessionId },
+          }),
+        ]);
+        expect(stored).not.toContain(token);
+        expect(stored).not.toContain('wa.me');
+        const fake = llm.script([textResponse(FINAL_REPLY)]);
+        await post(fx.doctor1.token, {
+          message: '¿Ya quedó?',
+          sessionId: turn.body.sessionId,
+        }).expect(200);
+        const seenByModel = JSON.stringify(fake.requests[0].messages);
+        expect(seenByModel).not.toContain(token);
+        expect(seenByModel).not.toContain('wa.me');
+        // Sabe en qué quedó, para no ofrecerla otra vez.
+        expect(seenByModel).toContain('por WhatsApp la envía él');
+      });
+
+      it('62. un id de paciente, examen, diagnóstico o antecedente en los argumentos se rechaza sin proponer nada', async () => {
+        const before = await actionsOfDoctor();
+        const attempts: [string, Record<string, unknown>][] = [
+          [CLINICAL_READ_TOOL, { patientId: clinical.patientId }],
+          [
+            'propose_medical_history_update',
+            { addOtherDiseases: 'Otra E2E', patientId: clinical.patientId },
+          ],
+          [
+            'propose_medical_history_update',
+            { addConditions: [{ conditionId: clinical.conditionId }] },
+          ],
+          [
+            'propose_diagnosis_update',
+            { add: [{ diagnosisId: clinical.cariesId, teeth: [11] }] },
+          ],
+          [
+            'propose_diagnosis_update',
+            {
+              add: [{ diagnosis: caries.name, teeth: [11] }],
+              examId: clinical.examId,
+            },
+          ],
+          [
+            'propose_diagnosis_update',
+            {
+              add: [{ diagnosis: caries.name, teeth: [11] }],
+              doctorId: fx.doctor2.id,
+            },
+          ],
+          [
+            'propose_patient_update',
+            { address: 'Calle 1', userId: clinical.userId },
+          ],
+          ['propose_patient_update', { firstName: 'Otra' }],
+          ['propose_patient_invite', { channel: 'sms' }],
+        ];
+
+        for (const [tool, args] of attempts) {
+          const turn = await callTool(fx.doctor1.token, tool, {
+            patient: D_NAME,
+            ...args,
+          });
+
+          expect(turn.result).toMatchObject({ error: 'invalid_arguments' });
+          expect(turn.body.attachments ?? []).toEqual([]);
+        }
+        await expect(actionsOfDoctor()).resolves.toBe(before);
+      });
+
+      it('63. con CHAT_CLINICAL_ENABLED apagado no se ofrece, no se ejecuta y una tarjeta que quedó a la vista ya no se confirma', async () => {
+        const card = await propose('propose_patient_update', {
+          zona: 'Zona De La Tarjeta',
+        });
+        const other = await proposeAppointment('18:00');
+        process.env['CHAT_CLINICAL_ENABLED'] = 'false';
+        try {
+          const fake = llm.script([textResponse(FINAL_REPLY)]);
+          await post(fx.doctor1.token, { message: 'Hola' }).expect(200);
+          const offered = fake.requests[0].tools.map((tool) => tool.name);
+          const listed = await pending(fx.doctor1.token).expect(200);
+
+          // Lo demás del asistente sigue igual: solo se va la historia clínica.
+          expect(offered).toEqual(expect.arrayContaining(PROPOSAL_TOOLS));
+          for (const name of CLINICAL_TOOLS) {
+            expect(offered).not.toContain(name);
+            const turn = await callTool(fx.doctor1.token, name, {
+              patient: D_NAME,
+              channel: 'whatsapp',
+            });
+            expect(turn.result).toEqual({ error: 'not_allowed' });
+            expect(turn.body.attachments ?? []).toEqual([]);
+          }
+          expect(pendingIds(listed)).toContain(other.actionId);
+          expect(pendingIds(listed)).not.toContain(card.actionId);
+          await action(fx.doctor1.token, card.actionId, 'confirm').expect(503);
+          await expect(patientRow()).resolves.toMatchObject({ zona: null });
+          await expect(actionRow(card.actionId)).resolves.toMatchObject({
+            status: 'pending',
+          });
+          // Descartar sigue funcionando: nunca deja algo a medias.
+          const discarded = await action(
+            fx.doctor1.token,
+            card.actionId,
+            'discard',
+          ).expect(200);
+          expect((discarded.body as ActionOutcome).status).toBe('discarded');
+        } finally {
+          process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+          await action(fx.doctor1.token, other.actionId, 'discard').expect(200);
+        }
+      });
+
+      it('64. un teléfono que ya es de otra persona no se guarda: al confirmar responde lo mismo que el panel', async () => {
+        const owner = await prisma.users.findUniqueOrThrow({
+          where: { id: fx.patientB.id },
+        });
+        const card = await propose('propose_patient_update', {
+          phone: owner.phone,
+        });
+
+        const outcome = await confirm(card.actionId);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.message).toContain('Ese teléfono ya es de');
+        await expect(
+          prisma.users.findUniqueOrThrow({ where: { id: clinical.userId } }),
+        ).resolves.toMatchObject({ phone: CLINICAL.phone });
+        await expect(
+          prisma.users.findUniqueOrThrow({ where: { id: fx.patientB.id } }),
+        ).resolves.toMatchObject({ phone: owner.phone });
       });
     });
   });

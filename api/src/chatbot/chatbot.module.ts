@@ -27,6 +27,9 @@ import { ReportsModule } from '../reports/reports.module';
 import { FinancesModule } from '../finances/finances.module';
 import { ReceiptsModule } from '../receipts/receipts.module';
 import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
+import { DiagnosesModule } from '../diagnoses/diagnoses.module';
+import { MedicalConditionsModule } from '../medical-conditions/medical-conditions.module';
+import { XraysModule } from '../xrays/xrays.module';
 import { ActorResolver } from './application/actor-resolver';
 import { ChatController } from './infrastructure/http/chat.controller';
 import { PublicChatController } from './infrastructure/http/public-chat.controller';
@@ -48,6 +51,7 @@ import type { ChatActionHandler } from './domain/ChatActionHandler';
 import { ChatActionRepository } from './domain/ChatActionRepository';
 import { APPOINTMENT_ACTION_HANDLERS } from './infrastructure/actions/appointment.handlers';
 import { PLAN_ACTION_HANDLERS } from './infrastructure/actions/plan.handlers';
+import { CLINICAL_ACTION_HANDLERS } from './infrastructure/actions/clinical.handlers';
 import { ChatActionsController } from './infrastructure/http/chat-actions.controller';
 import { PrismaChatActionRepository } from './infrastructure/persistence/prisma-chat-action.repository';
 
@@ -66,6 +70,7 @@ const TOOL_CLASSES = [
 const ACTION_HANDLER_CLASSES = [
   ...APPOINTMENT_ACTION_HANDLERS,
   ...PLAN_ACTION_HANDLERS,
+  ...CLINICAL_ACTION_HANDLERS,
 ];
 
 /**
@@ -81,7 +86,10 @@ const ACTION_HANDLER_CLASSES = [
  * (CLI-231): tools del doctor con resumen de paciente y deudores (CLI-234).
  * El asistente que actúa: el doctor propone cambios desde el chat y los
  * confirma en una tarjeta (ChatActionsService + ChatActionsController):
- * su agenda, cobros con QR, tratamientos realizados y presupuestos.
+ * su agenda, cobros con QR, tratamientos realizados y presupuestos. Con su
+ * propio interruptor (CHAT_CLINICAL_ENABLED): leer la historia clínica y
+ * proponer cambios a los antecedentes, el diagnóstico, los datos de contacto
+ * y la invitación del paciente.
  */
 @Module({
   imports: [
@@ -95,6 +103,9 @@ const ACTION_HANDLER_CLASSES = [
     DoctorsModule,
     AppointmentsModule,
     ExchangeRateModule,
+    DiagnosesModule,
+    MedicalConditionsModule,
+    XraysModule,
   ],
   controllers: [
     ChatController,

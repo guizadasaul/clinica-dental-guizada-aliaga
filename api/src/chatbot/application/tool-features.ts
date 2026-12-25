@@ -2,12 +2,13 @@ import type { ToolContext } from '../domain/ToolContext';
 import {
   proposalsReachable,
   replacedFeature,
-  toolFeature,
+  toolFeatures,
 } from '../domain/toolPermissions';
 import type { ToolFeature, ToolName } from '../domain/toolPermissions';
 
 const FEATURE_ENV: Record<ToolFeature, string> = {
   actions: 'CHAT_ACTIONS_ENABLED',
+  clinical: 'CHAT_CLINICAL_ENABLED',
 };
 
 /**
@@ -27,9 +28,9 @@ export function canProposeFrom(
 }
 
 /**
- * true si la herramienta no depende de ningún interruptor, o si el suyo está
- * encendido. La que ocupa el lugar de las propuestas existe solo donde no
- * las hay.
+ * true si la herramienta no depende de ningún interruptor, o si los suyos
+ * están encendidos. La que ocupa el lugar de las propuestas existe solo donde
+ * no las hay.
  */
 export function isToolEnabled(
   toolName: ToolName,
@@ -39,6 +40,5 @@ export function isToolEnabled(
   if (replaced) {
     return !canProposeFrom(replaced, context);
   }
-  const feature = toolFeature(toolName);
-  return feature === null || isFeatureEnabled(feature);
+  return toolFeatures(toolName).every((feature) => isFeatureEnabled(feature));
 }
