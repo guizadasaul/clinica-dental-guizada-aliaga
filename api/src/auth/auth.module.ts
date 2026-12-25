@@ -3,6 +3,7 @@ import { AuthController } from './infrastructure/http/auth.controller';
 import { PublicPhoneRegistrationController } from './infrastructure/http/public-phone-registration.controller';
 import { PublicEmailRegistrationController } from './infrastructure/http/public-email-registration.controller';
 import { AuthService } from './application/auth.service';
+import { AccountPhoneService } from './application/account-phone.service';
 import { UserRepository } from './domain/UserRepository';
 import { AccessTokenVerifier } from './domain/AccessTokenVerifier';
 import { PrismaUserRepository } from './infrastructure/persistence/prisma-user.repository';
@@ -39,6 +40,7 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
   ],
   providers: [
     AuthService,
+    AccountPhoneService,
     SupabaseJwtVerifier,
     SupabaseAuthGuard,
     SupabaseAdminService,
@@ -58,6 +60,7 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
     AccessTokenVerifier,
     UserRepository,
     SupabaseAdminService,
+    AccountPhoneService,
     PatientInvitesService,
   ],
 })

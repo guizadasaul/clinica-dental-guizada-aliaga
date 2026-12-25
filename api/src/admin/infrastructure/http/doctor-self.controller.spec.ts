@@ -24,10 +24,11 @@ describe('DoctorSelfController (CLI-191)', () => {
       color: '#2563EB',
     });
 
-    expect(service.updateDoctor).toHaveBeenCalledWith('doctor-1', {
-      phone: '+59171234567',
-      color: '#2563eb',
-    });
+    expect(service.updateDoctor).toHaveBeenCalledWith(
+      'doctor-1',
+      { phone: '+59171234567', color: '#2563eb' },
+      'self',
+    );
   });
 
   it('updateMine pasa el horario como bloques planos', async () => {
@@ -35,9 +36,11 @@ describe('DoctorSelfController (CLI-191)', () => {
       scheduleBlocks: [{ weekday: 1, start: '08:00', end: '12:00' }],
     });
 
-    expect(service.updateDoctor).toHaveBeenCalledWith('doctor-1', {
-      scheduleBlocks: [{ weekday: 1, start: '08:00', end: '12:00' }],
-    });
+    expect(service.updateDoctor).toHaveBeenCalledWith(
+      'doctor-1',
+      { scheduleBlocks: [{ weekday: 1, start: '08:00', end: '12:00' }] },
+      'self',
+    );
   });
 
   it('updateMine no manda correo, reservable ni orden aunque el cuerpo los trajera', async () => {

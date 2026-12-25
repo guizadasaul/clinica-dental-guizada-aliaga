@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma/prisma.service.js';
+import { findActiveByPhone } from '../../../auth/infrastructure/persistence/phone-writes.js';
 import {
   Appointment,
   AppointmentSource,
@@ -315,10 +316,7 @@ export class PrismaAppointmentsRepository implements IAppointmentRepository {
         throw new GuestEmailBelongsToAccountError();
       }
     }
-    const phoneOwner = await this.prisma.users.findFirst({
-      where: { phone: data.phone, is_active: true },
-    });
-    if (phoneOwner) {
+    if ((await findActiveByPhone(this.prisma, data.phone)).length > 0) {
       throw new GuestPhoneBelongsToAccountError();
     }
 

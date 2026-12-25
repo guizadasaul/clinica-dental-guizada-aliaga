@@ -1,0 +1,74 @@
+@let state = card();
+@let proposal = state.proposal;
+<article class="action-card" [attr.data-status]="state.status" [attr.aria-label]="proposal.title">
+  @if (showDetails()) {
+    <h3 class="action-card__title">{{ proposal.title }}</h3>
+    <dl class="action-card__lines">
+      @for (line of proposal.lines; track $index) {
+        <div class="action-card__line">
+          <dt>{{ line.label }}</dt>
+          <dd>{{ line.value }}</dd>
+        </div>
+      }
+    </dl>
+  }
+
+  @if (isOpen()) {
+    @if (proposal.note; as note) {
+      <p class="action-card__note">{{ note }}</p>
+    }
+    @if (state.message; as message) {
+      <p class="action-card__problem" role="alert">{{ message }}</p>
+    } @else if (state.messageKey; as key) {
+      <p class="action-card__problem" role="alert">{{ key | translate }}</p>
+    }
+    <div class="action-card__actions">
+      <!-- aria-disabled y no disabled: mientras guarda, el foco se queda en el botón. -->
+      <button
+        type="button"
+        class="action-card__confirm"
+        [attr.aria-disabled]="busy()"
+        (click)="onConfirm()"
+      >
+        <!-- Los dos textos ocupan la misma celda: el botón no cambia de ancho al guardar. -->
+        <span
+          class="action-card__label"
+          [class.action-card__label--off]="state.status === 'confirming'"
+          >{{ proposal.confirmLabel }}</span
+        >
+        <span
+          class="action-card__label"
+          [class.action-card__label--off]="state.status !== 'confirming'"
+          >{{ 'chatbot.action.saving' | translate }}</span
+        >
+      </button>
+      <button
+        type="button"
+        class="action-card__discard"
+        [attr.aria-disabled]="busy()"
+        (click)="onDiscard()"
+      >
+        {{ 'chatbot.action.discard' | translate }}
+      </button>
+    </div>
+    @if (expiresAtLabel(); as time) {
+      <p class="action-card__hint">{{ 'chatbot.action.expiresAt' | translate: { time } }}</p>
+    }
+  } @else {
+    <output
+      #result
+      tabindex="-1"
+      class="action-card__result"
+      [attr.aria-live]="state.status === 'failed' ? 'assertive' : null"
+    >
+      @if (resultIcon(); as icon) {
+        <span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span>
+      }
+      @if (state.message; as message) {
+        <span>{{ resultPrefix() }}{{ message }}</span>
+      } @else if (state.messageKey; as key) {
+        <span>{{ resultPrefix() }}{{ key | translate }}</span>
+      }
+    </output>
+  }
+</article>

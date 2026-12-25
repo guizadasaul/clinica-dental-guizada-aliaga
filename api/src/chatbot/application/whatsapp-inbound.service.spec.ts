@@ -24,6 +24,23 @@ const PATIENT = {
   patientId: 'p-1',
 };
 
+const DOCTOR = {
+  kind: 'user' as const,
+  userId: 'u-doc',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+};
+
+const ADMIN = {
+  kind: 'user' as const,
+  userId: 'u-admin',
+  role: UserRole.ADMIN,
+  patientId: null,
+};
+
+/** Quien tiene el asistente por WhatsApp desactivado por el administrador. */
+const DISABLED = { actor: { kind: 'anonymous' as const }, match: 'disabled' };
+
 function message(
   overrides: Partial<InboundWhatsappMessage> = {},
 ): InboundWhatsappMessage {
@@ -58,6 +75,7 @@ describe('WhatsappInboundService (CLI-101)', () => {
       WHATSAPP_ENABLED: 'true',
       WHATSAPP_APP_SECRET: 'secreto',
     };
+    delete process.env['CHAT_CLINICAL_ENABLED'];
     jest.resetAllMocks();
     service = new WhatsappInboundService(
       { fromChannelSender } as unknown as ActorResolver,
@@ -144,11 +162,63 @@ describe('WhatsappInboundService (CLI-101)', () => {
       expect(handleMessage).toHaveBeenCalledWith({
         actor: PATIENT,
         channel: 'whatsapp',
+        // Se lo reconoció solo por el número de su perfil.
+        assurance: 'phone',
         text: 'MARCADOR-PRIVADO ¿cuánto debo?',
         requestId: 'wamid.ABC',
         resumeLatestSession: true,
       });
       expect(sendText).toHaveBeenCalledWith('+59171234567', 'Debes 130 Bs.');
+    });
+
+    it.each([
+      ['linked', 'linked'],
+      ['staff', 'phone'],
+      ['patient', 'phone'],
+      ['ambiguous', 'none'],
+      ['unknown', 'none'],
+    ])(
+      'un remitente reconocido como "%s" llega al agente con certeza "%s"',
+      async (match, assurance) => {
+        const visitor = match === 'unknown' || match === 'ambiguous';
+        fromChannelSender.mockResolvedValue({
+          actor: visitor ? { kind: 'anonymous' } : DOCTOR,
+          match,
+        });
+
+        await service.process(message());
+
+        expect(handleMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ channel: 'whatsapp', assurance }),
+        );
+      },
+    );
+
+    it('una tarjeta de propuesta nunca sale por WhatsApp: solo va el texto', async () => {
+      fromChannelSender.mockResolvedValue({ actor: DOCTOR, match: 'linked' });
+      handleMessage.mockResolvedValue({
+        sessionId: 's-1',
+        anonToken: null,
+        reply: 'Eso se hace desde el panel.',
+        links: [],
+        attachments: [
+          {
+            type: 'action',
+            actionId: 'action-1',
+            kind: 'appointment_create',
+            title: 'Cita nueva',
+            lines: [],
+            note: null,
+            confirmLabel: 'Agendar cita',
+            expiresAt: '2026-09-26T12:10:00.000Z',
+          },
+        ],
+      });
+
+      await service.process(message());
+
+      expect(sendText).toHaveBeenCalledTimes(1);
+      expect(sendImage).not.toHaveBeenCalled();
     });
 
     it('un visitante usa un token derivado del número: estable y distinto por número', async () => {
@@ -268,6 +338,55 @@ describe('WhatsappInboundService (CLI-101)', () => {
     });
   });
 
+  describe('asistente desactivado por el administrador', () => {
+    beforeEach(() => {
+      fromChannelSender.mockResolvedValue(DISABLED);
+    });
+
+    it('responde siempre lo mismo, sin llamar al agente ni atenderlo como visitante', async () => {
+      await service.process(message({ text: '¿qué pacientes tengo hoy?' }));
+
+      expect(handleMessage).not.toHaveBeenCalled();
+      expect(sendText).toHaveBeenCalledTimes(1);
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+      expect(sendImage).not.toHaveBeenCalled();
+    });
+
+    it('una imagen recibe la misma respuesta, no la de "solo texto"', async () => {
+      await service.process(message({ type: 'image', text: null }));
+
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+    });
+
+    it('queda en la auditoría como "disabled", sin rol', async () => {
+      await service.process(message());
+
+      const [line] = logSpy.mock.calls[0] as [string];
+      expect(JSON.parse(line)).toMatchObject({
+        event: 'whatsapp.inbound',
+        match: 'disabled',
+        role: 'anonymous',
+      });
+    });
+
+    it('un código que no sirve también recibe esa respuesta, no "pide uno nuevo"', async () => {
+      redeem.mockResolvedValue({ status: 'invalid_code' });
+
+      await service.process(message({ text: 'VINCULAR 123456' }));
+
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+    });
+  });
+
   describe('comando VINCULAR (CLI-100)', () => {
     it.each(['VINCULAR 123456', '  vincular   123456 '])(
       '%p canjea el código desde este número',
@@ -292,6 +411,108 @@ describe('WhatsappInboundService (CLI-101)', () => {
         );
       },
     );
+
+    it.each([
+      ['un doctor', DOCTOR, WHATSAPP_REPLIES.linkedDoctor],
+      ['el administrador', ADMIN, WHATSAPP_REPLIES.linkedAdmin],
+      ['un paciente', PATIENT, WHATSAPP_REPLIES.linked],
+    ])(
+      'al vincular, a %s le dice qué puede preguntar desde ahora',
+      async (_name, actor, reply) => {
+        redeem.mockResolvedValue({
+          status: 'linked',
+          userId: actor.userId,
+          previousUserId: null,
+        });
+        // Antes del canje el número no era de nadie; después es de la cuenta.
+        fromChannelSender
+          .mockResolvedValueOnce({
+            actor: { kind: 'anonymous' },
+            match: 'unknown',
+          })
+          .mockResolvedValueOnce({ actor, match: 'linked' });
+
+        await service.process(message({ text: 'VINCULAR 123456' }));
+
+        expect(sendText).toHaveBeenCalledWith('+59171234567', reply);
+      },
+    );
+
+    it.each([
+      ['al paciente le suma su historia clínica', PATIENT, 'linkedClinical'],
+      ['al doctor le dice lo de siempre', DOCTOR, 'linkedDoctor'],
+      ['al administrador le dice lo de siempre', ADMIN, 'linkedAdmin'],
+    ] as const)(
+      'al vincular con la historia clínica encendida, %s',
+      async (_name, actor, reply) => {
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+        redeem.mockResolvedValue({
+          status: 'linked',
+          userId: actor.userId,
+          previousUserId: null,
+        });
+        fromChannelSender
+          .mockResolvedValueOnce({
+            actor: { kind: 'anonymous' },
+            match: 'unknown',
+          })
+          .mockResolvedValueOnce({ actor, match: 'linked' });
+
+        await service.process(message({ text: 'VINCULAR 123456' }));
+
+        expect(sendText).toHaveBeenCalledWith(
+          '+59171234567',
+          WHATSAPP_REPLIES[reply],
+        );
+      },
+    );
+
+    it('la historia clínica se nombra solo en la respuesta que la tiene encendida', () => {
+      expect(WHATSAPP_REPLIES.linkedClinical).toContain('tu historia clínica');
+      expect(WHATSAPP_REPLIES.linked).not.toContain('historia clínica');
+    });
+
+    it('a un número compartido le dice dónde pedir el código: en "Mis datos", o en "Mi perfil" si es doctor o administrador', () => {
+      expect(WHATSAPP_REPLIES.ambiguousHint).toContain(
+        'pide un código en "Mis datos" (en "Mi perfil" si eres doctor o administrador)',
+      );
+    });
+
+    it('al administrador le nombra lo que consulta desde ahora y que por WhatsApp no cambia nada', () => {
+      expect(WHATSAPP_REPLIES.linkedAdmin).toContain(
+        'los reportes, los cobros, los doctores y la agenda de la clínica',
+      );
+      expect(WHATSAPP_REPLIES.linkedAdmin).toContain(
+        'Los cambios se hacen desde tu panel.',
+      );
+    });
+
+    it('al doctor le avisa que por WhatsApp solo consulta', () => {
+      expect(WHATSAPP_REPLIES.linkedDoctor).toContain(
+        'Los cambios se hacen desde tu panel',
+      );
+    });
+
+    it('si la cuenta del código tiene el asistente desactivado, no le da la bienvenida', async () => {
+      redeem.mockResolvedValue({
+        status: 'linked',
+        userId: 'u-doc',
+        previousUserId: null,
+      });
+      fromChannelSender
+        .mockResolvedValueOnce({
+          actor: { kind: 'anonymous' },
+          match: 'unknown',
+        })
+        .mockResolvedValueOnce(DISABLED);
+
+      await service.process(message({ text: 'VINCULAR 123456' }));
+
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+    });
 
     it.each(['invalid_code', 'rate_limited'])(
       'si falla (%s) responde genérico, sin decir por qué',

@@ -11,7 +11,8 @@ import type { Patient } from '../../models/patient.model';
 
 const PATIENT = { id: 'patient-1', phone: '+59171234567', email: 'maria@correo.com' } as Patient;
 
-function setup(loginEmail: string | null, patient: Partial<Patient> = {}) {
+function setup(loginEmail: string | null, patient: Partial<Patient> = {}, loginPhone: string | null = null) {
+  const setPhone = vi.fn();
   const updateMyContact = vi.fn((data: { phone?: string; email?: string }) =>
     of({ ...PATIENT, ...patient, ...data } as Patient),
   );
@@ -20,7 +21,10 @@ function setup(loginEmail: string | null, patient: Partial<Patient> = {}) {
     providers: [
       provideTranslateService({ defaultLanguage: 'es' }),
       { provide: PatientsService, useValue: { updateMyContact } },
-      { provide: AuthService, useValue: { currentUser: signal({ displayName: 'María Quispe', email: loginEmail }) } },
+      {
+        provide: AuthService,
+        useValue: { currentUser: signal({ displayName: 'María Quispe', email: loginEmail, loginPhone }), setPhone },
+      },
     ],
   });
   const fixture = TestBed.createComponent(MyContactComponent);
@@ -28,7 +32,7 @@ function setup(loginEmail: string | null, patient: Partial<Patient> = {}) {
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const save = () => root.querySelector<HTMLButtonElement>('.contact__save')!;
-  return { fixture, root, updateMyContact, save };
+  return { fixture, root, updateMyContact, save, setPhone };
 }
 
 describe('MyContactComponent', () => {
@@ -46,7 +50,7 @@ describe('MyContactComponent', () => {
     });
 
     it('sin cambios no se puede guardar; al cambiar el teléfono guarda solo el teléfono y avisa', async () => {
-      const { fixture, updateMyContact, save } = setup('maria@correo.com');
+      const { fixture, updateMyContact, save, setPhone } = setup('maria@correo.com');
       const show = vi.spyOn(TestBed.inject(ToastService), 'show');
       expect(save().disabled).toBe(true);
 
@@ -61,6 +65,8 @@ describe('MyContactComponent', () => {
 
       expect(updateMyContact).toHaveBeenCalledWith({ phone: '+59170000001' });
       expect(show).toHaveBeenCalledWith('Tus datos quedaron guardados.');
+      // El recordatorio de Inicio se entera sin recargar.
+      expect(setPhone).toHaveBeenCalledWith('+59170000001');
       fixture.detectChanges();
       expect(save().disabled).toBe(true);
     });
@@ -85,7 +91,7 @@ describe('MyContactComponent', () => {
       const { fixture, root, updateMyContact, save } = setup(null, { email: null });
 
       expect(root.querySelector('app-phone-input')).toBeNull();
-      expect(root.textContent).toContain('+59171234567');
+      expect(root.textContent).toContain('+591 71234567');
       const input = root.querySelector<HTMLInputElement>('#contact-email')!;
       input.value = '  Maria@Correo.com ';
       input.dispatchEvent(new Event('input'));
@@ -94,6 +100,17 @@ describe('MyContactComponent', () => {
       await fixture.whenStable();
 
       expect(updateMyContact).toHaveBeenCalledWith({ email: 'maria@correo.com' });
+    });
+
+    it('si su ficha no tiene teléfono, puede guardar aquel con el que entra', async () => {
+      const { fixture, root, updateMyContact, save } = setup(null, { phone: null, email: null }, '+59170000009');
+
+      expect(root.textContent).toContain('+591 70000009');
+      expect(save().disabled).toBe(false);
+      save().click();
+      await fixture.whenStable();
+
+      expect(updateMyContact).toHaveBeenCalledWith({ phone: '+59170000009' });
     });
 
     it('un correo mal escrito se marca y no se manda', () => {

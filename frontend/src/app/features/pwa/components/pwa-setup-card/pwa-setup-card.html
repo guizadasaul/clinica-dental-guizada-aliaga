@@ -11,7 +11,8 @@
               Instala la app para recibir avisos
             </h2>
             <p class="card__body">
-              En el iPhone, los avisos llegan solo a la app instalada en la pantalla de inicio.
+              En el {{ install.deviceName }}, los avisos llegan solo a la app instalada en la
+              pantalla de inicio.
               {{ benefit() }}
             </p>
           </div>
@@ -33,6 +34,9 @@
               Activa los avisos
             </h2>
             <p class="card__body">{{ benefit() }}</p>
+            @if (failureText(); as text) {
+              <p class="card__error" role="alert">{{ text }}</p>
+            }
           </div>
           <div class="card__actions">
             <button type="button" class="card__text-btn" (click)="notNow()">Ahora no</button>

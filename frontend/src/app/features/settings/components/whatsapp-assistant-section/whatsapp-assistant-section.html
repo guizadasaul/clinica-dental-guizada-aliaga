@@ -1,0 +1,106 @@
+<section class="wa" aria-labelledby="whatsapp-assistant-title">
+  <h2 id="whatsapp-assistant-title" class="wa__title">Asistente por WhatsApp</h2>
+
+  @switch (view()) {
+    @case ('loading') {
+      <p class="wa__muted">Cargando...</p>
+    }
+    @case ('failed') {
+      <div class="wa__failure" role="alert">
+        <p>No pudimos cargar el asistente por WhatsApp. Revisa tu conexión e inténtalo de nuevo.</p>
+        <button type="button" class="wa__btn" data-action="retry" (click)="retry()">
+          Reintentar
+        </button>
+      </div>
+    }
+    @case ('disabled') {
+      <p class="wa__text" data-state="disabled">
+        El administrador desactivó el asistente por WhatsApp para tu cuenta. En el panel lo sigues
+        usando.
+      </p>
+    }
+    @default {
+      <p class="wa__lead">{{ lead() }}</p>
+
+      @if (view() === 'code') {
+        <div class="wa__link" data-state="code">
+          <p class="wa__step">
+            Envía este mensaje al asistente desde el WhatsApp que quieres vincular:
+          </p>
+          <p class="wa__code">{{ code()?.command }}</p>
+          <div class="wa__actions">
+            <a class="wa__primary" [href]="whatsappUrl()" target="_blank" rel="noopener"
+              >Abrir WhatsApp</a
+            >
+            <button type="button" class="wa__btn" (click)="cancelLinking()">Cancelar</button>
+          </div>
+          <p class="wa__hint">
+            El mensaje ya va escrito: solo envíalo. También puedes escribirlo tú al
+            {{ code()?.sendTo }}. El código vence a las {{ expiresAt() }}.
+          </p>
+          <p class="wa__waiting">Esperando tu mensaje...</p>
+        </div>
+      } @else {
+        <dl class="wa__rows">
+          <div class="wa__row" data-row="whatsapp">
+            <dt class="wa__label">Tu WhatsApp</dt>
+            @if (link(); as linked) {
+              <dd class="wa__value" data-state="linked">
+                <span class="wa__state">
+                  <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                  Vinculado: {{ linked.number }}
+                </span>
+                <span class="wa__note">
+                  Desde el {{ linkedSince() }}. Si pasas 90 días sin escribirle, hay que vincularlo
+                  de nuevo.
+                </span>
+              </dd>
+              <dd class="wa__action">
+                <button
+                  type="button"
+                  class="wa__btn"
+                  data-action="unlink"
+                  [disabled]="busy()"
+                  (click)="unlink()"
+                >
+                  {{ busy() ? 'Desvinculando...' : 'Desvincular' }}
+                </button>
+              </dd>
+            } @else {
+              <dd class="wa__value" [attr.data-state]="view()">
+                @if (view() === 'expired') {
+                  El código venció sin que llegara tu mensaje.
+                } @else {
+                  Sin vincular
+                  <span class="wa__note">{{ unlinkedNote() }}</span>
+                }
+              </dd>
+              <dd class="wa__action">
+                <button
+                  type="button"
+                  class="wa__btn"
+                  data-action="link"
+                  [disabled]="busy()"
+                  (click)="startLinking()"
+                >
+                  @if (busy()) {
+                    Generando el código...
+                  } @else {
+                    {{ view() === 'expired' ? 'Pedir otro código' : 'Vincular mi WhatsApp' }}
+                  }
+                </button>
+              </dd>
+            }
+          </div>
+        </dl>
+      }
+
+      @if (error(); as message) {
+        <p class="wa__error" role="alert">{{ message }}</p>
+      }
+    }
+  }
+
+  <!-- Siempre en la página: un lector de pantalla anuncia lo que cambia dentro. -->
+  <output class="wa__notice">{{ notice() }}</output>
+</section>

@@ -13,6 +13,7 @@ import type { ChatAuditContext } from '../domain/ChatAudit';
 import type { LlmToolCall, LlmToolDefinition } from '../domain/LlmProvider';
 import { ToolOutputWithLinks } from '../domain/ChatLink';
 import { ToolArgsValidator } from '../domain/ToolArgsValidator';
+import type { ToolContext } from '../domain/ToolContext';
 import type { ToolArgsValidator as IToolArgsValidator } from '../domain/ToolArgsValidator';
 import type {
   ToolExecutionPort,
@@ -22,6 +23,7 @@ import type {
 import { isToolAllowed } from '../domain/toolPermissions';
 import { readEnvInt } from '../../shared/env.util';
 import { ChatAuditLogger } from './chat-audit.logger';
+import { isToolEnabled } from './tool-features';
 import { ToolRegistry } from './tool-registry';
 import { sanitizeToolOutput } from './tool-output.sanitizer';
 
@@ -48,6 +50,19 @@ export type ToolErrorCode =
 
 class ToolTimeoutError extends Error {}
 
+/** La consulta no llegó a traer nada: no es un pedido mal hecho ni un dato que no existe. */
+const NO_DATA_CODES: ReadonlySet<ToolErrorCode> = new Set([
+  'timeout',
+  'internal_error',
+]);
+/**
+ * Lo que lee el modelo cuando una consulta falló. Con solo el código, ante
+ * un timeout de list_services contestó un precio inventado (5 de 5 con el
+ * modelo real).
+ */
+export const NO_DATA_NOTE =
+  'La consulta falló y no trajo ningún dato. Dile que no pudiste consultarlo ahora y que lo intente de nuevo en unos minutos. No des precios, montos, fechas, horarios ni nombres: no los tienes.';
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -55,7 +70,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /**
  * Se interpone entre el LLM y los services (CLI-87). Por cada tool call:
  * vuelve a autorizar contra la matriz (el LLM puede pedir una tool que no se
- * le ofreció), valida los argumentos con el DTO de la tool sin aceptar
+ * le ofreció) con el canal del turno, valida los argumentos con el DTO de la tool sin aceptar
  * campos extra, ejecuta con timeout y devuelve un resultado acotado. Nunca
  * lanza: los errores vuelven al modelo como códigos genéricos, sin mensaje
  * de excepción, stack ni valores de entrada.
@@ -70,8 +85,8 @@ export class ToolExecutor implements ToolExecutionPort {
     private readonly audit: ChatAuditLogger,
   ) {}
 
-  definitionsFor(actor: ChatActor): LlmToolDefinition[] {
-    return this.registry.forActor(actor).map((tool) => ({
+  definitionsFor(actor: ChatActor, context: ToolContext): LlmToolDefinition[] {
+    return this.registry.forActor(actor, context).map((tool) => ({
       name: tool.name,
       description: tool.description,
       parameters: tool.parameters,
@@ -81,13 +96,19 @@ export class ToolExecutor implements ToolExecutionPort {
   async execute(
     actor: ChatActor,
     call: LlmToolCall,
+    context: ToolContext,
     audit: ChatAuditContext = chatAuditContext(null, actor, null),
   ): Promise<ToolExecutionResult> {
     const tool = this.registry.find(call.name);
     if (!tool) {
       return this.error(call.name, 'error', 'unknown_tool');
     }
-    if (!isToolAllowed(actor, tool.name)) {
+    // Rol, canal y certeza de la identidad, y el interruptor de la función:
+    // el modelo puede pedir una tool que no se le ofreció.
+    if (
+      !isToolAllowed(actor, tool.name, context) ||
+      !isToolEnabled(tool.name, context)
+    ) {
       this.audit.security(audit, 'not_allowed', tool.name);
       return this.error(tool.name, 'denied', 'not_allowed');
     }
@@ -114,7 +135,7 @@ export class ToolExecutor implements ToolExecutionPort {
 
     try {
       const result = await this.withTimeout(
-        tool.execute(actor, validation.value),
+        tool.execute(actor, validation.value, context),
         tool.timeoutMs,
       );
       if (result instanceof ToolOutputWithLinks) {
@@ -124,6 +145,7 @@ export class ToolExecutor implements ToolExecutionPort {
           content: this.serialize(result.data),
           links: result.links,
           attachments: result.attachments,
+          ...(result.finalReply && { finalReply: result.finalReply }),
         };
       }
       return {
@@ -134,10 +156,12 @@ export class ToolExecutor implements ToolExecutionPort {
         attachments: [],
       };
     } catch (error) {
+      const code = this.errorCodeFor(tool.name, error);
       return this.error(
         tool.name,
         'error',
-        this.errorCodeFor(tool.name, error),
+        code,
+        NO_DATA_CODES.has(code) ? { note: NO_DATA_NOTE } : {},
       );
     }
   }

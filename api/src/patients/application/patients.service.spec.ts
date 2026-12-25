@@ -19,6 +19,8 @@ import { DiagnosisRepository } from '../../diagnoses/domain/DiagnosisRepository'
 import type { Diagnosis } from '../../diagnoses/domain/Diagnosis';
 import { MedicalConditionRepository } from '../../medical-conditions/domain/MedicalConditionRepository';
 import type { MedicalCondition } from '../../medical-conditions/domain/MedicalCondition';
+import { AccountPhoneService } from '../../auth/application/account-phone.service';
+import { PhoneTakenError } from '../../auth/domain/exceptions/PhoneTakenError';
 import { SupabaseAdminService } from '../../auth/infrastructure/SupabaseAdminService';
 import * as toothSurfaceValidator from '../../shared/validators/tooth-surface.validator';
 
@@ -153,7 +155,8 @@ const mockPatientRepo = {
 const mockUserRepo = {
   findByAuthUserId: jest.fn(),
   findById: jest.fn(),
-  findActiveByPhone: jest.fn(),
+  findPhoneOwner: jest.fn(),
+  findInactiveAccountsByPhone: jest.fn().mockResolvedValue([]),
   findByEmail: jest.fn(),
   upsertByAuthUserId: jest.fn(),
   createPlaceholder: jest.fn(),
@@ -171,6 +174,8 @@ const mockTreatmentRepo = {
 
 const mockSupabaseAdminService = {
   setConfirmedPhone: jest.fn(),
+  releasePhone: jest.fn(),
+  hasEmailLogin: jest.fn(),
 };
 
 const mockDiagnosisRepo = {
@@ -227,6 +232,8 @@ describe('PatientsService', () => {
           provide: MedicalConditionRepository,
           useValue: mockMedicalConditionRepo,
         },
+        // Las reglas del teléfono, de verdad: solo se simulan base y Supabase.
+        AccountPhoneService,
         { provide: SupabaseAdminService, useValue: mockSupabaseAdminService },
       ],
     }).compile();
@@ -333,35 +340,6 @@ describe('PatientsService', () => {
     });
 
     // CLI-181: con userId, vale el contacto que la persona ya tenga guardado.
-    it('con userId sin contacto en el alta ni en la persona se rechaza', async () => {
-      mockUserRepo.findByAuthUserId.mockResolvedValue(
-        makeAppUser(UserRole.ODONTOLOGIST, 'doctor-id'),
-      );
-      mockUserRepo.findById.mockResolvedValue(
-        new User(
-          'some-other-user-id',
-          null,
-          null,
-          UserRole.PATIENT,
-          'Name',
-          null,
-          null,
-          true,
-          new Date(),
-          new Date(),
-        ),
-      );
-
-      await expect(
-        service.createPatient(DOCTOR_AUTH_ID, 'some-other-user-id', {
-          firstName: 'A',
-          lastNamePaternal: 'B',
-          birthDate: new Date(),
-        }),
-      ).rejects.toThrow('Indica un teléfono o un correo electrónico');
-      expect(mockPatientRepo.create).not.toHaveBeenCalled();
-    });
-
     it('con userId guarda el correo nuevo en el usuario antes de crear la ficha', async () => {
       mockUserRepo.findByAuthUserId.mockResolvedValue(
         makeAppUser(UserRole.ODONTOLOGIST, 'doctor-id'),
@@ -439,8 +417,8 @@ describe('PatientsService', () => {
         );
         mockPatientRepo.findByDocument.mockReset();
         mockPatientRepo.findByDocument.mockResolvedValue(null);
-        mockUserRepo.findActiveByPhone.mockReset();
-        mockUserRepo.findActiveByPhone.mockResolvedValue([]);
+        mockUserRepo.findPhoneOwner.mockReset();
+        mockUserRepo.findPhoneOwner.mockResolvedValue(null);
         mockPatientRepo.createWithPlaceholderUser.mockReset();
         mockPatientRepo.createWithPlaceholderUser.mockResolvedValue(
           fakePatient({ userId: 'new-user' }),
@@ -469,25 +447,25 @@ describe('PatientsService', () => {
         });
 
         expect(mockPatientRepo.findByDocument).not.toHaveBeenCalled();
-        expect(mockUserRepo.findActiveByPhone).not.toHaveBeenCalled();
+        expect(mockUserRepo.findPhoneOwner).not.toHaveBeenCalled();
         expect(mockPatientRepo.createWithPlaceholderUser).toHaveBeenCalledWith(
           { displayName: 'Ana Arce', phone: null, email: 'ana@mail.com' },
           expect.anything(),
         );
       });
 
-      // CLI-181: teléfono o correo, al menos uno.
-      it('sin teléfono ni correo se rechaza y no crea nada', async () => {
-        await expect(
-          service.createPatient(DOCTOR_AUTH_ID, undefined, {
-            firstName: 'Ana',
-            lastNamePaternal: 'Arce',
-            birthDate: new Date(),
-          }),
-        ).rejects.toThrow('Indica un teléfono o un correo electrónico');
-        expect(
-          mockPatientRepo.createWithPlaceholderUser,
-        ).not.toHaveBeenCalled();
+      // Un hijo que usa el número de su mamá: ella queda como contacto de emergencia.
+      it('sin teléfono ni correo la ficha se crea igual', async () => {
+        await service.createPatient(DOCTOR_AUTH_ID, undefined, {
+          firstName: 'Ana',
+          lastNamePaternal: 'Arce',
+          birthDate: new Date(),
+          emergencyContactPhone: '+59171234567',
+        });
+        expect(mockPatientRepo.createWithPlaceholderUser).toHaveBeenCalledWith(
+          { displayName: 'Ana Arce', phone: null, email: null },
+          expect.anything(),
+        );
       });
 
       it('solo con teléfono alcanza', async () => {
@@ -533,23 +511,29 @@ describe('PatientsService', () => {
       });
 
       it('un teléfono que ya es de otra persona se bloquea y dice quién es', async () => {
-        mockUserRepo.findActiveByPhone.mockResolvedValue([
-          {
-            ...makeAppUser(UserRole.PATIENT, 'u-1'),
-            displayName: 'Carla Cruz',
-          },
-        ]);
+        mockUserRepo.findPhoneOwner.mockResolvedValue({
+          id: 'u-1',
+          name: 'Carla Cruz',
+        });
 
         await expect(
           service.createPatient(DOCTOR_AUTH_ID, undefined, NEW_PATIENT),
-        ).rejects.toThrow('Ya existe Carla Cruz con ese teléfono');
-        // Se busca el teléfono normalizado a E.164.
-        expect(mockUserRepo.findActiveByPhone).toHaveBeenCalledWith(
-          '+59171234567',
+        ).rejects.toThrow(
+          'Ese teléfono ya es de Carla Cruz. Si es de un familiar, deja vacío el teléfono del paciente y pon el número en el contacto de emergencia.',
         );
         expect(
           mockPatientRepo.createWithPlaceholderUser,
         ).not.toHaveBeenCalled();
+      });
+
+      it('si otra persona guarda el mismo teléfono a la vez, es un 409 y no un error interno', async () => {
+        mockPatientRepo.createWithPlaceholderUser.mockRejectedValue(
+          new PhoneTakenError(),
+        );
+
+        await expect(
+          service.createPatient(DOCTOR_AUTH_ID, undefined, NEW_PATIENT),
+        ).rejects.toThrow('Ese teléfono ya es de otra persona');
       });
 
       it('si igual choca el documento al crear (carrera), el mensaje habla del documento', async () => {
@@ -1043,6 +1027,45 @@ describe('PatientsService', () => {
       await expect(
         service.updatePatient('missing', { firstName: 'X' }),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    // El número de la mamá cargado en la ficha del hijo: se quita y queda libre.
+    it('phone: null quita el teléfono y libera el acceso con él', async () => {
+      const patient = fakePatient({ userId: 'user-1' });
+      mockPatientRepo.findPatientById.mockResolvedValue(patient);
+      mockPatientRepo.updatePatient.mockResolvedValue(patient);
+      mockUserRepo.findById.mockResolvedValue({
+        phone: patient.phone,
+        authUserId: 'auth-1',
+      });
+      mockSupabaseAdminService.hasEmailLogin.mockResolvedValue(true);
+      mockUserRepo.updateContactInfo.mockResolvedValue({
+        authUserId: 'auth-1',
+      });
+
+      await service.updatePatient('patient-1', { phone: null });
+
+      expect(mockUserRepo.updateContactInfo).toHaveBeenCalledWith('user-1', {
+        phone: null,
+        phoneLoginError: null,
+      });
+      expect(mockSupabaseAdminService.releasePhone).toHaveBeenCalledWith(
+        'auth-1',
+        '+59170011122',
+      );
+    });
+
+    it('no se puede quitar si es lo único con lo que entra', async () => {
+      mockUserRepo.findById.mockResolvedValue({
+        phone: '+59171234567',
+        authUserId: 'auth-1',
+      });
+      mockSupabaseAdminService.hasEmailLogin.mockResolvedValue(false);
+
+      await expect(
+        service.updatePatient('patient-1', { phone: null }),
+      ).rejects.toThrow('no se puede quitar');
+      expect(mockUserRepo.updateContactInfo).not.toHaveBeenCalled();
     });
 
     it('updates the email on the linked user when provided', async () => {
@@ -2334,6 +2357,46 @@ describe('PatientsService', () => {
 
       await expect(
         service.findMyClinicalRecord(PATIENT_AUTH_ID),
+      ).rejects.toThrow(NotFoundException);
+      expect(mockPatientRepo.findMedicalHistory).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findInitialClinicalRecord (para el asistente)', () => {
+    it('arma la misma historia inicial a partir del id de la ficha, sin pasar por la sesión', async () => {
+      const patient = fakePatient();
+      mockPatientRepo.findPatientById.mockResolvedValue(patient);
+      mockPatientRepo.findMedicalHistory.mockResolvedValue('history');
+      mockPatientRepo.findHygieneHabits.mockResolvedValue('hygiene');
+      mockPatientRepo.findFirstClinicalExam.mockResolvedValue('exam');
+      mockPatientRepo.findDentalExam.mockResolvedValue('diagnosis');
+      mockPatientRepo.findDentalExamVersions.mockResolvedValue([
+        { id: 'v1', version: 1, kind: 'correction' },
+        { id: 'v0', version: 0, kind: 'diagnosis' },
+      ]);
+
+      await expect(
+        service.findInitialClinicalRecord(patient.id),
+      ).resolves.toEqual({
+        patient,
+        medicalHistory: 'history',
+        hygieneHabits: 'hygiene',
+        clinicalExam: 'exam',
+        initialDiagnosis: 'diagnosis',
+      });
+      expect(mockPatientRepo.findPatientById).toHaveBeenCalledWith(patient.id);
+      expect(mockPatientRepo.findDentalExam).toHaveBeenCalledWith(
+        patient.id,
+        'v0',
+      );
+      expect(mockUserRepo.findByAuthUserId).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si esa ficha no existe', async () => {
+      mockPatientRepo.findPatientById.mockResolvedValue(null);
+
+      await expect(
+        service.findInitialClinicalRecord('no-existe'),
       ).rejects.toThrow(NotFoundException);
       expect(mockPatientRepo.findMedicalHistory).not.toHaveBeenCalled();
     });

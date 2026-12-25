@@ -22,181 +22,177 @@
         @if (record(); as r) {
           <app-my-contact [patient]="r.patient" />
 
-          <div class="profile__record-head">
-            <h2 class="section-title">Tu historia clínica inicial</h2>
-            @if (recordedLine(); as line) {
-              <p class="profile__muted">{{ line }}</p>
-            }
-          </div>
-          <div class="profile__grid">
-            <details class="card fold">
-              <summary class="fold__summary">
-                <h3 id="personal-title" class="fold__title">Datos personales</h3>
-                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
-              </summary>
-              @if (personalFacts().length > 0) {
-                <dl class="facts">
-                  @for (f of personalFacts(); track f.label) {
-                    <div class="facts__row">
-                      <dt>{{ f.label }}</dt>
-                      <dd>{{ f.value }}</dd>
-                    </div>
-                  }
-                </dl>
-              } @else {
-                <p class="profile__muted">Sin datos registrados.</p>
+          <!-- Una sola hoja, abierta: se lee de corrido, sin tocar nada. -->
+          <section class="card history" aria-labelledby="history-title">
+            <header class="history__head">
+              <h2 id="history-title" class="section-title">Tu historia clínica inicial</h2>
+              @if (recordedLine(); as line) {
+                <p class="profile__muted">{{ line }}</p>
               }
-            </details>
+            </header>
+            <div class="history__columns">
+              <section class="history__part">
+                <h3 class="history__title">Datos personales</h3>
+                @if (personalFacts().length > 0) {
+                  <dl class="facts">
+                    @for (f of personalFacts(); track f.label) {
+                      <div class="facts__row">
+                        <dt>{{ f.label }}</dt>
+                        <dd>{{ f.value }}</dd>
+                      </div>
+                    }
+                  </dl>
+                } @else {
+                  <p class="profile__muted">Sin datos registrados.</p>
+                }
+              </section>
 
-            <details class="card fold">
-              <summary class="fold__summary">
-                <h3 id="medical-title" class="fold__title">Antecedentes médicos</h3>
-                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
-              </summary>
-              @if (r.medicalHistory; as mh) {
-                <dl class="facts">
-                  <div class="facts__row">
-                    <dt>Condiciones</dt>
-                    <dd>
-                      @for (c of mh.conditions; track c.code; let last = $last) {
-                        {{ c.name }}{{ last ? '' : ', ' }}
-                      } @empty {
-                        Ninguna
-                      }
-                    </dd>
-                  </div>
-                  @if (mh.otherDiseases) {
+              <section class="history__part">
+                <h3 class="history__title">Antecedentes médicos</h3>
+                @if (r.medicalHistory; as mh) {
+                  <dl class="facts">
                     <div class="facts__row">
-                      <dt>Otras enfermedades</dt>
-                      <dd>{{ mh.otherDiseases }}</dd>
-                    </div>
-                  }
-                  <div class="facts__row">
-                    <dt>Medicamentos</dt>
-                    <dd>
-                      @for (m of mh.medications; track m.id) {
-                        <span class="facts__line">{{ medicationLabel(m) }}</span>
-                      } @empty {
-                        Ninguno
-                      }
-                    </dd>
-                  </div>
-                  <div class="facts__row">
-                    <dt>Reacción a la anestesia</dt>
-                    <dd>{{ anesthesiaLabel(mh.anesthesiaReactions) }}</dd>
-                  </div>
-                  @if (mh.gestationTrimester) {
-                    <div class="facts__row">
-                      <dt>Embarazo</dt>
-                      <dd>{{ mh.gestationTrimester }}.º trimestre</dd>
-                    </div>
-                  }
-                </dl>
-              } @else {
-                <p class="profile__muted">Sin antecedentes registrados.</p>
-              }
-            </details>
-
-            <details class="card fold">
-              <summary class="fold__summary">
-                <h3 id="hygiene-title" class="fold__title">Hábitos de higiene</h3>
-                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
-              </summary>
-              @if (r.hygieneHabits; as h) {
-                <dl class="facts">
-                  @if (brushingLabel(h.brushingFrequency); as freq) {
-                    <div class="facts__row">
-                      <dt>Cepillado</dt>
-                      <dd>{{ freq }}</dd>
-                    </div>
-                  }
-                  @for (habit of hygieneHabits; track habit.key) {
-                    <div class="facts__row">
-                      <dt>{{ habit.label }}</dt>
-                      <dd>{{ habitValue(h, habit.key) ? 'Sí' : 'No' }}</dd>
-                    </div>
-                  }
-                </dl>
-              } @else {
-                <p class="profile__muted">Sin hábitos registrados.</p>
-              }
-            </details>
-
-            <details class="card fold">
-              <summary class="fold__summary">
-                <h3 id="exam-title" class="fold__title">Examen clínico</h3>
-                <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
-              </summary>
-              @if (r.clinicalExam; as exam) {
-                <dl class="facts">
-                  @for (f of clinicalFindings; track f.key) {
-                    <div class="facts__row">
-                      <dt>{{ f.label }}</dt>
-                      <dd>{{ findingValue(exam, f.key) ? 'Sí' : 'No' }}</dd>
-                    </div>
-                  }
-                  <div class="facts__row">
-                    <dt>Oclusión</dt>
-                    <dd>{{ exam.occlusion || '—' }}</dd>
-                  </div>
-                </dl>
-              } @else {
-                <p class="profile__muted">Sin examen clínico registrado.</p>
-              }
-            </details>
-          </div>
-
-          <details class="card fold">
-            <summary class="fold__summary">
-              <h3 id="diagnosis-title" class="fold__title">Diagnóstico inicial</h3>
-              <span class="material-symbols-outlined fold__icon" aria-hidden="true">expand_more</span>
-            </summary>
-            @if (r.initialDiagnosis; as dx) {
-              <div class="diagnosis__chart">
-                <app-odontogram-chart
-                  [toothColor]="toothColor()"
-                  [toothNames]="toothNames()"
-                  [legendItems]="legend()"
-                  [interactive]="false"
-                />
-              </div>
-              @if (sortedFindings().length > 0) {
-                <ul class="findings">
-                  @for (f of sortedFindings(); track f.id) {
-                    <li class="findings__item">
-                      <span class="findings__place">{{ findingPlace(f) }}</span>
-                      <span>
-                        {{ findingTitle(f) }}
-                        @if (f.description) {
-                          <span class="findings__desc">— {{ f.description }}</span>
+                      <dt>Condiciones</dt>
+                      <dd>
+                        @for (c of mh.conditions; track c.code; let last = $last) {
+                          {{ c.name }}{{ last ? '' : ', ' }}
+                        } @empty {
+                          Ninguna
                         }
-                        @if (f.xrayRequested) {
-                          <span class="findings__desc">· Se solicitó radiografía</span>
+                      </dd>
+                    </div>
+                    @if (mh.otherDiseases) {
+                      <div class="facts__row">
+                        <dt>Otras enfermedades</dt>
+                        <dd>{{ mh.otherDiseases }}</dd>
+                      </div>
+                    }
+                    <div class="facts__row">
+                      <dt>Medicamentos</dt>
+                      <dd>
+                        @for (m of mh.medications; track m.id) {
+                          <span class="facts__line">{{ medicationLabel(m) }}</span>
+                        } @empty {
+                          Ninguno
                         }
-                      </span>
-                    </li>
-                  }
-                </ul>
+                      </dd>
+                    </div>
+                    <div class="facts__row">
+                      <dt>Reacción a la anestesia</dt>
+                      <dd>{{ anesthesiaLabel(mh.anesthesiaReactions) }}</dd>
+                    </div>
+                    @if (mh.gestationTrimester) {
+                      <div class="facts__row">
+                        <dt>Embarazo</dt>
+                        <dd>{{ mh.gestationTrimester }}.º trimestre</dd>
+                      </div>
+                    }
+                  </dl>
+                } @else {
+                  <p class="profile__muted">Sin antecedentes registrados.</p>
+                }
+              </section>
+
+              <section class="history__part">
+                <h3 class="history__title">Hábitos de higiene</h3>
+                @if (r.hygieneHabits; as h) {
+                  <dl class="facts">
+                    @if (brushingLabel(h.brushingFrequency); as freq) {
+                      <div class="facts__row">
+                        <dt>Cepillado</dt>
+                        <dd>{{ freq }}</dd>
+                      </div>
+                    }
+                    @for (habit of hygieneHabits; track habit.key) {
+                      <div class="facts__row">
+                        <dt>{{ habit.label }}</dt>
+                        <dd>{{ habitValue(h, habit.key) ? 'Sí' : 'No' }}</dd>
+                      </div>
+                    }
+                  </dl>
+                } @else {
+                  <p class="profile__muted">Sin hábitos registrados.</p>
+                }
+              </section>
+
+              <section class="history__part">
+                <h3 class="history__title">Examen clínico</h3>
+                @if (r.clinicalExam; as exam) {
+                  <dl class="facts">
+                    @for (f of clinicalFindings; track f.key) {
+                      <div class="facts__row">
+                        <dt>{{ f.label }}</dt>
+                        <dd>{{ findingValue(exam, f.key) ? 'Sí' : 'No' }}</dd>
+                      </div>
+                    }
+                    <div class="facts__row">
+                      <dt>Oclusión</dt>
+                      <dd>{{ exam.occlusion || '—' }}</dd>
+                    </div>
+                  </dl>
+                } @else {
+                  <p class="profile__muted">Sin examen clínico registrado.</p>
+                }
+              </section>
+            </div>
+
+            <section class="history__part">
+              <h3 class="history__title">Diagnóstico inicial</h3>
+              @if (r.initialDiagnosis; as dx) {
+                <div class="diagnosis__chart">
+                  <app-odontogram-chart
+                    [toothColor]="toothColor()"
+                    [toothNames]="toothNames()"
+                    [legendItems]="legend()"
+                    [interactive]="false"
+                  />
+                </div>
+                @if (sortedFindings().length > 0) {
+                  <ul class="findings">
+                    @for (f of sortedFindings(); track f.id) {
+                      <li class="findings__item">
+                        <span class="findings__place">{{ findingPlace(f) }}</span>
+                        <span>
+                          {{ findingTitle(f) }}
+                          @if (f.description) {
+                            <span class="findings__desc">— {{ f.description }}</span>
+                          }
+                          @if (f.xrayRequested) {
+                            <span class="findings__desc">· Se solicitó radiografía</span>
+                          }
+                        </span>
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <p class="profile__muted">No se registraron hallazgos en este diagnóstico.</p>
+                }
+                @if (dx.notes) {
+                  <p class="diagnosis__notes">{{ dx.notes }}</p>
+                }
               } @else {
-                <p class="profile__muted">No se registraron hallazgos en este diagnóstico.</p>
+                <p class="profile__muted">Todavía no hay un diagnóstico registrado.</p>
               }
-              @if (dx.notes) {
-                <p class="diagnosis__notes">{{ dx.notes }}</p>
-              }
-            } @else {
-              <p class="profile__muted">Todavía no hay un diagnóstico registrado.</p>
-            }
-          </details>
+            </section>
+          </section>
         }
       }
     }
 
-    <!-- Fuera del estado de la ficha: instalar la app y los avisos no dependen de ella. -->
+    <!-- Fuera del estado de la ficha: el asistente por WhatsApp, instalar la app y los avisos no dependen de ella. -->
+    <div class="card profile__whatsapp">
+      <app-whatsapp-assistant-section audience="patient" />
+    </div>
+
     @if (pwaOffer.visible()) {
       <div class="card profile__device">
         <app-pwa-device-section [role]="'patient'" />
       </div>
     }
+
+    <div class="card profile__help">
+      <app-guide-link />
+    </div>
 
     <button type="button" class="profile__logout" (click)="logout()">
       <span class="material-symbols-outlined" aria-hidden="true">logout</span>

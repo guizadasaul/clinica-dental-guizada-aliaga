@@ -12,6 +12,10 @@ import type {
 import { ToolOutputWithLinks } from '../../domain/ChatLink';
 import type { ToothProcedure } from '../../../patients/domain/ToothProcedure';
 import type { ChatActor } from '../../domain/ChatActor';
+import {
+  WEB_SESSION as WEB,
+  WHATSAPP_PHONE as WHATSAPP,
+} from '../../application/testing/tool-contexts';
 import { ClassValidatorToolArgsValidator } from './class-validator-tool-args.validator';
 import {
   CancelMyQrPaymentTool,
@@ -119,6 +123,7 @@ function visit(date: string, status: string): PatientAppointment {
     appointmentDatetime: new Date(`${date}T14:00:00Z`),
     durationMinutes: 30,
     doctorName: 'Dra. Lucía Rojas',
+    doctorWhatsapp: '+59170000001',
     treatmentName: 'Limpieza',
     status,
   };
@@ -144,8 +149,8 @@ describe('patient tools (CLI-91, CLI-235)', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('exporta las 10 tools del paciente', () => {
-    expect(PATIENT_TOOLS).toHaveLength(10);
+  it('exporta las 13 tools del paciente', () => {
+    expect(PATIENT_TOOLS).toHaveLength(13);
   });
 
   describe.each([
@@ -170,7 +175,7 @@ describe('patient tools (CLI-91, CLI-235)', () => {
     ],
     [
       'get_my_quotes',
-      () => new GetMyQuotesTool(quotes).execute(patientWithoutProfile),
+      () => new GetMyQuotesTool(quotes).execute(patientWithoutProfile, {}, WEB),
     ],
     [
       'get_my_balance',
@@ -332,7 +337,11 @@ describe('patient tools (CLI-91, CLI-235)', () => {
     it('numera presupuestos y líneas, con lo pagado y lo pendiente de cada una, sin notas ni ids', async () => {
       quotesService.findSharedByPatient.mockResolvedValue([quote()]);
 
-      const result = await new GetMyQuotesTool(quotes).execute(patient);
+      const result = await new GetMyQuotesTool(quotes).execute(
+        patient,
+        {},
+        WHATSAPP,
+      );
 
       expect(quotesService.findSharedByPatient).toHaveBeenCalledWith(
         'patient-1',
@@ -394,7 +403,11 @@ describe('patient tools (CLI-91, CLI-235)', () => {
 
       const {
         quotes: [first],
-      } = (await new GetMyQuotesTool(quotes).execute(patient)) as {
+      } = (await new GetMyQuotesTool(quotes).execute(
+        patient,
+        {},
+        WHATSAPP,
+      )) as {
         quotes: Array<{ lines: Array<{ status: string }> }>;
       };
 
@@ -410,7 +423,11 @@ describe('patient tools (CLI-91, CLI-235)', () => {
         ...Array.from({ length: 5 }, () => quote({ status: 'paid' })),
       ]);
 
-      const result = (await new GetMyQuotesTool(quotes).execute(patient)) as {
+      const result = (await new GetMyQuotesTool(quotes).execute(
+        patient,
+        {},
+        WHATSAPP,
+      )) as {
         total: number;
         quotes: Array<{ quote: number; status: string }>;
       };
@@ -428,11 +445,57 @@ describe('patient tools (CLI-91, CLI-235)', () => {
 
       const {
         quotes: [first],
-      } = (await new GetMyQuotesTool(quotes).execute(patient)) as {
+      } = (await new GetMyQuotesTool(quotes).execute(
+        patient,
+        {},
+        WHATSAPP,
+      )) as {
         quotes: Array<{ status: string }>;
       };
 
       expect(first.status).toBe('raro');
+    });
+
+    it('en la web suma el botón a "Pagos", donde está cada recibo; los datos no cambian', async () => {
+      quotesService.findSharedByPatient.mockResolvedValue([quote()]);
+
+      const onWeb = (await new GetMyQuotesTool(quotes).execute(
+        patient,
+        {},
+        WEB,
+      )) as ToolOutputWithLinks;
+      const onWhatsapp = await new GetMyQuotesTool(quotes).execute(
+        patient,
+        {},
+        WHATSAPP,
+      );
+
+      expect(onWeb).toBeInstanceOf(ToolOutputWithLinks);
+      expect(onWeb.links).toEqual([
+        {
+          label: 'Ver mis pagos',
+          url: 'http://localhost:4200/dashboard/pagos',
+        },
+      ]);
+      expect(onWeb.data).toEqual({
+        ...(onWhatsapp as object),
+        buttons: ['Ver mis pagos'],
+        buttonsNote: expect.any(String) as string,
+      });
+      // Por WhatsApp alargaría el mensaje: van solo los datos.
+      expect(onWhatsapp).not.toBeInstanceOf(ToolOutputWithLinks);
+    });
+
+    it('sin presupuestos no ofrece el botón', async () => {
+      quotesService.findSharedByPatient.mockResolvedValue([]);
+
+      await expect(
+        new GetMyQuotesTool(quotes).execute(patient, {}, WEB),
+      ).resolves.toEqual({
+        total: 0,
+        quotes: [],
+        note: expect.any(String) as string,
+      });
     });
   });
 
@@ -689,7 +752,7 @@ describe('patient tools (CLI-91, CLI-235)', () => {
       })) as ToolOutputWithLinks;
 
       expect(financesService.createPatientQrCharge).not.toHaveBeenCalled();
-      expect(result.attachments[0].chargeId).toBe('charge-1');
+      expect(result.attachments[0]).toMatchObject({ chargeId: 'charge-1' });
       expect(result.data).toMatchObject({ alreadyPending: true });
     });
 

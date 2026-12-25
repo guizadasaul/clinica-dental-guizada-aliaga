@@ -53,14 +53,12 @@ function installPrompt(outcome: 'accepted' | 'dismissed') {
 describe('PwaInstallService', () => {
   it('en Android ofrece instalar cuando Chrome avisa, y frena la barrita automática', () => {
     const { service, win } = setup();
-    expect(service.canInstall()).toBe(false);
 
     const event = installPrompt('accepted');
     win.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
     expect(service.canPromptInstall()).toBe(true);
-    expect(service.canInstall()).toBe(true);
     expect(service.needsManualInstall()).toBe(false);
   });
 
@@ -96,7 +94,6 @@ describe('PwaInstallService', () => {
 
     expect(service.isIos).toBe(true);
     expect(service.needsManualInstall()).toBe(true);
-    expect(service.canInstall()).toBe(true);
   });
 
   it('el iPad que se presenta como Mac se reconoce por la pantalla táctil', () => {
@@ -122,7 +119,21 @@ describe('PwaInstallService', () => {
 
     expect(service.isStandalone()).toBe(true);
     expect(service.needsManualInstall()).toBe(false);
-    expect(service.canInstall()).toBe(false);
+  });
+
+  it('dice con qué navegador se entró y cómo llamar al aparato', () => {
+    const chromeIos =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1';
+    const iphone = setup({ userAgent: chromeIos, maxTouchPoints: 5 }).service;
+    expect([iphone.browser, iphone.deviceName]).toEqual(['chrome', 'iPhone']);
+    TestBed.resetTestingModule();
+
+    const ipad = setup({ userAgent: IPAD_AS_MAC, maxTouchPoints: 5 }).service;
+    expect([ipad.browser, ipad.deviceName]).toEqual(['safari', 'iPad']);
+    TestBed.resetTestingModule();
+
+    const android = setup({ userAgent: ANDROID }).service;
+    expect([android.browser, android.deviceName]).toEqual(['chrome', 'celular']);
   });
 
   it('se entera si la app pasa a abrirse instalada', () => {
@@ -144,6 +155,5 @@ describe('PwaInstallService', () => {
     expect(service.isIos).toBe(false);
     expect(service.isHandheld).toBe(false);
     expect(service.isStandalone()).toBe(false);
-    expect(service.canInstall()).toBe(false);
   });
 });

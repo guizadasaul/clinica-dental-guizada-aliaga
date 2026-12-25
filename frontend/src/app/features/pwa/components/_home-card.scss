@@ -1,0 +1,128 @@
+@use 'breakpoints' as bp;
+@use 'pwa-ui';
+
+// La tarjeta de Inicio que ofrece el paso que falta («Falta tu teléfono»,
+// «Activa los avisos»): las dos se ven igual y nunca salen juntas.
+//
+// Alineada con el contenido de cada Inicio (mismo margen izquierdo que el
+// saludo). Sin animación de entrada: el Inicio se abre muchas veces al día.
+.wrap {
+  // Las columnas dependen del espacio que deja el menú lateral, no de la
+  // ventana (igual que el Inicio del doctor, CLI-267).
+  container: pwa-card / inline-size;
+  padding: var(--space-8) var(--space-8) 0;
+
+  @include bp.down(md) {
+    padding: var(--space-6) var(--space-4) 0;
+  }
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  max-width: 52rem;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: #fff;
+  font-family: var(--font-body);
+}
+
+// Sin lugar para texto y botones en una fila: el texto arriba, los botones
+// abajo a la derecha.
+@container pwa-card (max-width: 40rem) {
+  .card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .card__actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+.card.card--compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-3);
+}
+
+.card__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.card__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.card__icon {
+  flex-shrink: 0;
+  font-size: 1.25rem;
+  color: var(--color-primary-dark);
+}
+
+.card__body {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.card__error {
+  @extend %pwa-error;
+  margin: var(--space-2) 0 0;
+}
+
+.card--compact .card__body {
+  margin: 0;
+}
+
+.card__body--strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.card__actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-2);
+
+  // En el celular la acción principal queda arriba, de borde a borde.
+  @include bp.down(md) {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+
+.card__primary {
+  @extend %pwa-button-primary;
+  text-decoration: none;
+}
+
+.card__ghost {
+  @extend %pwa-button-ghost;
+}
+
+.card__text-btn {
+  @extend %pwa-button-text;
+}
+
+.card__close {
+  @extend %pwa-icon-close;
+}

@@ -29,6 +29,11 @@ import type {
 } from '../../domain/DentalExam';
 import { PatientMapper } from './patient.mapper';
 import { UserMapper } from '../../../auth/infrastructure/persistence/user.mapper';
+import {
+  isPhoneIndexViolation,
+  settleSharedPhone,
+} from '../../../auth/infrastructure/persistence/phone-writes';
+import { PhoneTakenError } from '../../../auth/domain/exceptions/PhoneTakenError';
 import type { CreatePlaceholderUserData } from '../../../auth/domain/UserRepository';
 import { OdontogramEntryMapper } from './odontogram-entry.mapper';
 import { ToothProcedureMapper } from './tooth-procedure.mapper';
@@ -382,16 +387,20 @@ export class PrismaPatientsRepository implements IPatientRepository {
     user: CreatePlaceholderUserData,
     data: CreatePatientData,
   ): Promise<Patient> {
-    const record = await this.prisma.transaction(async (tx) => {
-      const created = await tx.users.create({
-        data: UserMapper.toPlaceholderCreateInput(user),
+    try {
+      const record = await this.prisma.transaction(async (tx) => {
+        const created = await tx.users.create({
+          data: UserMapper.toPlaceholderCreateInput(user),
+        });
+        return tx.patients.create({
+          data: toPatientCreateData(created.id, data),
+          include: { users: true },
+        });
       });
-      return tx.patients.create({
-        data: toPatientCreateData(created.id, data),
-        include: { users: true },
-      });
-    });
-    return PatientMapper.toDomainPatient(record);
+      return PatientMapper.toDomainPatient(record);
+    } catch (error: unknown) {
+      throw isPhoneIndexViolation(error) ? new PhoneTakenError() : error;
+    }
   }
 
   async findByDocument(
@@ -444,10 +453,13 @@ export class PrismaPatientsRepository implements IPatientRepository {
   async softDeletePatient(userId: string, deletedBy: string): Promise<void> {
     const now = new Date();
     await this.prisma.transaction(async (tx) => {
-      await tx.users.update({
+      const { phone } = await tx.users.update({
         where: { id: userId },
-        data: { is_active: false, updated_at: now },
+        data: { is_active: false, phone_shared: false, updated_at: now },
+        select: { phone: true },
       });
+      // Si compartía el número con otra ficha, ahora es solo de la otra.
+      await settleSharedPhone(tx, phone);
       await tx.patients.updateMany({
         where: { user_id: userId, deleted_at: null },
         data: { deleted_at: now, deleted_by: deletedBy, updated_at: now },

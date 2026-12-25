@@ -1,4 +1,8 @@
-import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type {
   ChannelIdentity,
   ChannelIdentityRepository,
@@ -11,10 +15,20 @@ import {
   hashLinkCode,
   normalizeExternalNumber,
 } from './channel-linking.service';
+import type { LinkAccount } from './channel-linking.service';
 
 const NOW = new Date('2026-09-26T12:00:00Z');
 const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
 const NUMBER = '+59171234567';
+
+function account(id: string, chatWhatsappEnabled = true): LinkAccount {
+  return { id, chatWhatsappEnabled };
+}
+
+function daysAfter(days: number): Date {
+  return new Date(NOW.getTime() + days * DAY);
+}
 
 interface StoredCode extends NewLinkCodeData {
   usedAt: Date | null;
@@ -25,6 +39,7 @@ class InMemoryChannelIdentityRepository implements ChannelIdentityRepository {
   codes: StoredCode[] = [];
   attempts: Array<{ externalId: string; succeeded: boolean; at: Date }> = [];
   identities: ChannelIdentity[] = [];
+  access: Array<{ userId: string; enabled: boolean }> = [];
   clock = NOW;
   private nextId = 1;
 
@@ -104,6 +119,7 @@ class InMemoryChannelIdentityRepository implements ChannelIdentityRepository {
       externalId,
       verifiedAt: now,
       revokedAt: null,
+      lastUsedAt: null,
     };
     this.identities.push(identity);
     return Promise.resolve({
@@ -138,6 +154,41 @@ class InMemoryChannelIdentityRepository implements ChannelIdentityRepository {
     return Promise.resolve(Boolean(identity));
   }
 
+  markUsed(id: string, now: Date): Promise<void> {
+    const identity = this.identities.find((i) => i.id === id && !i.revokedAt);
+    if (identity) identity.lastUsedAt = now;
+    return Promise.resolve();
+  }
+
+  revokeIdleSince(cutoff: Date, now: Date): Promise<number> {
+    const idle = this.identities.filter(
+      (i) => !i.revokedAt && (i.lastUsedAt ?? i.verifiedAt) < cutoff,
+    );
+    for (const identity of idle) identity.revokedAt = now;
+    return Promise.resolve(idle.length);
+  }
+
+  setChannelAccess(
+    userId: string,
+    channel: LinkableChannel,
+    enabled: boolean,
+    now: Date,
+  ): Promise<void> {
+    this.access.push({ userId, enabled });
+    if (!enabled) {
+      for (const identity of this.identities) {
+        if (
+          identity.userId === userId &&
+          identity.channel === channel &&
+          !identity.revokedAt
+        ) {
+          identity.revokedAt = now;
+        }
+      }
+    }
+    return Promise.resolve();
+  }
+
   purgeLinkDataBefore(): Promise<number> {
     return Promise.resolve(0);
   }
@@ -151,6 +202,8 @@ describe('ChannelLinkingService (CLI-100)', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
     delete process.env['CHAT_LINK_CODE_TTL_MINUTES'];
+    delete process.env['CHAT_LINK_MAX_IDLE_DAYS'];
+    delete process.env['CHAT_CLINICAL_ENABLED'];
     repo = new InMemoryChannelIdentityRepository();
     service = new ChannelLinkingService(repo);
   });
@@ -161,7 +214,11 @@ describe('ChannelLinkingService (CLI-100)', () => {
 
   describe('requestCode', () => {
     it('da un código de 6 dígitos que vence en 10 minutos y guarda solo su hash', async () => {
-      const issued = await service.requestCode('user-1', 'whatsapp', NOW);
+      const issued = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
 
       expect(issued.code).toMatch(/^\d{6}$/);
       expect(issued.command).toBe(`VINCULAR ${issued.code}`);
@@ -175,14 +232,22 @@ describe('ChannelLinkingService (CLI-100)', () => {
     it('respeta CHAT_LINK_CODE_TTL_MINUTES', async () => {
       process.env['CHAT_LINK_CODE_TTL_MINUTES'] = '3';
 
-      const issued = await service.requestCode('user-1', 'whatsapp', NOW);
+      const issued = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
 
       expect(issued.expiresAt).toEqual(new Date(NOW.getTime() + 3 * MINUTE));
     });
 
     it('un código nuevo invalida el anterior sin usar', async () => {
-      const first = await service.requestCode('user-1', 'whatsapp', NOW);
-      await service.requestCode('user-1', 'whatsapp', NOW);
+      const first = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
+      await service.requestCode(account('user-1'), 'whatsapp', NOW);
 
       await expect(
         service.redeem('whatsapp', NUMBER, first.code, NOW),
@@ -199,16 +264,27 @@ describe('ChannelLinkingService (CLI-100)', () => {
       );
 
       await expect(
-        stuck.requestCode('user-1', 'whatsapp', NOW),
+        stuck.requestCode(account('user-1'), 'whatsapp', NOW),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(busy.hasActiveLinkCode).toHaveBeenCalledTimes(5);
       expect(busy.replaceLinkCode).not.toHaveBeenCalled();
     });
 
+    it('con el asistente desactivado por el administrador no da código ni guarda nada', async () => {
+      await expect(
+        service.requestCode(account('user-1', false), 'whatsapp', NOW),
+      ).rejects.toThrow(
+        new ForbiddenException(
+          'El administrador desactivó el asistente por WhatsApp para tu cuenta',
+        ),
+      );
+      expect(repo.codes).toHaveLength(0);
+    });
+
     it('usa la hora actual si no se la pasan', async () => {
       const before = Date.now();
 
-      const issued = await service.requestCode('user-1', 'whatsapp');
+      const issued = await service.requestCode(account('user-1'), 'whatsapp');
 
       expect(issued.expiresAt.getTime()).toBeGreaterThanOrEqual(
         before + 10 * MINUTE,
@@ -218,7 +294,11 @@ describe('ChannelLinkingService (CLI-100)', () => {
 
   describe('redeem', () => {
     it('vincula el número con el código vigente y lo marca como usado', async () => {
-      const { code } = await service.requestCode('user-1', 'whatsapp', NOW);
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
 
       await expect(
         service.redeem('whatsapp', '59171234567', ` ${code} `, NOW),
@@ -237,7 +317,11 @@ describe('ChannelLinkingService (CLI-100)', () => {
     });
 
     it('un código vencido no vincula', async () => {
-      const { code } = await service.requestCode('user-1', 'whatsapp', NOW);
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
       const later = new Date(NOW.getTime() + 11 * MINUTE);
 
       await expect(
@@ -249,7 +333,7 @@ describe('ChannelLinkingService (CLI-100)', () => {
     it.each(['000000', '12345', 'abcdef', ''])(
       'un código incorrecto o mal formado (%p) no vincula y cuenta como intento fallido',
       async (code) => {
-        await service.requestCode('user-1', 'whatsapp', NOW);
+        await service.requestCode(account('user-1'), 'whatsapp', NOW);
 
         await expect(
           service.redeem('whatsapp', NUMBER, code, NOW),
@@ -261,7 +345,11 @@ describe('ChannelLinkingService (CLI-100)', () => {
     );
 
     it('después de 5 intentos fallidos en una hora, el 6.º se rechaza aunque el código sea correcto', async () => {
-      const { code } = await service.requestCode('user-1', 'whatsapp', NOW);
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
       for (let i = 0; i < 5; i++) {
         await service.redeem('whatsapp', NUMBER, '999999', NOW);
       }
@@ -279,7 +367,11 @@ describe('ChannelLinkingService (CLI-100)', () => {
         await service.redeem('whatsapp', NUMBER, '999999', oneHourAgo);
       }
       repo.clock = NOW;
-      const { code } = await service.requestCode('user-1', 'whatsapp', NOW);
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
 
       await expect(
         service.redeem('whatsapp', NUMBER, code, NOW),
@@ -290,7 +382,11 @@ describe('ChannelLinkingService (CLI-100)', () => {
       for (let i = 0; i < 5; i++) {
         await service.redeem('whatsapp', NUMBER, '999999', NOW);
       }
-      const { code } = await service.requestCode('user-1', 'whatsapp', NOW);
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
 
       await expect(
         service.redeem('whatsapp', '+59176543210', code, NOW),
@@ -298,9 +394,17 @@ describe('ChannelLinkingService (CLI-100)', () => {
     });
 
     it('un número ya vinculado a otra cuenta pasa a la nueva y revoca el vínculo anterior', async () => {
-      const first = await service.requestCode('user-1', 'whatsapp', NOW);
+      const first = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
       await service.redeem('whatsapp', NUMBER, first.code, NOW);
-      const second = await service.requestCode('user-2', 'whatsapp', NOW);
+      const second = await service.requestCode(
+        account('user-2'),
+        'whatsapp',
+        NOW,
+      );
 
       await expect(
         service.redeem('whatsapp', NUMBER, second.code, NOW),
@@ -325,7 +429,7 @@ describe('ChannelLinkingService (CLI-100)', () => {
     });
 
     it('usa la hora actual si no se la pasan', async () => {
-      const { code } = await service.requestCode('user-1', 'whatsapp');
+      const { code } = await service.requestCode(account('user-1'), 'whatsapp');
 
       await expect(
         service.redeem('whatsapp', NUMBER, code),
@@ -337,10 +441,14 @@ describe('ChannelLinkingService (CLI-100)', () => {
 
   describe('listLinks / unlink', () => {
     it('lista los vínculos activos con el número enmascarado', async () => {
-      const { code } = await service.requestCode('user-1', 'whatsapp', NOW);
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
       await service.redeem('whatsapp', NUMBER, code, NOW);
 
-      await expect(service.listLinks('user-1')).resolves.toEqual([
+      await expect(service.listLinks('user-1', NOW)).resolves.toEqual([
         {
           id: 'link-1',
           channel: 'whatsapp',
@@ -350,18 +458,192 @@ describe('ChannelLinkingService (CLI-100)', () => {
       ]);
     });
 
+    it('un vínculo sin uso hace más de 90 días ya no figura', async () => {
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
+      await service.redeem('whatsapp', NUMBER, code, NOW);
+
+      await expect(
+        service.listLinks('user-1', daysAfter(90)),
+      ).resolves.toHaveLength(1);
+      await expect(service.listLinks('user-1', daysAfter(91))).resolves.toEqual(
+        [],
+      );
+    });
+
+    it('sin fecha usa la hora actual', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, new Date());
+
+      await expect(service.listLinks('user-1')).resolves.toHaveLength(1);
+    });
+
     it('desvincula un vínculo propio; uno ajeno o inexistente es 404', async () => {
-      const { code } = await service.requestCode('user-1', 'whatsapp', NOW);
+      const { code } = await service.requestCode(
+        account('user-1'),
+        'whatsapp',
+        NOW,
+      );
       await service.redeem('whatsapp', NUMBER, code, NOW);
 
       await expect(
         service.unlink('user-2', 'link-1', NOW),
       ).rejects.toBeInstanceOf(NotFoundException);
       await service.unlink('user-1', 'link-1');
-      await expect(service.listLinks('user-1')).resolves.toEqual([]);
+      await expect(service.listLinks('user-1', NOW)).resolves.toEqual([]);
       await expect(
         service.unlink('user-1', 'link-1', NOW),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('whatsappStatus', () => {
+    it('sin número vinculado: activado y sin vínculo', async () => {
+      await expect(
+        service.whatsappStatus(account('user-1'), NOW),
+      ).resolves.toEqual({ enabled: true, link: null, clinicalRecord: false });
+    });
+
+    it('dice si con el número vinculado también se consulta la historia clínica', async () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      await expect(
+        service.whatsappStatus(account('user-1'), NOW),
+      ).resolves.toEqual({ enabled: true, link: null, clinicalRecord: true });
+    });
+
+    it('con número vinculado lo muestra enmascarado', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+
+      await expect(
+        service.whatsappStatus(account('user-1'), NOW),
+      ).resolves.toEqual({
+        enabled: true,
+        link: {
+          id: 'link-1',
+          channel: 'whatsapp',
+          number: '•••• 4567',
+          verifiedAt: NOW,
+        },
+        clinicalRecord: false,
+      });
+    });
+
+    it('desactivado por el administrador', async () => {
+      await expect(
+        service.whatsappStatus(account('user-1', false)),
+      ).resolves.toEqual({ enabled: false, link: null, clinicalRecord: false });
+    });
+  });
+
+  describe('usableIdentity', () => {
+    it('un número sin vínculo no es de nadie', async () => {
+      await expect(
+        service.usableIdentity('whatsapp', NUMBER, NOW),
+      ).resolves.toBeNull();
+    });
+
+    it('devuelve el vínculo y anota que se usó', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+      const later = daysAfter(3);
+
+      await expect(
+        service.usableIdentity('whatsapp', NUMBER, later),
+      ).resolves.toMatchObject({ userId: 'user-1' });
+      expect(repo.identities[0].lastUsedAt).toEqual(later);
+    });
+
+    it('no vuelve a anotar el uso hasta el día siguiente', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+      const markUsed = jest.spyOn(repo, 'markUsed');
+      await service.usableIdentity('whatsapp', NUMBER, NOW);
+
+      await service.usableIdentity(
+        'whatsapp',
+        NUMBER,
+        new Date(NOW.getTime() + 60 * MINUTE),
+      );
+      expect(markUsed).toHaveBeenCalledTimes(1);
+
+      await service.usableIdentity('whatsapp', NUMBER, daysAfter(1));
+      expect(markUsed).toHaveBeenCalledTimes(2);
+    });
+
+    it('cada uso corre el vencimiento: 90 días desde el último mensaje', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+      await service.usableIdentity('whatsapp', NUMBER, daysAfter(80));
+
+      await expect(
+        service.usableIdentity('whatsapp', NUMBER, daysAfter(160)),
+      ).resolves.toMatchObject({ userId: 'user-1' });
+    });
+
+    it('sin uso hace más de 90 días deja de valer y queda revocado', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+      const later = daysAfter(91);
+
+      await expect(
+        service.usableIdentity('whatsapp', NUMBER, later),
+      ).resolves.toBeNull();
+      expect(repo.identities[0].revokedAt).toEqual(later);
+      await expect(
+        repo.findActiveByExternalId('whatsapp', NUMBER),
+      ).resolves.toBeNull();
+    });
+
+    it('respeta CHAT_LINK_MAX_IDLE_DAYS', async () => {
+      process.env['CHAT_LINK_MAX_IDLE_DAYS'] = '7';
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+
+      await expect(
+        service.usableIdentity('whatsapp', NUMBER, daysAfter(8)),
+      ).resolves.toBeNull();
+    });
+
+    it('sin fecha usa la hora actual', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, new Date());
+
+      await expect(
+        service.usableIdentity('whatsapp', NUMBER),
+      ).resolves.toMatchObject({ userId: 'user-1' });
+    });
+  });
+
+  describe('revokeIdle', () => {
+    it('revoca solo los vínculos sin uso hace más de 90 días', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+      await repo.linkIdentity('user-2', 'whatsapp', '+59176543210', NOW);
+      await service.usableIdentity('whatsapp', '+59176543210', daysAfter(50));
+
+      await expect(service.revokeIdle(daysAfter(100))).resolves.toBe(1);
+      expect(await repo.findActiveForUser('user-1')).toEqual([]);
+      expect(await repo.findActiveForUser('user-2')).toHaveLength(1);
+    });
+
+    it('sin fecha usa la hora actual', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, new Date());
+
+      await expect(service.revokeIdle()).resolves.toBe(0);
+    });
+  });
+
+  describe('setWhatsappAccess', () => {
+    it('al desactivar se pierde el número vinculado', async () => {
+      await repo.linkIdentity('user-1', 'whatsapp', NUMBER, NOW);
+
+      await service.setWhatsappAccess('user-1', false, NOW);
+
+      expect(repo.access).toEqual([{ userId: 'user-1', enabled: false }]);
+      await expect(service.listLinks('user-1', NOW)).resolves.toEqual([]);
+    });
+
+    it('al activar no vincula nada: el número se vincula de nuevo', async () => {
+      await service.setWhatsappAccess('user-1', true);
+
+      expect(repo.access).toEqual([{ userId: 'user-1', enabled: true }]);
+      await expect(service.listLinks('user-1', NOW)).resolves.toEqual([]);
     });
   });
 

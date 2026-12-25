@@ -8,6 +8,7 @@ import type {
 import { Appointment } from '../../domain/Appointment.js';
 import { AppointmentWithPatient } from '../../domain/AppointmentWithPatient.js';
 import type { PatientAppointment } from '../../domain/PatientAppointment.js';
+import { toE164 } from '../../../shared/phone.util.js';
 
 export class AppointmentMapper {
   static toDomain(record: appointments): Appointment {
@@ -77,6 +78,10 @@ export class AppointmentMapper {
       appointmentDatetime: record.appointment_datetime,
       durationMinutes: record.duration_minutes,
       doctorName: record.users.display_name,
+      doctorWhatsapp:
+        record.users.is_active && record.users.phone
+          ? toE164(record.users.phone)
+          : null,
       treatmentName: record.treatments?.name ?? null,
       status: record.status,
     };

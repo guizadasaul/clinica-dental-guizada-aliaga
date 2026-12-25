@@ -11,6 +11,7 @@ import {
 } from '../src/chatbot/domain/LlmProvider';
 import { hashAnonToken } from '../src/chatbot/application/chat.service';
 import { fallbackReply } from '../src/chatbot/application/fallback-reply';
+import { NO_DATA_NOTE } from '../src/chatbot/application/tool-executor';
 import {
   type FakeLlmProvider,
   type FakeLlmStep,
@@ -197,7 +198,11 @@ describe('Chatbot: resiliencia (e2e) — CLI-96', () => {
         name: 'list_services',
       });
 
-      expect(toolResult).toEqual({ error: 'internal_error' });
+      // El modelo recibe el código y la orden de no inventar el dato.
+      expect(toolResult).toEqual({
+        error: 'internal_error',
+        note: NO_DATA_NOTE,
+      });
       expect(JSON.stringify(fake.requests)).not.toContain('boom');
       expectNoInternals(turn);
       expect(turn.reply).toBe(FINAL_REPLY);
@@ -213,7 +218,7 @@ describe('Chatbot: resiliencia (e2e) — CLI-96', () => {
       try {
         const { turn, toolResult } = await toolTurn({ name: 'list_services' });
 
-        expect(toolResult).toEqual({ error: 'timeout' });
+        expect(toolResult).toEqual({ error: 'timeout', note: NO_DATA_NOTE });
         expect(turn.reply).toBe(FINAL_REPLY);
       } finally {
         delete process.env['CHAT_TOOL_TIMEOUT_MS'];

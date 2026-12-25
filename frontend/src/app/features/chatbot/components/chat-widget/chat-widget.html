@@ -11,7 +11,7 @@
       <button
         type="button"
         class="chat-panel__icon-btn"
-        [disabled]="sending() || messages().length === 0"
+        [disabled]="sending() || actionBusy() || messages().length === 0"
         [attr.aria-label]="'chatbot.clear' | translate"
         [title]="'chatbot.clear' | translate"
         (click)="clear()"
@@ -37,12 +37,12 @@
           [class.chat-msg--user]="entry.role === 'user'"
           [class.chat-msg--assistant]="entry.role === 'assistant'"
           [class.chat-msg--error]="entry.role === 'error'"
+          [class.chat-msg--card]="!!entry.action"
         >
           @if (entry.qr; as card) {
+            @let texts = qrTexts(card);
             <div class="chat-qr" [attr.data-state]="card.state">
-              <p class="chat-qr__title">
-                {{ 'chatbot.qr.title' | translate: { amount: card.payment.amountBob } }}
-              </p>
+              <p class="chat-qr__title">{{ texts.title | translate: qrParams(card) }}</p>
               @if (card.state === 'paid') {
                 <p class="chat-qr__status chat-qr__status--paid">
                   <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
@@ -54,21 +54,25 @@
                 <img
                   class="chat-qr__image"
                   [src]="qrImage(card)"
-                  [alt]="'chatbot.qr.alt' | translate: { amount: card.payment.amountBob }"
+                  [alt]="'chatbot.qr.alt' | translate: qrParams(card)"
                   width="200"
                   height="200"
                 />
                 @if (card.payment.lines.length > 0) {
                   <ul class="chat-qr__lines">
                     @for (line of card.payment.lines; track $index) {
-                      <li>{{ line.treatment }}: Bs. {{ line.amountBob }}</li>
+                      <li>{{ line.treatment }}: Bs. {{ amount(line.amountBob) }}</li>
                     }
                   </ul>
                 }
-                <p class="chat-qr__hint">{{ 'chatbot.qr.expires' | translate }}</p>
+                <p class="chat-qr__hint">{{ texts.hint | translate }}</p>
+                @if (texts.rule; as rule) {
+                  <!-- La misma regla que acompaña al QR en el panel, a la vista de quien paga. -->
+                  <p class="chat-qr__hint">{{ rule | translate }}</p>
+                }
                 @if (card.state === 'waiting') {
                   <output class="chat-qr__status">
-                    {{ 'chatbot.qr.stillPending' | translate }}
+                    {{ texts.stillPending | translate }}
                   </output>
                 }
                 @if (card.state === 'error') {
@@ -83,7 +87,7 @@
                     [disabled]="card.state === 'busy'"
                     (click)="checkQr(entry.id)"
                   >
-                    {{ 'chatbot.qr.check' | translate }}
+                    {{ texts.check | translate }}
                   </button>
                   <a
                     class="chat-qr__btn"
@@ -97,11 +101,17 @@
                     [disabled]="card.state === 'busy'"
                     (click)="cancelQr(entry.id)"
                   >
-                    {{ 'chatbot.qr.cancel' | translate }}
+                    {{ texts.cancel | translate }}
                   </button>
                 </div>
               }
             </div>
+          } @else if (entry.action; as action) {
+            <app-chat-action-card
+              [card]="action"
+              (confirm)="confirmAction(entry.id)"
+              (discard)="discardAction(entry.id)"
+            />
           } @else if (entry.errorKey) {
             {{ entry.errorKey | translate: entry.errorParams }}
           } @else {
@@ -123,9 +133,20 @@
               @for (link of entry.links; track link.url) {
                 @if (isOwnLink(link)) {
                   <a class="chat-msg__link" [href]="link.url" (click)="openLink($event, link.url)">
-                    <span class="material-symbols-outlined" aria-hidden="true"
-                      >event_available</span
-                    >
+                    <span class="material-symbols-outlined" aria-hidden="true">{{
+                      linkIcon(link)
+                    }}</span>
+                    {{ link.label }}
+                  </a>
+                } @else if (isWhatsappLink(link)) {
+                  <!-- Sale de la app: pestaña nueva, y el chat queda como estaba. -->
+                  <a
+                    class="chat-msg__link"
+                    [href]="link.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <app-whatsapp-icon />
                     {{ link.label }}
                   </a>
                 } @else {
@@ -142,6 +163,18 @@
         </li>
       }
     </ol>
+
+    @if (suggestions().length > 0) {
+      <ul class="chat-suggestions" [attr.aria-label]="'chatbot.suggestions.label' | translate">
+        @for (suggestion of suggestions(); track suggestion.key) {
+          <li>
+            <button type="button" class="chat-suggestion" (click)="useSuggestion(suggestion)">
+              {{ suggestion.key | translate }}
+            </button>
+          </li>
+        }
+      </ul>
+    }
 
     <form class="chat-panel__form" (submit)="submit($event)">
       <textarea

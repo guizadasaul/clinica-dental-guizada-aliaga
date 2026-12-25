@@ -3,10 +3,10 @@ import { User } from '../../auth/domain/User';
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { UserRepository } from '../../auth/domain/UserRepository';
 import type { IPatientRepository } from '../../patients/domain/PatientRepository';
-import type { ChannelIdentityRepository } from '../domain/ChannelIdentity';
-import { ActorResolver } from './actor-resolver';
+import { ActorResolver, assuranceOf } from './actor-resolver';
+import type { ChannelLinkingService } from './channel-linking.service';
 
-function user(role: UserRole, isActive = true): User {
+function user(role: UserRole, isActive = true, whatsapp = true): User {
   const now = new Date('2026-09-24T12:00:00Z');
   return new User(
     'user-1',
@@ -19,17 +19,24 @@ function user(role: UserRole, isActive = true): User {
     isActive,
     now,
     now,
+    false,
+    null,
+    whatsapp,
   );
 }
 
 describe('ActorResolver', () => {
   const findByUserId = jest.fn();
+  // El vínculo que todavía vale para ese número (o null): lo decide
+  // ChannelLinkingService, que descarta los vencidos por falta de uso.
   const findActiveByExternalId = jest.fn();
   const findById = jest.fn();
   const findActiveByPhone = jest.fn();
   const resolver = new ActorResolver(
     { findByUserId } as unknown as IPatientRepository,
-    { findActiveByExternalId } as unknown as ChannelIdentityRepository,
+    {
+      usableIdentity: findActiveByExternalId,
+    } as unknown as ChannelLinkingService,
     { findById, findActiveByPhone } as unknown as UserRepository,
   );
 
@@ -90,8 +97,9 @@ describe('ActorResolver', () => {
       externalId: NUMBER,
       verifiedAt: new Date(),
       revokedAt: null,
+      lastUsedAt: null,
     };
-    function account(id: string, role: UserRole, isActive = true): User {
+    function account(id: string, role: UserRole, whatsapp = true): User {
       const now = new Date('2026-09-24T12:00:00Z');
       return new User(
         id,
@@ -101,9 +109,12 @@ describe('ActorResolver', () => {
         id,
         null,
         NUMBER,
-        isActive,
+        true,
         now,
         now,
+        false,
+        null,
+        whatsapp,
       );
     }
 
@@ -128,7 +139,45 @@ describe('ActorResolver', () => {
         },
         match: 'linked',
       });
+      expect(findActiveByExternalId).toHaveBeenCalledWith('whatsapp', NUMBER);
       expect(findActiveByPhone).not.toHaveBeenCalled();
+    });
+
+    it('con el asistente desactivado, el número vinculado no lo identifica: disabled', async () => {
+      findActiveByExternalId.mockResolvedValue(identity);
+      findById.mockResolvedValue(user(UserRole.ODONTOLOGIST, true, false));
+
+      await expect(
+        resolver.fromChannelSender('whatsapp', NUMBER),
+      ).resolves.toEqual({ actor: { kind: 'anonymous' }, match: 'disabled' });
+      expect(findActiveByPhone).not.toHaveBeenCalled();
+    });
+
+    it.each([UserRole.ODONTOLOGIST, UserRole.ADMIN, UserRole.PATIENT])(
+      'con el asistente desactivado, el número del perfil de un %s tampoco: disabled',
+      async (role) => {
+        findActiveByPhone.mockResolvedValue([account('doc-1', role, false)]);
+
+        await expect(
+          resolver.fromChannelSender('whatsapp', NUMBER),
+        ).resolves.toEqual({
+          actor: { kind: 'anonymous' },
+          match: 'disabled',
+        });
+        // Ni siquiera se busca su ficha: no se arma un actor con sus datos.
+        expect(findByUserId).not.toHaveBeenCalled();
+      },
+    );
+
+    it('un vínculo vencido por falta de uso no vale: sigue con el número de la ficha', async () => {
+      findActiveByExternalId.mockResolvedValue(null);
+      findActiveByPhone.mockResolvedValue([
+        account('doc-1', UserRole.ODONTOLOGIST),
+      ]);
+
+      await expect(
+        resolver.fromChannelSender('whatsapp', NUMBER),
+      ).resolves.toMatchObject({ actor: { userId: 'doc-1' }, match: 'staff' });
     });
 
     it('el vínculo de una cuenta dada de baja no vale: sigue con el número de la ficha', async () => {
@@ -211,5 +260,25 @@ describe('ActorResolver', () => {
 
   it('anonymous devuelve un actor anónimo', () => {
     expect(resolver.anonymous()).toEqual({ kind: 'anonymous' });
+  });
+
+  describe('assuranceOf', () => {
+    it('solo el número vinculado con un código cuenta como verificado', () => {
+      expect(assuranceOf('linked')).toBe('linked');
+    });
+
+    it('el número del perfil reconoce a la persona, pero nadie lo verificó', () => {
+      expect(assuranceOf('staff')).toBe('phone');
+      expect(assuranceOf('patient')).toBe('phone');
+    });
+
+    it('un número compartido o desconocido no identifica a nadie', () => {
+      expect(assuranceOf('ambiguous')).toBe('none');
+      expect(assuranceOf('unknown')).toBe('none');
+    });
+
+    it('con el asistente desactivado no hay identidad', () => {
+      expect(assuranceOf('disabled')).toBe('none');
+    });
   });
 });

@@ -47,7 +47,11 @@ describe('Configuración del doctor (e2e) — CLI-191', () => {
     await prisma.users.deleteMany({ where: { id: { in: ids } } });
   }
 
+  // Un teléfono por doctor: la base no deja repetirlo.
+  let phoneCounter = 0;
+
   async function createDoctor(key: string): Promise<string> {
+    phoneCounter += 1;
     const authUserId = randomUUID();
     const user = await prisma.users.create({
       data: {
@@ -55,7 +59,7 @@ describe('Configuración del doctor (e2e) — CLI-191', () => {
         email: `${key}${DOMAIN}`,
         role: 'odontologist',
         display_name: `Dr. ${key}`,
-        phone: '+59170000001',
+        phone: `+5917000190${phoneCounter}`,
       },
     });
     await prisma.doctor_profiles.create({
@@ -133,7 +137,7 @@ describe('Configuración del doctor (e2e) — CLI-191', () => {
   it('PATCH guarda nombre, teléfono, especialidad, bio, color y horario, y se normalizan los textos', async () => {
     const res = await patch({
       displayName: '  dra.   ana  pérez ',
-      phone: '+59171234567',
+      phone: '+59170001999',
       specialty: ' ortodoncia ',
       bio: ' Atiendo   adultos. ',
       color: '#16A34A',
@@ -146,7 +150,7 @@ describe('Configuración del doctor (e2e) — CLI-191', () => {
 
     expect(body).toMatchObject({
       displayName: 'Dra. Ana Pérez',
-      phone: '+59171234567',
+      phone: '+59170001999',
       specialty: 'Ortodoncia',
       bio: 'Atiendo adultos.',
       color: '#16a34a',
@@ -156,7 +160,7 @@ describe('Configuración del doctor (e2e) — CLI-191', () => {
       where: { id: doctorA },
     });
     expect(saved.display_name).toBe('Dra. Ana Pérez');
-    expect(saved.phone).toBe('+59171234567');
+    expect(saved.phone).toBe('+59170001999');
   });
 
   it('no toca el correo, si es reservable ni a otro doctor', async () => {

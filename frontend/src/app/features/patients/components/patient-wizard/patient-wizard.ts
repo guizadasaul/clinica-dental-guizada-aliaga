@@ -36,6 +36,10 @@ import type {
 } from '../../models/patient.request';
 import type { CreateDentalExamRequest } from '../../models/dental-exam.request';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import {
+  changesDiagnosis,
+  onAssistantAction,
+} from '../../../chatbot/services/chat-action-events.service';
 
 interface WizardStep {
   readonly number: number;
@@ -212,6 +216,15 @@ export class PatientWizardComponent implements OnInit {
       if (this.resuming()) { return; }
       const step = this.currentStep();
       this.visitedSteps.update((visited) => (visited.includes(step) ? visited : [...visited, step]));
+    });
+    // El asistente guardó otra versión del diagnóstico con esta pantalla
+    // abierta detrás del chat: se vuelve a leer el vigente, y el paso decide
+    // si lo muestra o le pregunta al doctor (tiene cambios sin guardar).
+    onAssistantAction(changesDiagnosis, () => {
+      const existingId = this.existingPatientId();
+      if (existingId) {
+        void this.loadDentalExam(existingId);
+      }
     });
   }
 

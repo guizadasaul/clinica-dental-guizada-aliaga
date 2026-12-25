@@ -7,6 +7,7 @@ import { DoctorProfileComponent } from './doctor-profile';
 import { DoctorCardComponent } from '../doctor-card/doctor-card';
 import { DoctorRowsComponent } from '../doctor-rows/doctor-rows';
 import { DoctorProfileService } from '../../services/doctor-profile.service';
+import { WhatsappAssistantService } from '../../services/whatsapp-assistant.service';
 import type { DoctorProfile, UpdateDoctorProfileRequest } from '../../models/doctor-profile.model';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { UNSAVED_CHANGES_MESSAGE } from '../../../../core/guards/unsaved-changes.guard';
@@ -51,6 +52,7 @@ function setup(options: SetupOptions = {}) {
   const auth = {
     currentUser: signal({ displayName: 'Dr. Saul Guizada', role: 'odontologist' }),
     setDisplayName: vi.fn(),
+    setPhone: vi.fn(),
     logout: vi.fn().mockResolvedValue(undefined),
   };
   const canPromptInstall = signal(false);
@@ -60,6 +62,10 @@ function setup(options: SetupOptions = {}) {
       provideRouter([]),
       provideTranslateService({ defaultLanguage: 'es' }),
       { provide: DoctorProfileService, useValue: profile },
+      {
+        provide: WhatsappAssistantService,
+        useValue: { getStatus: () => of({ enabled: true, link: null }) },
+      },
       { provide: AuthService, useValue: auth },
       {
         provide: PushNotificationsService,
@@ -249,6 +255,16 @@ describe('DoctorProfileComponent («Mi perfil» del doctor)', () => {
       const ready = setup();
       await ready.settle();
       expect(ready.root.querySelectorAll('app-pwa-device-section .device__row')).toHaveLength(2);
+    });
+
+    it('«Asistente por WhatsApp» va después de los datos y antes de la app, también en la computadora', async () => {
+      const { root, settle } = setup({ computer: true });
+      await settle();
+
+      const section = root.querySelector('app-whatsapp-assistant-section');
+      expect(section?.querySelector('h2')?.textContent).toContain('Asistente por WhatsApp');
+      expect(section?.textContent).toContain('Vincular mi WhatsApp');
+      expect(section?.previousElementSibling?.tagName.toLowerCase()).toBe('app-doctor-rows');
     });
 
     it('en el navegador de la computadora no habla de instalar la app ni de notificaciones', async () => {

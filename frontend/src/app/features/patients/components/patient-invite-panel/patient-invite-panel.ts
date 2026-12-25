@@ -81,17 +81,18 @@ export class PatientInvitePanelComponent {
     this.saving.set(true);
     this.saveError.set(null);
     try {
-      const trimmedPhone = this.phone().trim() || undefined;
+      const trimmedPhone = this.phone().trim() || null;
       const trimmedEmail = this.email().trim() || undefined;
       await firstValueFrom(
         this.patientsService.updatePatient(this.patientId(), {
           firstName: this.firstName().trim(),
           lastNamePaternal: this.lastNamePaternal().trim(),
-          phone: trimmedPhone,
+          // null lo quita de la ficha; si nunca tuvo, no hay nada que mandar.
+          phone: trimmedPhone ?? (this.savedPhone() ? null : undefined),
           email: trimmedEmail,
         }),
       );
-      this.savedPhone.set(trimmedPhone ?? null);
+      this.savedPhone.set(trimmedPhone);
       this.savedEmail.set(trimmedEmail ?? null);
     } catch (err) {
       // Un 409 trae un motivo concreto (email o teléfono ya usados por otra

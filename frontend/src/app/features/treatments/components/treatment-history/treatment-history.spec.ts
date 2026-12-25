@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { TreatmentHistoryComponent } from './treatment-history';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import { TreatmentsService } from '../../services/treatments.service';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
 import type { PatientAppointmentsOverview } from '../../../appointments/models/appointment.model';
@@ -86,10 +87,10 @@ describe('TreatmentHistoryComponent', () => {
   it('el doctor ve las citas próximas y pasadas del paciente, con las "No asistió" marcadas', () => {
     const { root, appointmentsService } = setup([], false, {
       upcoming: [
-        { id: 'a-3', appointmentDatetime: '2026-10-30T14:00:00.000Z', durationMinutes: 30, doctorName: 'Lucía Mamani', treatmentName: 'Resina', status: 'confirmed' },
+        { id: 'a-3', appointmentDatetime: '2026-10-30T14:00:00.000Z', durationMinutes: 30, doctorName: 'Lucía Mamani', doctorWhatsapp: null, treatmentName: 'Resina', status: 'confirmed' },
       ],
       past: [
-        { id: 'a-2', appointmentDatetime: '2026-10-01T14:00:00.000Z', durationMinutes: 30, doctorName: null, treatmentName: null, status: 'no_show' },
+        { id: 'a-2', appointmentDatetime: '2026-10-01T14:00:00.000Z', durationMinutes: 30, doctorName: null, doctorWhatsapp: null, treatmentName: null, status: 'no_show' },
       ],
     });
     const citas = root.querySelector('.th__appointments')!.textContent!;
@@ -172,5 +173,84 @@ describe('TreatmentHistoryComponent', () => {
     root.querySelector<HTMLButtonElement>('app-page-header button')!.click();
 
     expect(closed).toBe(1);
+  });
+
+  describe('cuando el asistente registra un tratamiento desde el chat', () => {
+    const assistant = (kind: string) => TestBed.inject(ChatActionEvents).notifySettled(kind);
+
+    it('lo muestra sin volver a pasar por «cargando» ni pedir de nuevo las citas', () => {
+      const { fixture, root, rows, service, appointmentsService } = setup([procedure()]);
+      const reading = new Subject<ToothProcedure[]>();
+      service.getToothProcedures.mockReturnValue(reading);
+
+      assistant('treatment_record');
+      fixture.detectChanges();
+
+      expect(service.getToothProcedures).toHaveBeenCalledTimes(2);
+      expect(service.getToothProcedures).toHaveBeenLastCalledWith('patient-1');
+      // Mientras llega la respuesta sigue a la vista lo que había.
+      expect(rows()).toHaveLength(1);
+
+      reading.next([
+        procedure(),
+        procedure({ id: 'proc-2', toothNumber: 24, treatmentName: 'Endodoncia', priceCharged: 800 }),
+      ]);
+      fixture.detectChanges();
+
+      expect(rows()).toHaveLength(2);
+      expect(root.textContent).toContain('Endodoncia');
+      expect(appointmentsService.getPatientAppointments).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['quote_item_add', 'qr_charge_paid', 'appointment_create'])(
+      '%s no cambia el historial: no vuelve a pedir nada',
+      (kind) => {
+        const { service } = setup([procedure()]);
+
+        assistant(kind);
+
+        expect(service.getToothProcedures).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('si la actualización falla, queda lo que se veía', () => {
+      const { fixture, root, rows, service } = setup([procedure()]);
+      service.getToothProcedures.mockReturnValue(throwError(() => new Error('500')));
+
+      assistant('treatment_record');
+      fixture.detectChanges();
+
+      expect(rows()).toHaveLength(1);
+      expect(root.querySelector('.th__state--error')).toBeNull();
+    });
+
+    it('si el historial no había cargado y ahora sí llega, saca el error', () => {
+      const { fixture, root, rows, service } = setup(new Error('500'));
+      service.getToothProcedures.mockReturnValue(of([procedure()]));
+
+      assistant('treatment_record');
+      fixture.detectChanges();
+
+      expect(root.querySelector('.th__state--error')).toBeNull();
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('en el panel del paciente no escucha al asistente del doctor', () => {
+      const { service } = setup([procedure()], true);
+
+      assistant('treatment_record');
+
+      expect(service.getMyToothProcedures).toHaveBeenCalledTimes(1);
+      expect(service.getToothProcedures).not.toHaveBeenCalled();
+    });
+
+    it('al salir de la pantalla deja de escuchar', () => {
+      const { fixture, service } = setup([procedure()]);
+
+      fixture.destroy();
+      assistant('treatment_record');
+
+      expect(service.getToothProcedures).toHaveBeenCalledTimes(1);
+    });
   });
 });

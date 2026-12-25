@@ -14,6 +14,11 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { catchError, of } from 'rxjs';
 import { FormsModule } from '@angular/forms';
+import {
+  changesPatientAccount,
+  changesTreatments,
+  onAssistantAction,
+} from '../../../chatbot/services/chat-action-events.service';
 import { QuotesService } from '../../services/quotes.service';
 import { TreatmentsService } from '../../../treatments/services/treatments.service';
 import type { Quote, QuoteItem } from '../../models/quote.model';
@@ -30,6 +35,11 @@ import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service'
 import type { DentalExam } from '../../../patients/models/dental-exam.model';
 import type { DiagnosisCategory } from '../../../diagnoses/models/diagnosis.model';
 import { patientOdontogram } from '../../../../shared/utils/patient-odontogram.util';
+
+/** El presupuesto que se sigue armando: pendiente o con pago parcial. */
+function isOpen(quote: Quote): boolean {
+  return quote.status === 'pending' || quote.status === 'partially_paid';
+}
 
 interface GroupedItem {
   readonly key: string;
@@ -153,6 +163,45 @@ export class QuoteBuilderComponent {
         error: () => this.procedures.set([]),
       });
     }, { allowSignalWrites: true });
+    onAssistantAction(changesPatientAccount, (kind) => this.refreshFromAssistant(kind));
+  }
+
+  /**
+   * El asistente cambió este presupuesto desde el chat (o registró un
+   * tratamiento, que lo cumple o se le suma): se trae lo de ahora sin tapar la
+   * pantalla ni perder lo que el doctor tenga elegido. Si falla, queda lo que
+   * se veía.
+   */
+  private refreshFromAssistant(kind: string): void {
+    const patientId = this.patientId();
+    const current = () => patientId === this.patientId();
+    const seen = this.quote();
+    this.quotesService.getByPatient(patientId).subscribe({
+      next: (quotes) => {
+        // Si mientras tanto el doctor agregó o quitó algo aquí mismo, lo suyo es más nuevo.
+        if (!current() || this.quote() !== seen) { return; }
+        const open = quotes.find(isOpen);
+        if (open) {
+          this.quote.set(open);
+          this.loadError.set(false);
+        } else {
+          // El que estaba abierto se terminó de pagar: lo que sigue va a uno
+          // nuevo, igual que al entrar a esta pantalla.
+          this.loadOrCreateQuote(patientId);
+        }
+      },
+      error: () => undefined,
+    });
+    if (changesTreatments(kind)) {
+      this.treatmentsService.getToothProcedures(patientId).subscribe({
+        next: (procedures) => {
+          if (current()) {
+            this.procedures.set(procedures);
+          }
+        },
+        error: () => undefined,
+      });
+    }
   }
 
   private loadOrCreateQuote(patientId: string): void {
@@ -160,9 +209,7 @@ export class QuoteBuilderComponent {
     this.loadError.set(false);
     this.quotesService.getByPatient(patientId).subscribe({
       next: (quotes) => {
-        const open = quotes.find(
-          (q) => q.status === 'pending' || q.status === 'partially_paid',
-        );
+        const open = quotes.find(isOpen);
         if (open) {
           this.quote.set(open);
           this.loading.set(false);

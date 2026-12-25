@@ -31,14 +31,6 @@
   min-width: 0;
 }
 
-.ficha__phone {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text);
-}
-
 .ficha__email {
   overflow-wrap: anywhere;
 }
@@ -205,6 +197,12 @@
   color: var(--color-text-muted);
 }
 
+.ficha__diagnosis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .ficha__links {
   display: flex;
   flex-wrap: wrap;
@@ -217,21 +215,4 @@
   color: var(--color-text);
   text-decoration: underline;
   text-decoration-color: var(--color-primary-dark);
-}
-
-// La historia clínica es larga y se consulta de vez en cuando: plegada.
-.ficha__summary-toggle {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 44px;
-  justify-content: center;
-  cursor: pointer;
-  list-style-position: outside;
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary-dark);
-    outline-offset: 4px;
-    border-radius: var(--radius-md);
-  }
 }

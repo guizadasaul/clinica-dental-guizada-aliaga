@@ -140,4 +140,42 @@ describe('ChatAuditLogger', () => {
       tool: null,
     });
   });
+
+  it('emite chat.action con quién, qué tipo y cómo terminó, y nada de la acción', () => {
+    const event = {
+      requestId: 'req-9',
+      userId: 'doctor-1',
+      kind: 'appointment_create',
+      step: 'failed' as const,
+      code: 'rejected',
+      // Aunque vinieran en el evento, estos datos no se copian al log.
+      patientId: 'p-ana',
+      payload: { notes: 'MARCADOR-PRIVADO' },
+      summary: 'Ana Rojas',
+    };
+
+    new ChatAuditLogger().action(event);
+
+    const logged = lastJson(logSpy);
+    expect(Object.keys(logged).sort((a, b) => a.localeCompare(b))).toEqual([
+      'actor',
+      'code',
+      'event',
+      'kind',
+      'requestId',
+      'step',
+      'ts',
+    ]);
+    expect(logged).toMatchObject({
+      event: 'chat.action',
+      requestId: 'req-9',
+      actor: 'user:doctor-1',
+      kind: 'appointment_create',
+      step: 'failed',
+      code: 'rejected',
+    });
+    expect(JSON.stringify(logSpy.mock.calls)).not.toContain('MARCADOR-PRIVADO');
+    expect(JSON.stringify(logSpy.mock.calls)).not.toContain('Ana');
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
 });

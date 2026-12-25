@@ -77,6 +77,12 @@
   }
 }
 
+%pwa-error {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-error);
+}
+
 %pwa-icon-close {
   display: flex;
   align-items: center;

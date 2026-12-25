@@ -5,8 +5,8 @@ import { ChatRepository } from '../domain/ChatRepository';
 import type { ChatRepository as IChatRepository } from '../domain/ChatRepository';
 
 /** gpt-oss-120b en Groq, USD por millón de tokens (se pisan por env). */
-export const DEFAULT_PRICE_INPUT_PER_M = 0.15;
-export const DEFAULT_PRICE_OUTPUT_PER_M = 0.6;
+export const DEFAULT_PRICE_INPUT_PER_M = 0.33;
+export const DEFAULT_PRICE_OUTPUT_PER_M = 0.71;
 const MAX_USAGE_DAYS = 92;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // America/La_Paz es UTC-4 fijo (sin horario de verano).
@@ -30,6 +30,8 @@ export interface ChatUsageReport {
   to: string;
   rows: ChatUsageRow[];
   totals: Omit<ChatUsageRow, 'date' | 'channel' | 'role' | 'users'> & {
+    /** Personas distintas en el rango entero (no es la suma de las filas). */
+    users: number;
     estimatedCostUsd: number;
   };
   notes: string[];
@@ -127,6 +129,7 @@ export class ChatUsageService {
       rows,
       totals: {
         turns: sum((row) => row.turns),
+        users: new Set(turns.map((turn) => turn.actorKey)).size,
         promptTokens,
         completionTokens,
         errors: sum((row) => row.errors),

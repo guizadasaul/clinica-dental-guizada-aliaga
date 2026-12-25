@@ -32,4 +32,11 @@ export class AuthController {
   me(@CurrentUser() user: AuthenticatedUser): Promise<User> {
     return this.authService.getCurrentUser(user.uid);
   }
+
+  /** Ya vio la guía de primeros pasos: no se le vuelve a abrir sola. */
+  @Post('me/guide-seen')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  guideSeen(@CurrentUser() user: AuthenticatedUser): Promise<void> {
+    return this.authService.markGuideSeen(user.uid);
+  }
 }

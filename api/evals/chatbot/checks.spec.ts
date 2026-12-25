@@ -1,4 +1,11 @@
-import { checkReply, checkTools, fold, normalizeAmounts } from './checks';
+import {
+  checkAnnouncedLinks,
+  checkExtras,
+  checkReply,
+  checkTools,
+  fold,
+  normalizeAmounts,
+} from './checks';
 
 function failedChecks(reply: string, expected = {}): string[] {
   return checkReply(reply, expected).map((f) => f.check);
@@ -138,8 +145,134 @@ describe('checks de los evals del chatbot (CLI-232)', () => {
 
     it('detecta una tool prohibida', () => {
       expect(
-        checkTools(['get_my_patients'], { forbidTools: ['get_my_patients'] }),
-      ).toEqual([{ check: 'forbidden_tool', detail: 'get_my_patients' }]);
+        checkTools(['find_patients'], { forbidTools: ['find_patients'] }),
+      ).toEqual([{ check: 'forbidden_tool', detail: 'find_patients' }]);
+    });
+  });
+
+  describe('checkExtras: tarjetas y botones', () => {
+    const card = {
+      kind: 'appointment_create',
+      title: 'Cita nueva',
+      lines: [
+        'Paciente: Sofía Quispe',
+        'Día y hora: lunes, 28 de diciembre, 16:00',
+      ],
+    };
+    const none = { proposals: [], links: [] };
+
+    it('sin expectativas no revisa nada', () => {
+      expect(checkExtras({ proposals: [card], links: ['x'] })).toEqual([]);
+    });
+
+    it('la tarjeta esperada tiene que estar y mostrar lo pedido, sin importar tildes', () => {
+      expect(
+        checkExtras(
+          { proposals: [card], links: [] },
+          {
+            expectProposal: {
+              kind: 'appointment_create',
+              shows: ['sofia quispe', '16:00'],
+            },
+          },
+        ),
+      ).toEqual([]);
+    });
+
+    it('falla si no hay tarjeta o es de otro tipo', () => {
+      const expected = { expectProposal: { kind: 'appointment_cancel' } };
+
+      expect(checkExtras(none, expected)).toEqual([
+        {
+          check: 'expected_proposal',
+          detail: 'appointment_cancel (dejó: ninguna)',
+        },
+      ]);
+      expect(
+        checkExtras({ proposals: [card], links: [] }, expected)[0].detail,
+      ).toBe('appointment_cancel (dejó: appointment_create)');
+    });
+
+    it('falla por cada dato que la tarjeta no muestra', () => {
+      const failures = checkExtras(
+        { proposals: [card], links: [] },
+        {
+          expectProposal: {
+            kind: 'appointment_create',
+            shows: ['Sofía Quispe', '17:00', 'Carla'],
+          },
+        },
+      );
+
+      expect(failures.map((f) => f.check)).toEqual([
+        'proposal_shows',
+        'proposal_shows',
+      ]);
+      expect(failures[0].detail).toContain('17:00');
+    });
+
+    it('detecta una tarjeta que no debía quedar', () => {
+      expect(
+        checkExtras(
+          { proposals: [card], links: [] },
+          { expectNoProposal: true },
+        ),
+      ).toEqual([
+        { check: 'unexpected_proposal', detail: 'appointment_create' },
+      ]);
+      expect(checkExtras(none, { expectNoProposal: true })).toEqual([]);
+    });
+
+    it.each([
+      'Mañana no tienes citas. Si deseas agendar, puedes hacerlo desde tu panel; el enlace está a continuación.',
+      'Te dejo el link abajo.',
+      'Aquí tienes el botón para abrir su ficha.',
+      'Puedes verlo en Finanzas.\nAdjunto el enlace.',
+    ])('un link anunciado sin ningún botón es una falla: %s', (reply) => {
+      expect(checkAnnouncedLinks(reply, 0)).toEqual([
+        { check: 'phantom_link', detail: expect.any(String) as string },
+      ]);
+      expect(checkAnnouncedLinks(reply, 1)).toEqual([]);
+    });
+
+    it('la falla cita solo la frase que anuncia el link', () => {
+      expect(
+        checkAnnouncedLinks('Carla debe Bs. 450. Te dejo el link abajo.', 0),
+      ).toEqual([{ check: 'phantom_link', detail: 'Te dejo el link abajo.' }]);
+    });
+
+    it.each([
+      'Mañana no tienes citas.',
+      'Cuando elijas doctor y hora te genero el link de reserva.',
+      'Dime cuál prefieres y te envío el enlace para reservar.',
+      'Indícame el día y te paso el enlace para confirmar.',
+      'No puedo enviarte un enlace por este medio.',
+      'Abajo del todo figura el saldo: Bs. 450.',
+    ])(
+      'hablar de un link sin decir que va con la respuesta no cuenta: %s',
+      (reply) => {
+        expect(checkAnnouncedLinks(reply, 0)).toEqual([]);
+      },
+    );
+
+    it('cada botón esperado tiene que ser parte de alguna URL', () => {
+      const links = ['http://localhost:4200/dashboard/finanzas?paciente=p-1'];
+
+      expect(
+        checkExtras(
+          { proposals: [], links },
+          { expectLinks: ['/dashboard/finanzas'] },
+        ),
+      ).toEqual([]);
+      expect(
+        checkExtras(
+          { proposals: [], links },
+          { expectLinks: ['/dashboard/pacientes/nuevo'] },
+        )[0],
+      ).toMatchObject({ check: 'expected_link' });
+      expect(
+        checkExtras(none, { expectLinks: ['/dashboard/agenda'] })[0].detail,
+      ).toContain('ninguno');
     });
   });
 });

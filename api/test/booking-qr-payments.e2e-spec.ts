@@ -76,6 +76,8 @@ describe('Pagos QR de reservas web sin pagos sueltos (e2e)', () => {
   const gateway = new FakeGateway();
   let doctorId: string;
   let treatmentId: string;
+  /** Cada reserva va a su propia hora: el horario activo es único por doctor. */
+  let bookingCount = 0;
 
   const fromSuite = { users: { email: { endsWith: DOMAIN } } };
 
@@ -108,6 +110,7 @@ describe('Pagos QR de reservas web sin pagos sueltos (e2e)', () => {
       status: 'held' | 'expired';
       at?: Date;
       status_qr: QrStatusResult;
+      phone?: string;
     },
   ): Promise<{ id: string; qrId: string; at: Date }> {
     const qrId = `qr-${randomUUID().slice(0, 30)}`;
@@ -115,7 +118,7 @@ describe('Pagos QR de reservas web sin pagos sueltos (e2e)', () => {
       options.at ??
       new Date(
         Math.ceil((Date.now() + 3 * 24 * 60 * 60_000) / 1_800_000) * 1_800_000 +
-          Math.floor(Math.random() * 1000) * 1_800_000,
+          bookingCount++ * 2 * 60 * 60_000,
       );
     gateway.statuses.set(qrId, options.status_qr);
     const appointment = await prisma.appointments.create({
@@ -127,7 +130,9 @@ describe('Pagos QR de reservas web sin pagos sueltos (e2e)', () => {
         treatment_id: treatmentId,
         guest_first_name: 'Ana',
         guest_last_name_paternal: 'Sueltos',
-        guest_phone: `+5917${Math.floor(1000000 + Math.random() * 8999999)}`,
+        guest_phone:
+          options.phone ??
+          `+5917${Math.floor(1000000 + Math.random() * 8999999)}`,
         guest_email: `${key}${DOMAIN}`,
         hold_expires_at: new Date(Date.now() - 60_000),
         baneco_qr_id: qrId,
@@ -237,6 +242,32 @@ describe('Pagos QR de reservas web sin pagos sueltos (e2e)', () => {
     // Otro aviso del mismo pago no suma nada.
     await settler.settle((await appointmentRepo.findById(id))!);
     expect((await paymentsOf(id)).payments).toHaveLength(1);
+  });
+
+  it('si el teléfono pasó a ser de otra persona mientras pagaba, el pago y la cita quedan igual', async () => {
+    const phone = '+59169300291';
+    const owner = await prisma.users.create({
+      data: { email: `duena${DOMAIN}`, role: 'patient', phone },
+    });
+    const { id } = await booking('telefono-ocupado', {
+      status: 'held',
+      status_qr: PAID,
+      phone,
+    });
+
+    await settler.close(id);
+
+    const { appointment, payments } = await paymentsOf(id);
+    expect(appointment.status).toBe('confirmed');
+    // El número no se pierde: queda en la cita.
+    expect(appointment.guest_phone).toBe(phone);
+    expect(payments).toHaveLength(1);
+    const patient = await prisma.patients.findUniqueOrThrow({
+      where: { id: appointment.patient_id! },
+      include: { users: true },
+    });
+    expect(patient.users.id).not.toBe(owner.id);
+    expect(patient.users.phone).toBeNull();
   });
 
   it('pagado tarde con el horario ya ocupado: queda vencida con la nota, pero el pago se registra', async () => {

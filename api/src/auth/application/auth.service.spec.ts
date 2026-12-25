@@ -12,6 +12,7 @@ import { User } from '../domain/User';
 import { UserRole } from '../domain/value-objects/UserRole';
 import { AuthenticatedUser } from '../domain/AuthenticatedUser';
 import { PatientInvitesService } from '../../patient-invites/application/patient-invites.service';
+import { AccountPhoneService } from './account-phone.service';
 import { SupabaseAdminService } from '../infrastructure/SupabaseAdminService';
 import { EmailSender } from '../../patient-invites/domain/EmailSender';
 import { NotificationEvents } from '../../notifications/application/notification-events.service';
@@ -49,6 +50,9 @@ const mockRepo = {
   linkAuthIdentity: jest.fn(),
   updateContactInfo: jest.fn(),
   findByEmail: jest.fn(),
+  findPhoneOwner: jest.fn().mockResolvedValue(null),
+  findInactiveAccountsByPhone: jest.fn().mockResolvedValue([]),
+  markGuideSeen: jest.fn(),
 };
 
 const mockPatientInvitesService = {
@@ -61,6 +65,7 @@ const mockPatientInvitesService = {
 const mockSupabaseAdminService = {
   setConfirmedPhone: jest.fn(),
   createPhoneUser: jest.fn(),
+  releasePhone: jest.fn(),
   createEmailUser: jest.fn(),
   createEmailConfirmation: jest.fn(),
   createRecoveryLink: jest.fn(),
@@ -90,6 +95,7 @@ describe('AuthService', () => {
         AuthService,
         { provide: UserRepository, useValue: mockRepo },
         { provide: PatientInvitesService, useValue: mockPatientInvitesService },
+        AccountPhoneService,
         { provide: SupabaseAdminService, useValue: mockSupabaseAdminService },
         { provide: EmailSender, useValue: mockEmailSender },
         { provide: NotificationEvents, useValue: mockNotificationEvents },
@@ -427,6 +433,14 @@ describe('AuthService', () => {
         service.registerWithPhone('71234567', 'secret123', 'invite-token'),
       ).rejects.toThrow('Ese teléfono ya está registrado');
     });
+  });
+
+  it('markGuideSeen lo anota en la persona de la sesión', async () => {
+    mockRepo.findByAuthUserId.mockResolvedValue(mockUser);
+
+    await service.markGuideSeen(AUTH_USER_ID);
+
+    expect(mockRepo.markGuideSeen).toHaveBeenCalledWith(mockUser.id);
   });
 
   describe('getCurrentUser', () => {

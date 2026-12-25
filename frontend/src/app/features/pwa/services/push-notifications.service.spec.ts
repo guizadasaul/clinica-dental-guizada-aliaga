@@ -3,10 +3,14 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { SwPush } from '@angular/service-worker';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, NEVER } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { AuthService } from '../../../auth/application/auth.service';
-import { PUSH_OWNER_KEY, PushNotificationsService } from './push-notifications.service';
+import {
+  PUSH_OWNER_KEY,
+  PUSH_TIMEOUT_MS,
+  PushNotificationsService,
+} from './push-notifications.service';
 import { PwaInstallService } from './pwa-install.service';
 
 const BASE = `${environment.backendUrl}/notifications/push`;
@@ -19,7 +23,16 @@ function fakeSubscription(endpoint = ENDPOINT): PushSubscription {
   } as unknown as PushSubscription;
 }
 
-function setup(options: { swEnabled?: boolean; iosBrowser?: boolean; user?: string | null } = {}) {
+interface SetupOptions {
+  swEnabled?: boolean;
+  /** iPhone en un navegador, sin instalar. */
+  iosBrowser?: boolean;
+  /** La app instalada en un iPhone. */
+  iosApp?: boolean;
+  user?: string | null;
+}
+
+function setup(options: SetupOptions = {}) {
   const subscription$ = new BehaviorSubject<PushSubscription | null>(null);
   const swPush = {
     isEnabled: options.swEnabled ?? true,
@@ -38,7 +51,10 @@ function setup(options: { swEnabled?: boolean; iosBrowser?: boolean; user?: stri
       { provide: AuthService, useValue: auth },
       {
         provide: PwaInstallService,
-        useValue: { needsManualInstall: signal(options.iosBrowser ?? false) },
+        useValue: {
+          isIos: (options.iosBrowser || options.iosApp) ?? false,
+          needsManualInstall: signal(options.iosBrowser ?? false),
+        },
       },
     ],
   });
@@ -50,8 +66,29 @@ function setup(options: { swEnabled?: boolean; iosBrowser?: boolean; user?: stri
   return { service, http, swPush, subscription$, auth };
 }
 
-function setPermission(permission: NotificationPermission): void {
-  vi.stubGlobal('Notification', { permission });
+/**
+ * El permiso de este navegador. `answer` es lo que elige la persona en la
+ * ventana del sistema; sin respuesta, la cierra sin elegir.
+ */
+function setPermission(
+  permission: NotificationPermission,
+  answer: NotificationPermission = permission,
+) {
+  const notification = {
+    permission,
+    requestPermission: vi.fn(async () => {
+      notification.permission = answer;
+      return answer;
+    }),
+  };
+  vi.stubGlobal('Notification', notification);
+  return notification;
+}
+
+/** Como el iPhone en un navegador o una app vieja: sin avisos en la página. */
+function withoutPush(): void {
+  vi.stubGlobal('PushManager', undefined);
+  vi.stubGlobal('Notification', undefined);
 }
 
 /** Arranca refresh() y responde la configuración. */
@@ -67,10 +104,12 @@ async function refreshWith(
 describe('PushNotificationsService', () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.stubGlobal('PushManager', class {});
     setPermission('default');
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -84,12 +123,85 @@ describe('PushNotificationsService', () => {
       http.verify();
     });
 
-    it('iPhone en Safari (sin service worker): hay que instalar', async () => {
-      const { service } = setup({ swEnabled: false, iosBrowser: true });
+    // Safari, Chrome, Edge y Firefox del iPhone sí tienen service worker: lo
+    // que les falta son los avisos. Mirar solo el primero los dejaba en «no
+    // disponibles», sin decir que había que instalar la app.
+    it.each([true, false])(
+      'iPhone en un navegador (service worker: %s): hay que instalar',
+      async (swEnabled) => {
+        withoutPush();
+        const { service, http } = setup({ swEnabled, iosBrowser: true });
+
+        await service.refresh('user-1');
+
+        expect(service.status()).toBe('needs-install');
+        http.verify();
+      },
+    );
+
+    it('la app instalada en un iPhone anterior a iOS 16.4: hay que actualizarlo', async () => {
+      withoutPush();
+      const { service } = setup({ iosApp: true });
 
       await service.refresh('user-1');
 
-      expect(service.status()).toBe('needs-install');
+      expect(service.status()).toBe('needs-update');
+    });
+
+    it('un navegador con service worker pero sin avisos no ofrece nada', async () => {
+      withoutPush();
+      const { service, http } = setup();
+
+      await service.refresh('user-1');
+
+      expect(service.status()).toBe('unavailable');
+      http.verify();
+    });
+
+    it('mientras responde la API dice que está comprobando, no que no hay avisos', async () => {
+      const ctx = setup({ user: 'user-1' });
+
+      expect(ctx.service.status()).toBe('checking');
+      (await vi.waitFor(() => ctx.http.expectOne(`${BASE}/config`))).flush({
+        enabled: true,
+        publicKey: 'BPublica',
+      });
+
+      await vi.waitFor(() => expect(ctx.service.status()).toBe('off'));
+    });
+
+    it('sin permiso todavía, no espera al service worker para ofrecerlos', async () => {
+      const ctx = setup();
+      ctx.swPush.subscription = NEVER as never;
+
+      await refreshWith(ctx);
+
+      expect(ctx.service.status()).toBe('off');
+    });
+
+    it('si el navegador no devuelve la suscripción, se pueden volver a activar', async () => {
+      vi.useFakeTimers();
+      setPermission('granted');
+      localStorage.setItem(PUSH_OWNER_KEY, 'user-1');
+      const ctx = setup();
+      ctx.swPush.subscription = NEVER as never;
+
+      const done = refreshWith(ctx);
+      await vi.advanceTimersByTimeAsync(PUSH_TIMEOUT_MS);
+      await done;
+
+      expect(ctx.service.status()).toBe('off');
+    });
+
+    it('si la sesión se cierra mientras responde la API, no queda el estado de esa cuenta', async () => {
+      const ctx = setup();
+      const done = ctx.service.refresh('user-1');
+
+      await ctx.service.refresh(null);
+      ctx.http.expectOne(`${BASE}/config`).flush({ enabled: true, publicKey: 'BPublica' });
+      await done;
+
+      expect(ctx.service.status()).toBe('unavailable');
     });
 
     it('navegador sin avisos: no ofrece nada', async () => {
@@ -177,12 +289,15 @@ describe('PushNotificationsService', () => {
   });
 
   describe('activar', () => {
-    it('pide el permiso con la clave de la API, guarda el dispositivo y queda activo', async () => {
+    it('pide el permiso, se suscribe con la clave de la API, guarda el dispositivo y queda activo', async () => {
+      const notification = setPermission('default', 'granted');
       const ctx = setup();
       await refreshWith(ctx);
       ctx.swPush.requestSubscription.mockResolvedValue(fakeSubscription());
 
       const done = ctx.service.enable();
+      // En el mismo toque: Safari y Firefox ignoran el pedido si llega después.
+      expect(notification.requestPermission).toHaveBeenCalledTimes(1);
       expect(ctx.service.busy()).toBe(true);
       const save = await vi.waitFor(() => ctx.http.expectOne(`${BASE}/subscriptions`));
       expect(save.request.body).toEqual({
@@ -196,26 +311,41 @@ describe('PushNotificationsService', () => {
       expect(ctx.swPush.requestSubscription).toHaveBeenCalledWith({ serverPublicKey: 'BPublica' });
       expect(localStorage.getItem(PUSH_OWNER_KEY)).toBe('user-1');
       expect(ctx.service.busy()).toBe(false);
+      expect(ctx.service.failure()).toBeNull();
     });
 
-    it('si niega el permiso quedan bloqueados', async () => {
+    it('si niega el permiso quedan bloqueados, sin mensaje de error', async () => {
+      setPermission('default', 'denied');
       const ctx = setup();
       await refreshWith(ctx);
-      ctx.swPush.requestSubscription.mockImplementation(() => {
-        setPermission('denied');
-        return Promise.reject(new Error('NotAllowedError'));
-      });
 
       await expect(ctx.service.enable()).resolves.toBe('blocked');
+      expect(ctx.swPush.requestSubscription).not.toHaveBeenCalled();
+      expect(ctx.service.failure()).toBeNull();
     });
 
-    it('si cierra la ventana del permiso sin elegir, siguen desactivados', async () => {
+    it('si cierra la ventana del permiso sin elegir, siguen desactivados, sin mensaje de error', async () => {
       const ctx = setup();
       await refreshWith(ctx);
-      ctx.swPush.requestSubscription.mockRejectedValue(new Error('AbortError'));
 
       await expect(ctx.service.enable()).resolves.toBe('off');
-      expect(ctx.swPush.unsubscribe).not.toHaveBeenCalled();
+      expect(ctx.swPush.requestSubscription).not.toHaveBeenCalled();
+      expect(ctx.service.failure()).toBeNull();
+    });
+
+    it('si el navegador no termina de suscribirse, deja de esperar y lo dice', async () => {
+      vi.useFakeTimers();
+      setPermission('granted');
+      const ctx = setup();
+      await refreshWith(ctx);
+      ctx.swPush.requestSubscription.mockReturnValue(new Promise(() => undefined));
+
+      const done = ctx.service.enable();
+      await vi.advanceTimersByTimeAsync(PUSH_TIMEOUT_MS);
+
+      await expect(done).resolves.toBe('off');
+      expect(ctx.service.busy()).toBe(false);
+      expect(ctx.service.failure()).toBe('enable');
     });
 
     it('con una suscripción vieja (otra clave VAPID) la borra y repite', async () => {
@@ -234,7 +364,8 @@ describe('PushNotificationsService', () => {
       expect(ctx.swPush.requestSubscription).toHaveBeenCalledTimes(2);
     });
 
-    it('si la API no guarda el dispositivo, siguen desactivados', async () => {
+    it('si la API no guarda el dispositivo, siguen desactivados y lo dice', async () => {
+      setPermission('granted');
       const ctx = setup();
       await refreshWith(ctx);
       ctx.swPush.requestSubscription.mockResolvedValue(fakeSubscription());
@@ -246,6 +377,7 @@ describe('PushNotificationsService', () => {
       });
 
       await expect(done).resolves.toBe('off');
+      expect(ctx.service.failure()).toBe('enable');
       expect(localStorage.getItem(PUSH_OWNER_KEY)).toBeNull();
     });
 
@@ -283,6 +415,21 @@ describe('PushNotificationsService', () => {
       expect(ctx.swPush.unsubscribe).toHaveBeenCalled();
       expect(localStorage.getItem(PUSH_OWNER_KEY)).toBeNull();
       expect(ctx.service.status()).toBe('off');
+    });
+
+    it('si la API no lo borra, siguen activos y lo dice', async () => {
+      const ctx = await activeDevice();
+
+      const done = ctx.service.disable();
+      (await vi.waitFor(() => ctx.http.expectOne(`${BASE}/subscriptions`))).flush('error', {
+        status: 503,
+        statusText: 'Unavailable',
+      });
+      await done;
+
+      expect(ctx.service.status()).toBe('on');
+      expect(ctx.service.failure()).toBe('disable');
+      expect(ctx.swPush.unsubscribe).not.toHaveBeenCalled();
     });
 
     it('al cerrar sesión la API olvida el dispositivo, pero queda quién lo activó', async () => {

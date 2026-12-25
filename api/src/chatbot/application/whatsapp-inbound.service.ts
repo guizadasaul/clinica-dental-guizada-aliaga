@@ -7,12 +7,17 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { InboundWhatsappMessage } from '../domain/WhatsappInbound';
 import { WhatsappSender, WhatsappSendError } from '../domain/WhatsappSender';
 import type { WhatsappSender as IWhatsappSender } from '../domain/WhatsappSender';
 import type { ChatLink } from '../domain/ChatLink';
-import type { ChatAttachment } from '../domain/ChatAttachment';
-import { ActorResolver } from './actor-resolver';
+import { isQrPayment } from '../domain/ChatAttachment';
+import type {
+  ChatAttachment,
+  QrPaymentAttachment,
+} from '../domain/ChatAttachment';
+import { ActorResolver, assuranceOf } from './actor-resolver';
 import type { ChannelSender } from './actor-resolver';
 import {
   ChannelLinkingService,
@@ -20,6 +25,7 @@ import {
 } from './channel-linking.service';
 import { ChatService } from './chat.service';
 import { fallbackReply } from './fallback-reply';
+import { isFeatureEnabled } from './tool-features';
 
 export interface ResolvedInboundMessage {
   message: InboundWhatsappMessage;
@@ -34,13 +40,22 @@ export const WHATSAPP_REPLIES = {
     'Por ahora solo puedo leer mensajes de texto. Cuéntame por escrito en qué te ayudo y con gusto te respondo.',
   linked:
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tus citas, tus tratamientos y tu saldo.',
+  // Con la historia clínica encendida, el número vinculado también la lee.
+  linkedClinical:
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tus citas, tus tratamientos, tu saldo y tu historia clínica.',
+  linkedDoctor:
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tu agenda, tus pacientes, sus tratamientos y sus pagos. Los cambios se hacen desde tu panel.',
+  linkedAdmin:
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por los reportes, los cobros, los doctores y la agenda de la clínica. Los cambios se hacen desde tu panel.',
+  disabled:
+    'El administrador de la clínica desactivó el asistente por WhatsApp para tu cuenta. Puedes seguir usándolo en la web de la clínica, con tu sesión iniciada.',
   linkFailed:
     'No pude vincular este número. Revisa el código en la web o pide uno nuevo (vence a los 10 minutos).',
   limit:
     'Por hoy alcanzaste el límite de mensajes. Escríbeme mañana y con gusto te ayudo.',
   busy: 'Todavía estoy respondiendo tu mensaje anterior. Escríbeme de nuevo cuando te llegue mi respuesta.',
   ambiguousHint:
-    'Este número está registrado en más de una cuenta, así que te atiendo como visitante. Para consultar tus datos, pide un código de vinculación en la web de la clínica.',
+    'Este número está registrado en más de una cuenta, así que te atiendo como visitante. Para consultar tus datos, inicia sesión en la web de la clínica y pide un código en "Mis datos" (en "Mi perfil" si eres doctor o administrador).',
 } as const;
 
 const TOO_MANY_REQUESTS: number = HttpStatus.TOO_MANY_REQUESTS;
@@ -71,7 +86,7 @@ function textOnly(text: string): WhatsappReply {
 }
 
 /** WhatsApp no tiene los botones de la tarjeta web: se paga y se avisa por texto. */
-function qrCaption(qr: ChatAttachment): string {
+function qrCaption(qr: QrPaymentAttachment): string {
   return `QR de pago por Bs. ${qr.amountBob}. Vence en 30 minutos. Cuando pagues, escríbeme "ya pagué".`;
 }
 
@@ -166,7 +181,9 @@ export class WhatsappInboundService {
     try {
       await this.sender.sendText(number, text);
       // El QR de pago va como imagen aparte, después del texto (CLI-236).
-      for (const qr of attachments) {
+      // Es el único adjunto que WhatsApp entiende: una propuesta para
+      // confirmar no existe en este canal (acá el asistente solo consulta).
+      for (const qr of attachments.filter(isQrPayment)) {
         await this.sender.sendImage(number, qr.imageBase64, qrCaption(qr));
       }
     } catch (error) {
@@ -183,17 +200,18 @@ export class WhatsappInboundService {
     number,
     sender,
   }: ResolvedInboundMessage): Promise<WhatsappReply> {
-    if (message.type !== 'text' || !message.text) {
-      return textOnly(WHATSAPP_REPLIES.nonText);
-    }
-    const command = LINK_COMMAND.exec(message.text.trim());
+    const text = message.type === 'text' ? message.text : undefined;
+    const command = text ? LINK_COMMAND.exec(text.trim()) : null;
     if (command) {
-      const result = await this.linking.redeem('whatsapp', number, command[1]);
-      return textOnly(
-        result.status === 'linked'
-          ? WHATSAPP_REPLIES.linked
-          : WHATSAPP_REPLIES.linkFailed,
-      );
+      return textOnly(await this.redeemReply(number, command[1], sender));
+    }
+    // Con el asistente desactivado no se llama al modelo ni se le atiende
+    // como visitante: una sola respuesta, siempre la misma.
+    if (sender.match === 'disabled') {
+      return textOnly(WHATSAPP_REPLIES.disabled);
+    }
+    if (!text) {
+      return textOnly(WHATSAPP_REPLIES.nonText);
     }
 
     try {
@@ -201,7 +219,8 @@ export class WhatsappInboundService {
       const result = await this.chat.handleMessage({
         actor,
         channel: 'whatsapp',
-        text: message.text,
+        assurance: assuranceOf(sender.match),
+        text,
         requestId: message.messageId,
         ...(actor.kind === 'user'
           ? { resumeLatestSession: true }
@@ -218,6 +237,33 @@ export class WhatsappInboundService {
     } catch (error) {
       return textOnly(this.replyForError(error));
     }
+  }
+
+  /**
+   * Canjea el código y dice qué puede preguntar desde ahora, según quién
+   * quedó vinculado. Se vuelve a mirar el número ya vinculado: si a esa
+   * cuenta le desactivaron el asistente, se lo dice en vez de darle la
+   * bienvenida.
+   */
+  private async redeemReply(
+    number: string,
+    code: string,
+    sender: ChannelSender,
+  ): Promise<string> {
+    const result = await this.linking.redeem('whatsapp', number, code);
+    if (result.status !== 'linked') {
+      return sender.match === 'disabled'
+        ? WHATSAPP_REPLIES.disabled
+        : WHATSAPP_REPLIES.linkFailed;
+    }
+    const linked = await this.actors.fromChannelSender('whatsapp', number);
+    if (linked.match === 'disabled') return WHATSAPP_REPLIES.disabled;
+    const role = linked.actor.kind === 'user' ? linked.actor.role : null;
+    if (role === UserRole.ODONTOLOGIST) return WHATSAPP_REPLIES.linkedDoctor;
+    if (role === UserRole.ADMIN) return WHATSAPP_REPLIES.linkedAdmin;
+    return isFeatureEnabled('clinical')
+      ? WHATSAPP_REPLIES.linkedClinical
+      : WHATSAPP_REPLIES.linked;
   }
 
   private replyForError(error: unknown): string {

@@ -287,6 +287,20 @@
 
   </div>
 
+  <!-- El asistente guardó otra versión mientras aquí había cambios sin guardar -->
+  @if (savedMeanwhile()) {
+    <div class="odontogram-step__copy-confirm">
+      <!-- output: quien usa lector de pantalla está en el chat cuando aparece. -->
+      <output>El diagnóstico guardado cambió mientras editabas. Si guardas lo tuyo, lo reemplaza.</output>
+      <button type="button" class="step-form__btn step-form__btn--secondary" (click)="onKeepMine()">
+        Seguir con lo mío
+      </button>
+      <button type="button" class="step-form__btn step-form__btn--primary" (click)="onLoadSaved()">
+        Descartar lo mío y cargar el guardado
+      </button>
+    </div>
+  }
+
   <!-- Change reason (only when the current diagnosis is being corrected) -->
   @if (requiresChangeReason()) {
     <div class="odontogram-step__panel-field">

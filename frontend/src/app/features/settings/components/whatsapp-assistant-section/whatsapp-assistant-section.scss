@@ -1,0 +1,172 @@
+@use '../settings-rows';
+
+// «Asistente por WhatsApp» en «Mi perfil» del doctor y en «Mis datos» del
+// paciente: las mismas filas que el resto del perfil. Mientras se espera el
+// mensaje, la fila deja su lugar al código. Dentro de una tarjeta la pantalla
+// ajusta lo mismo que en «La app en este dispositivo»: el tamaño del título
+// (`--pwa-device-title-size`) y la línea de la última fila
+// (`--pwa-device-last-line`).
+
+:host {
+  display: block;
+}
+
+.wa__title {
+  @extend %settings-title;
+  font-size: var(--pwa-device-title-size, var(--font-size-xl));
+}
+
+.wa__lead,
+.wa__text,
+.wa__hint {
+  max-width: 60ch;
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.wa__text {
+  font-size: var(--font-size-base);
+  color: var(--color-text);
+}
+
+.wa__muted {
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--color-text-muted);
+}
+
+.wa__rows {
+  @extend %settings-rows;
+}
+
+.wa__row {
+  @extend %settings-row;
+
+  &:last-child {
+    border-bottom-width: var(--pwa-device-last-line, 1px);
+  }
+}
+
+.wa__label {
+  @extend %settings-row-label;
+}
+
+.wa__value {
+  @extend %settings-row-value;
+}
+
+.wa__action {
+  @extend %settings-row-action;
+}
+
+.wa__note {
+  @extend %settings-row-note;
+}
+
+// El estado lleva palabra e ícono: el verde solo acompaña.
+.wa__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+  color: #166534;
+
+  .material-symbols-outlined {
+    font-size: 1.125rem;
+  }
+}
+
+.wa__btn {
+  @extend %settings-button;
+}
+
+.wa__primary {
+  @extend %settings-button-primary;
+  text-decoration: none;
+}
+
+// ─── El código a la vista ────────────────────────────────────────────────────
+
+.wa__link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 0 var(--space-4);
+  border-top: 1px solid var(--color-surface-var);
+  border-bottom: var(--pwa-device-last-line, 1px) solid var(--color-surface-var);
+  font-family: var(--font-body);
+}
+
+.wa__step {
+  margin: 0;
+  font-size: var(--font-size-base);
+  line-height: 1.4;
+  color: var(--color-text);
+}
+
+// Es lo que hay que copiar si se escribe a mano: grande y con los números parejos.
+.wa__code {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: var(--color-text);
+  user-select: all;
+}
+
+.wa__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.wa__hint {
+  margin: 0;
+}
+
+.wa__waiting {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.wa__error {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-error);
+}
+
+.wa__failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--font-body);
+  color: var(--color-error);
+
+  p {
+    margin: 0;
+  }
+}
+
+.wa__notice {
+  display: block;
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+
+  &:not(:empty) {
+    margin-top: var(--space-2);
+  }
+}

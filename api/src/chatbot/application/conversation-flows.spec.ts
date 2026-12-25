@@ -1,7 +1,8 @@
-import { Logger } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { AppointmentsService } from '../../appointments/application/appointments.service';
 import type { PatientsService } from '../../patients/application/patients.service';
+import type { TreatmentsService } from '../../treatments/application/treatments.service';
 import type { QuotesService } from '../../quotes/application/quotes.service';
 import type { Quote } from '../../quotes/domain/Quote';
 import type { FinancesService } from '../../finances/application/finances.service';
@@ -14,15 +15,24 @@ import {
   GetMyBalanceTool,
   GetMyQuotesTool,
 } from '../infrastructure/tools/patient.tools';
-import {
-  GetMyAgendaTool,
-  GetMyPatientSummaryTool,
-} from '../infrastructure/tools/doctor.tools';
+import { AppointmentCreateHandler } from '../infrastructure/actions/appointment.handlers';
+import { clinicDate } from '../infrastructure/tools/clinic-time';
+import { GetMyAgendaTool } from '../infrastructure/tools/doctor-agenda.tools';
+import { GetPatientSummaryTool } from '../infrastructure/tools/doctor-patient.tools';
+import { ProposeAppointmentTool } from '../infrastructure/tools/doctor-proposal.tools';
 import { AgentRunner } from './agent-runner';
+import { ChatActionsService } from './chat-actions.service';
 import { ChatAuditLogger } from './chat-audit.logger';
 import { ChatService } from './chat.service';
 import type { ChatReply } from './chat.service';
+import { actionReply } from './reply-links';
 import { SystemPromptBuilder } from './system-prompt.builder';
+import {
+  agendaAppointment,
+  appUser,
+  patientRow,
+} from './testing/doctor-fixtures';
+import { InMemoryChatActionRepository } from './testing/in-memory-chat-action.repository';
 import {
   FakeLlmProvider,
   textResponse,
@@ -31,6 +41,7 @@ import {
 import type { FakeLlmStep } from './testing/fake-llm.provider';
 import { ToolExecutor } from './tool-executor';
 import { ToolRegistry } from './tool-registry';
+import type { ActionProposalAttachment } from '../domain/ChatAttachment';
 import type { ChatChannel } from '../domain/ChatChannel';
 import type { ChatMessage } from '../domain/ChatMessage';
 import type {
@@ -222,31 +233,48 @@ function setup(steps: FakeLlmStep[]) {
   };
   const appointments = {
     getAgenda: jest.fn().mockResolvedValue([]),
+    listTimeBlocks: jest.fn().mockResolvedValue([]),
     getPatientAppointments: jest.fn().mockResolvedValue([]),
     getPatientVisits: jest.fn().mockResolvedValue([]),
+    slotConflict: jest.fn().mockResolvedValue(null),
+    getDoctorSchedule: jest.fn().mockResolvedValue([]),
+    createByDoctor: jest.fn(),
   };
   const patients = {
     findAll: jest.fn(),
     findToothProcedures: jest.fn().mockResolvedValue([]),
   };
+  const treatments = { findActive: jest.fn().mockResolvedValue([]) };
   const quotesService = quotes as unknown as QuotesService;
   const financesService = finances as unknown as FinancesService;
   const appointmentsService = appointments as unknown as AppointmentsService;
   const patientsService = patients as unknown as PatientsService;
+  const audit = new ChatAuditLogger();
+  const actionRepo = new InMemoryChatActionRepository();
+  const actions = new ChatActionsService(
+    actionRepo,
+    [new AppointmentCreateHandler(appointmentsService)],
+    audit,
+  );
   const tools: ChatTool[] = [
     new GetMyBalanceTool(quotesService),
     new GetMyQuotesTool(quotesService),
     new CreateMyQrPaymentTool(quotesService, financesService),
     new CheckMyQrPaymentTool(financesService),
     new GetMyAgendaTool(appointmentsService),
-    new GetMyPatientSummaryTool(
+    new GetPatientSummaryTool(
       patientsService,
       appointmentsService,
       financesService,
     ),
+    new ProposeAppointmentTool(
+      patientsService,
+      appointmentsService,
+      treatments as unknown as TreatmentsService,
+      actions,
+    ),
   ];
   const llm = new FakeLlmProvider(steps);
-  const audit = new ChatAuditLogger();
   const executor = new ToolExecutor(
     new ToolRegistry(tools),
     new ClassValidatorToolArgsValidator(),
@@ -258,24 +286,39 @@ function setup(steps: FakeLlmStep[]) {
     new AgentRunner(llm, executor),
     new SystemPromptBuilder(),
     audit,
+    actions,
   );
 
-  /** Manda los mensajes en orden, en la misma conversación. */
-  async function converse(actor: ChatActor, ...texts: string[]) {
+  /**
+   * Una conversación: cada mensaje sigue en la misma. El canal fija la
+   * certeza de la identidad (sesión en la web, número vinculado en WhatsApp).
+   */
+  function conversation(actor: ChatActor, channel: ChatChannel = 'web') {
     let sessionId: string | undefined;
     let anonToken: string | undefined;
-    const replies: ChatReply[] = [];
-    for (const text of texts) {
+    const signedIn = actor.kind === 'user';
+    return async (text: string): Promise<ChatReply> => {
       const reply = await chat.handleMessage({
         actor,
-        channel: 'web',
-        sessionId,
+        channel,
+        assurance: channel === 'web' && signedIn ? 'session' : 'linked',
+        sessionId: channel === 'web' ? sessionId : undefined,
+        resumeLatestSession: channel !== 'web',
         anonToken,
         text,
       });
-      sessionId = actor.kind === 'user' ? reply.sessionId : undefined;
+      sessionId = signedIn ? reply.sessionId : undefined;
       anonToken = reply.anonToken ?? undefined;
-      replies.push(reply);
+      return reply;
+    };
+  }
+
+  /** Manda los mensajes en orden, en la misma conversación. */
+  async function converse(actor: ChatActor, ...texts: string[]) {
+    const send = conversation(actor);
+    const replies: ChatReply[] = [];
+    for (const text of texts) {
+      replies.push(await send(text));
     }
     return replies;
   }
@@ -293,6 +336,10 @@ function setup(steps: FakeLlmStep[]) {
     quotes,
     finances,
     patients,
+    appointments,
+    actions,
+    actionRepo,
+    conversation,
     converse,
     toolResults,
   };
@@ -303,6 +350,7 @@ describe('Conversaciones completas (CLI-238)', () => {
 
   beforeEach(() => {
     process.env = { ...originalEnv, CHATBOT_ENABLED: 'true' };
+    delete process.env['CHAT_ACTIONS_ENABLED'];
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
   });
@@ -430,7 +478,8 @@ describe('Conversaciones completas (CLI-238)', () => {
         ]),
       );
       expect(offered).not.toContain('get_my_agenda');
-      expect(offered).not.toContain('get_my_patient_summary');
+      expect(offered).not.toContain('get_patient_summary');
+      expect(offered).not.toContain('propose_appointment');
     });
 
     it('un patientId inyectado en los argumentos se rechaza sin generar ningún QR', async () => {
@@ -453,33 +502,34 @@ describe('Conversaciones completas (CLI-238)', () => {
   });
 
   describe('doctor: nombre ambiguo → elige → resumen', () => {
-    it('primero recibe los candidatos y después el resumen del elegido, solo entre sus pacientes', async () => {
+    it('primero recibe los candidatos y después el resumen del elegido, entre todos los pacientes de la clínica', async () => {
       const ctx = setup([
         toolCallResponse({
-          name: 'get_my_patient_summary',
-          argumentsJson: '{"name":"Mendoza"}',
+          name: 'get_patient_summary',
+          argumentsJson: '{"patient":"Mendoza"}',
         }),
         textResponse('Tienes a Carla Mendoza y a Jorge Mendoza, ¿cuál?'),
         toolCallResponse({
-          name: 'get_my_patient_summary',
-          argumentsJson: '{"name":"Carla Mendoza"}',
+          name: 'get_patient_summary',
+          argumentsJson: '{"patient":"Carla Mendoza"}',
         }),
         textResponse('Carla Mendoza debe Bs. 1050.'),
       ]);
-      ctx.patients.findAll.mockResolvedValue(
-        [
-          ['p-carla', 'Carla'],
-          ['p-jorge', 'Jorge'],
-        ].map(([id, firstName]) => ({
-          phone: null,
-          patient: {
-            id,
-            firstName,
-            lastNamePaternal: 'Mendoza',
-            lastNameMaternal: null,
-          },
-        })),
-      );
+      ctx.patients.findAll.mockResolvedValue([
+        patientRow({
+          id: 'p-carla',
+          firstName: 'Carla',
+          lastNamePaternal: 'Mendoza',
+          dni: '7654482',
+          assignedDoctorId: 'doctor-lucia',
+        }),
+        patientRow({
+          id: 'p-jorge',
+          firstName: 'Jorge',
+          lastNamePaternal: 'Mendoza',
+          assignedDoctorId: 'otra-doctora',
+        }),
+      ]);
       ctx.finances.getPatientDetail.mockResolvedValue({
         quotes: [carlaQuote()],
       });
@@ -495,16 +545,263 @@ describe('Conversaciones completas (CLI-238)', () => {
       expect(candidates).toMatchObject({
         data: {
           ambiguous: true,
-          candidates: ['Carla Mendoza', 'Jorge Mendoza'],
+          total: 2,
+          candidates: [
+            {
+              name: 'Carla Mendoza',
+              documentEnding: '482',
+              assignedToThisDoctor: true,
+            },
+            { name: 'Jorge Mendoza', assignedToThisDoctor: false },
+          ],
         },
       });
       expect(detail).toMatchObject({
         data: { name: 'Carla Mendoza', quotes: [{ balanceBob: 1050 }] },
       });
       expect(summary.reply).toBe('Carla Mendoza debe Bs. 1050.');
-      expect(ctx.patients.findAll).toHaveBeenCalledWith('doctor-lucia');
+      // Con sesión en el panel busca en toda la clínica, como el panel.
+      expect(ctx.patients.findAll).toHaveBeenCalledWith(undefined);
       expect(ctx.finances.getPatientDetail).toHaveBeenCalledTimes(1);
       expect(ctx.finances.getPatientDetail).toHaveBeenCalledWith('p-carla');
+      // Los botones a sus pantallas van aparte; el modelo nunca vio el id ni el documento.
+      expect(summary.links.map((link) => link.label)).toEqual([
+        'Abrir la ficha',
+        'Ver sus pagos',
+      ]);
+      const seenByModel = JSON.stringify(ctx.llm.requests);
+      expect(seenByModel).not.toContain('p-carla');
+      expect(seenByModel).not.toContain('7654482');
+    });
+  });
+
+  describe('doctor: agenda una cita desde el chat', () => {
+    const lucia = appUser({ id: 'doctor-lucia' });
+    // Mañana a las 10:00 de la clínica (14:00 UTC).
+    const tomorrow = clinicDate(new Date(Date.now() + 24 * 60 * 60_000));
+    const startsAt = new Date(`${tomorrow}T14:00:00.000Z`);
+    const ask = toolCallResponse({
+      name: 'propose_appointment',
+      argumentsJson: JSON.stringify({
+        patient: 'Carla Mendoza',
+        date: tomorrow,
+        time: '10:00',
+      }),
+    });
+
+    function schedulingFlow(...steps: FakeLlmStep[]) {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      const ctx = setup([ask, ...steps]);
+      ctx.patients.findAll.mockResolvedValue([
+        patientRow({
+          id: 'p-carla',
+          firstName: 'Carla',
+          lastNamePaternal: 'Mendoza',
+          assignedDoctorId: 'doctor-lucia',
+        }),
+      ]);
+      ctx.appointments.createByDoctor.mockResolvedValue(
+        agendaAppointment({
+          id: 'appointment-nueva',
+          at: startsAt,
+          patientId: 'p-carla',
+          firstName: 'Carla',
+          lastName: 'Mendoza',
+          doctorId: 'doctor-lucia',
+        }),
+      );
+      return ctx;
+    }
+
+    function card(reply: ChatReply): ActionProposalAttachment {
+      return reply.attachments[0] as ActionProposalAttachment;
+    }
+
+    it('el chat solo deja una tarjeta: nada se guarda hasta que el doctor confirma con su sesión', async () => {
+      const ctx = schedulingFlow();
+
+      const [proposal] = await ctx.converse(
+        doctor,
+        'agenda a Carla Mendoza mañana a las 10',
+      );
+
+      // Un solo llamado al modelo: el texto del turno es fijo, no suyo.
+      expect(ctx.llm.requests).toHaveLength(1);
+      expect(proposal.reply).toBe(actionReply('es', 1));
+      expect(card(proposal)).toMatchObject({
+        type: 'action',
+        kind: 'appointment_create',
+        title: 'Cita nueva',
+        confirmLabel: 'Agendar cita',
+        lines: [
+          { label: 'Paciente', value: 'Carla Mendoza' },
+          {
+            label: 'Día y hora',
+            value: expect.stringContaining('10:00') as unknown,
+          },
+          { label: 'Duración', value: '30 min' },
+        ],
+      });
+      expect(ctx.appointments.createByDoctor).not.toHaveBeenCalled();
+      expect(ctx.actionRepo.actions).toHaveLength(1);
+      expect(ctx.actionRepo.actions[0]).toMatchObject({
+        userId: 'doctor-lucia',
+        status: 'pending',
+        patientId: 'p-carla',
+      });
+      // El turno termina en la tarjeta: el resultado de la herramienta ni
+      // siquiera vuelve al modelo, que nunca ve el id de la propuesta ni el
+      // del paciente.
+      expect(ctx.toolResults()).toEqual([]);
+      const seenByModel = JSON.stringify(ctx.llm.requests);
+      expect(seenByModel).not.toContain(card(proposal).actionId);
+      expect(seenByModel).not.toContain('p-carla');
+    });
+
+    it('al confirmar se agenda con el servicio del panel, una sola vez aunque toque dos veces', async () => {
+      const ctx = schedulingFlow();
+      const [proposal] = await ctx.converse(
+        doctor,
+        'agenda a Carla Mendoza mañana a las 10',
+      );
+      const { actionId } = card(proposal);
+
+      const [first, second] = await Promise.all([
+        ctx.actions.confirm(lucia, actionId),
+        ctx.actions.confirm(lucia, actionId),
+      ]);
+
+      expect(ctx.appointments.createByDoctor).toHaveBeenCalledTimes(1);
+      expect(ctx.appointments.createByDoctor).toHaveBeenCalledWith(
+        'doctor-lucia',
+        {
+          patientId: 'p-carla',
+          appointmentDatetime: startsAt.toISOString(),
+          durationMinutes: 30,
+          treatmentId: undefined,
+          notes: undefined,
+          walkIn: false,
+        },
+      );
+      expect(first.status).toBe('done');
+      expect(first.message).toContain('Cita agendada');
+      expect(first.message).toContain('Carla Mendoza');
+      expect(first.links).toEqual([
+        {
+          label: 'Ver en la agenda',
+          url: `http://localhost:4200/dashboard/agenda?dia=${tomorrow}&cita=appointment-nueva`,
+        },
+      ]);
+      // La segunda petición no agenda otra: ve la primera en curso o ya hecha.
+      expect(['executing', 'done']).toContain(second.status);
+      await expect(ctx.actions.confirm(lucia, actionId)).resolves.toMatchObject(
+        { status: 'done' },
+      );
+      expect(ctx.appointments.createByDoctor).toHaveBeenCalledTimes(1);
+    });
+
+    it('otro doctor no puede confirmarla: para él no existe', async () => {
+      const ctx = schedulingFlow();
+      const [proposal] = await ctx.converse(
+        doctor,
+        'agenda a Carla Mendoza mañana a las 10',
+      );
+
+      await expect(
+        ctx.actions.confirm(
+          appUser({ id: 'otra-doctora' }),
+          card(proposal).actionId,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(ctx.appointments.createByDoctor).not.toHaveBeenCalled();
+      expect(ctx.actionRepo.actions[0].status).toBe('pending');
+    });
+
+    it('el turno siguiente sabe en qué quedó la tarjeta, sin que el modelo lo haya escrito', async () => {
+      const ctx = schedulingFlow(textResponse('De nada.'));
+      const send = ctx.conversation(doctor);
+      const proposal = await send('agenda a Carla Mendoza mañana a las 10');
+
+      await ctx.actions.confirm(lucia, card(proposal).actionId);
+      await send('gracias');
+
+      const history = ctx.llm.requests[1].messages;
+      expect(history).toHaveLength(3);
+      expect(history[1].role).toBe('assistant');
+      expect(history[1].content).toContain(actionReply('es', 1));
+      expect(history[1].content).toContain(
+        '[Propuesta: Cita nueva. Paciente: Carla Mendoza;',
+      );
+      expect(history[1].content).toContain(
+        'Estado: confirmada por el doctor y guardada.]',
+      );
+      // Lo guardado del turno es solo el texto fijo: la nota se calcula al leer.
+      expect(ctx.repo.messages[1].content).toBe(actionReply('es', 1));
+    });
+
+    it('si la descarta, no se agenda nada y el historial lo dice', async () => {
+      const ctx = schedulingFlow(textResponse('Entendido.'));
+      const send = ctx.conversation(doctor);
+      const proposal = await send('agenda a Carla Mendoza mañana a las 10');
+
+      const outcome = await ctx.actions.discard(lucia, card(proposal).actionId);
+      await send('mejor no');
+
+      expect(outcome).toEqual({
+        status: 'discarded',
+        message: 'Descartada.',
+        links: [],
+      });
+      await expect(
+        ctx.actions.confirm(lucia, card(proposal).actionId),
+      ).resolves.toMatchObject({ status: 'discarded' });
+      expect(ctx.appointments.createByDoctor).not.toHaveBeenCalled();
+      expect(ctx.llm.requests[1].messages[1].content).toContain(
+        'Estado: descartada por el doctor, no se guardó.]',
+      );
+    });
+
+    it('por WhatsApp no hay propuesta: aunque el modelo la pida, se deniega y no queda nada', async () => {
+      const ctx = schedulingFlow(
+        textResponse('Eso se hace desde el panel, en la agenda.'),
+      );
+
+      const reply = await ctx.conversation(
+        doctor,
+        'whatsapp',
+      )('agenda a Carla Mendoza mañana a las 10');
+
+      expect(ctx.llm.requests[0].tools.map((t) => t.name)).not.toContain(
+        'propose_appointment',
+      );
+      expect(ctx.toolResults()).toEqual([{ error: 'not_allowed' }]);
+      expect(reply.attachments).toEqual([]);
+      expect(ctx.actionRepo.actions).toEqual([]);
+      expect(ctx.patients.findAll).not.toHaveBeenCalled();
+    });
+
+    it('con las acciones apagadas tampoco: el doctor solo consulta', async () => {
+      const ctx = schedulingFlow(textResponse('Eso se hace desde el panel.'));
+      delete process.env['CHAT_ACTIONS_ENABLED'];
+
+      const [reply] = await ctx.converse(
+        doctor,
+        'agenda a Carla Mendoza mañana a las 10',
+      );
+
+      expect(ctx.toolResults()).toEqual([{ error: 'not_allowed' }]);
+      expect(reply.attachments).toEqual([]);
+      expect(ctx.actionRepo.actions).toEqual([]);
+    });
+
+    it('un paciente no llega a proponer ni a confirmar', async () => {
+      const ctx = schedulingFlow(textResponse('No puedo hacer eso.'));
+
+      const [reply] = await ctx.converse(patient, 'agéndame mañana a las 10');
+
+      expect(ctx.toolResults()).toEqual([{ error: 'not_allowed' }]);
+      expect(reply.attachments).toEqual([]);
+      expect(ctx.actionRepo.actions).toEqual([]);
     });
   });
 

@@ -1,0 +1,38 @@
+@use '../../../settings/components/settings-rows';
+
+:host {
+  display: block;
+}
+
+.help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
+
+.help__text {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+// Mismo ajuste que «La app en este dispositivo»: la pantalla iguala el tamaño
+// al de sus otras secciones.
+.help__title {
+  @extend %settings-title;
+  font-size: var(--pwa-device-title-size, var(--font-size-xl));
+}
+
+.help__lead {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.help__btn {
+  @extend %settings-button;
+  text-decoration: none;
+}

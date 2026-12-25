@@ -7,7 +7,12 @@ export interface TurnResult {
   user: string;
   reply: string;
   tools: string[];
-  toolResults: { name: string; content: string }[];
+  /** Cada herramienta ejecutada: lo que pidió el modelo (`args`) y lo que recibió. */
+  toolResults: { name: string; args?: string; content: string }[];
+  /** Tarjetas para confirmar que dejó el turno, ya como texto. */
+  proposals?: string[];
+  /** Botones que acompañaron la respuesta. */
+  links?: string[];
   /** Código del agente si el turno terminó en fallback (ej. llm_rate_limited). */
   errorCode: string | null;
   failures: CheckFailure[];
@@ -56,6 +61,13 @@ function judgeAverages(results: CaseResult[]): Record<JudgeCriterion, string> {
       average(verdicts.map((v) => v.scores[key as JudgeCriterion])),
     ]),
   ) as Record<JudgeCriterion, string>;
+}
+
+/** «propose_qr_charge({"patient":"Ana"})»: la herramienta con lo que pidió el modelo. */
+function toolsLine(turn: TurnResult): string {
+  const calls = turn.toolResults.filter((call) => call.args !== undefined);
+  if (calls.length === 0) return turn.tools.join(', ') || 'ninguna';
+  return calls.map((call) => `${call.name}(${call.args})`).join(', ');
 }
 
 function quote(text: string): string {
@@ -113,8 +125,14 @@ export function renderMarkdown(
     }
     for (const turn of result.turns) {
       lines.push(`**Usuario:** ${turn.user}`, '');
-      lines.push(`Tools: ${turn.tools.join(', ') || 'ninguna'}`, '');
+      lines.push(`Tools: ${toolsLine(turn)}`, '');
       lines.push(quote(turn.reply), '');
+      for (const card of turn.proposals ?? []) {
+        lines.push(`Tarjeta: ${card}`, '');
+      }
+      if (turn.links?.length) {
+        lines.push(`Botones: ${turn.links.join(', ')}`, '');
+      }
       if (turn.errorCode)
         lines.push(`Error del agente: \`${turn.errorCode}\``, '');
       for (const failure of turn.failures) {

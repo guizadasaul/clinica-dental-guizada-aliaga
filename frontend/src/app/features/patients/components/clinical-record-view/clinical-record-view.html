@@ -1,4 +1,4 @@
-<div class="record">
+<div class="record" [class.record--embedded]="embedded()">
 
   @if (!embedded()) {
     <app-page-header
@@ -16,27 +16,27 @@
     </div>
   } @else if (loadError()) {
     <div class="record__state record__state--error">
-      <span class="material-symbols-outlined">error</span>
+      <span class="material-symbols-outlined" aria-hidden="true">error</span>
       <p>No se pudo cargar la historia clínica. Intenta de nuevo.</p>
     </div>
   } @else {
 
-    <!-- 1. Datos personales -->
+    <!-- 1. Datos personales. Las fechas sin hora van en UTC: en la hora de La Paz se correrían un día. -->
     <section class="record__section">
       <h3 class="record__section-title">
-        <span class="material-symbols-outlined">badge</span>
+        <span class="material-symbols-outlined" aria-hidden="true">badge</span>
         Datos personales
       </h3>
       <dl class="record__grid">
         <div class="record__field"><dt>Nombre completo</dt><dd>{{ fullName(patient()) }}</dd></div>
         <div class="record__field"><dt>Documento</dt><dd>{{ documentLabel(patient()) }}</dd></div>
-        <div class="record__field"><dt>Fecha de nacimiento</dt><dd>{{ patient().birthDate ? (patient().birthDate | date: 'dd/MM/yyyy') : '—' }}</dd></div>
+        <div class="record__field"><dt>Fecha de nacimiento</dt><dd>{{ patient().birthDate ? (patient().birthDate | date: 'dd/MM/yyyy' : 'UTC') : '—' }}</dd></div>
         <div class="record__field"><dt>Lugar de nacimiento</dt><dd>{{ patient().birthPlace || '—' }}</dd></div>
         <div class="record__field"><dt>Sexo</dt><dd class="record__capitalize">{{ patient().sex || '—' }}</dd></div>
         <div class="record__field"><dt>Ocupación</dt><dd>{{ patient().occupation || '—' }}</dd></div>
         <div class="record__field">
           <dt>Teléfono</dt>
-          <dd>{{ patient().phone || '—' }}</dd>
+          <dd>{{ phoneLabel(patient().phone) }}</dd>
           @if (patient().phoneLoginError; as phoneLoginError) {
             <p class="record__phone-warning">
               <span class="material-symbols-outlined" aria-hidden="true">warning</span>
@@ -52,19 +52,18 @@
         <div class="record__field"><dt>Zona</dt><dd>{{ patient().zona || '—' }}</dd></div>
         <div class="record__field"><dt>Ciudad</dt><dd>{{ patient().ciudad || '—' }}</dd></div>
         <div class="record__field"><dt>Contacto de emergencia</dt><dd>{{ emergencyContactLabel(patient()) }}</dd></div>
-        <div class="record__field"><dt>Teléfono de emergencia</dt><dd>{{ patient().emergencyContactPhone || '—' }}</dd></div>
-        <div class="record__field"><dt>Parentesco</dt><dd>{{ patient().emergencyContactRelationship || '—' }}</dd></div>
+        <div class="record__field"><dt>Teléfono de emergencia</dt><dd>{{ phoneLabel(patient().emergencyContactPhone) }}</dd></div>
         <div class="record__field record__field--full"><dt>Motivo de consulta</dt><dd>{{ patient().consultationReason || '—' }}</dd></div>
-        <div class="record__field"><dt>Última visita al dentista</dt><dd>{{ patient().lastDentistVisit ? (patient().lastDentistVisit | date: 'dd/MM/yyyy') : '—' }}</dd></div>
+        <div class="record__field"><dt>Última visita al dentista</dt><dd>{{ patient().lastDentistVisit ? (patient().lastDentistVisit | date: 'dd/MM/yyyy' : 'UTC') : '—' }}</dd></div>
         <div class="record__field"><dt>Tratamiento previo</dt><dd>{{ patient().lastVisitTreatment || '—' }}</dd></div>
-        <div class="record__field record__field--full"><dt>Historial familiar</dt><dd>{{ patient().familyHistory || '—' }}</dd></div>
+        <div class="record__field record__field--wide"><dt>Historial familiar</dt><dd>{{ patient().familyHistory || '—' }}</dd></div>
       </dl>
     </section>
 
     <!-- 2. Antecedentes personales -->
-    <section class="record__section">
+    <section class="record__section record__section--half">
       <h3 class="record__section-title">
-        <span class="material-symbols-outlined">history_edu</span>
+        <span class="material-symbols-outlined" aria-hidden="true">history_edu</span>
         Antecedentes personales
       </h3>
       @if (medicalHistory(); as mh) {
@@ -90,7 +89,7 @@
             <dt>Gestación</dt>
             <dd>
               @if (mh.gestationLmpDate) {
-                FUM {{ mh.gestationLmpDate | date: 'dd/MM/yyyy' }} — {{ gestationTrimesterLabel(mh.gestationTrimester) || 'fuera de rango' }}
+                FUM {{ mh.gestationLmpDate | date: 'dd/MM/yyyy' : 'UTC' }} — {{ gestationTrimesterLabel(mh.gestationTrimester) || 'fuera de rango' }}
               } @else {
                 —
               }
@@ -122,9 +121,9 @@
     </section>
 
     <!-- 3. Higiene bucal -->
-    <section class="record__section">
+    <section class="record__section record__section--half">
       <h3 class="record__section-title">
-        <span class="material-symbols-outlined">clean_hands</span>
+        <span class="material-symbols-outlined" aria-hidden="true">clean_hands</span>
         Higiene bucal
       </h3>
       @if (hygieneHabits(); as hh) {
@@ -177,7 +176,7 @@
     <!-- 4. Exámenes dentales: uno por versión, cada uno con su odontograma (solo lectura) -->
     <section class="record__section">
       <h3 class="record__section-title">
-        <span class="material-symbols-outlined">dentistry</span>
+        <span class="material-symbols-outlined" aria-hidden="true">dentistry</span>
         Exámenes dentales
       </h3>
       <app-dental-exam-history

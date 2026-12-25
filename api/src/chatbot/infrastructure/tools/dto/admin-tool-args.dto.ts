@@ -1,4 +1,14 @@
-import { IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsUUID,
+  Matches,
+  Max,
+  Min,
+} from 'class-validator';
+import { ADMIN_SCREENS } from '../../../application/admin-texts.js';
+import type { AdminScreen } from '../../../application/admin-texts.js';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -31,4 +41,24 @@ export class TopTreatmentsArgsDto extends ClinicReportArgsDto {
   @Min(1)
   @Max(10)
   limit?: number;
+}
+
+/** Sin doctorId, la lista; con él, ese doctor y su horario. */
+export class ClinicDoctorsArgsDto {
+  @IsOptional()
+  @IsUUID()
+  doctorId?: string;
+}
+
+export class AssistantUsageArgsDto {
+  @Matches(DATE_REGEX, { message: 'from debe tener el formato YYYY-MM-DD' })
+  from!: string;
+
+  @Matches(DATE_REGEX, { message: 'to debe tener el formato YYYY-MM-DD' })
+  to!: string;
+}
+
+export class AdminPanelLinkArgsDto {
+  @IsIn(ADMIN_SCREENS)
+  screen!: AdminScreen;
 }

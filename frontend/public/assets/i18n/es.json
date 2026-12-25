@@ -355,8 +355,29 @@
     "welcome": {
       "guest": "¡Hola! Soy el asistente de la clínica. Puedo contarte horarios, servicios y precios, y ayudarte a reservar una cita.",
       "patient": "¡Hola! Puedes preguntarme por tus citas, tus tratamientos y tu saldo, y pagar con QR aquí mismo.",
-      "doctor": "¡Hola! Puedo mostrarte tu agenda, tus pacientes (o el resumen de uno en particular), quién te debe y tus números del mes.",
-      "admin": "¡Hola! Puedo darte los reportes de la clínica, la agenda del día y los tratamientos más realizados."
+      "doctor": "¡Hola! Pregúntame por tu agenda, por un paciente (sus tratamientos y sus pagos), quién te debe o los cobros del día.",
+      "doctorActions": "¡Hola! Pregúntame por tu agenda, por un paciente (sus tratamientos y sus pagos), quién te debe o los cobros del día. También puedo agendar o cambiar citas, cobrar con QR, registrar tratamientos y cambiar presupuestos: nada se guarda hasta que lo confirmes.",
+      "admin": "¡Hola! Pregúntame por la agenda, los reportes y los cobros de la clínica, por los doctores o por el uso de este asistente. Aquí solo consultas: para cambiar algo te dejo el botón a la pantalla."
+    },
+    "suggestions": {
+      "label": "Atajos",
+      "today": "Mi agenda de hoy",
+      "debts": "¿Quién me debe?",
+      "payments": "Cobros de hoy",
+      "schedule": "Agendar una cita",
+      "scheduleDraft": "Agenda a ",
+      "charge": "Cobrar con QR",
+      "chargeDraft": "Cóbrale con QR a ",
+      "record": "Registrar tratamiento",
+      "recordDraft": "Registra a ",
+      "myNextAppointment": "Mi próxima cita",
+      "myBalance": "¿Cuánto debo?",
+      "payQr": "Pagar con QR",
+      "changeAppointment": "Cambiar una cita",
+      "clinicToday": "Citas de hoy",
+      "clinicCollected": "Cobrado este mes",
+      "clinicDoctors": "Doctores",
+      "assistantCost": "Gasto del asistente"
     },
     "errors": {
       "limit": "Alcanzaste el límite de mensajes por ahora. Prueba de nuevo más tarde.",
@@ -364,6 +385,21 @@
       "generic": "No pude enviar tu mensaje. Revisa tu conexión y prueba de nuevo.",
       "clear": "No pude borrar la conversación. Prueba de nuevo.",
       "busy": "Todavía estoy respondiendo tu mensaje anterior. Espera un momento y vuelve a intentarlo."
+    },
+    "action": {
+      "discard": "Descartar",
+      "saving": "Guardando…",
+      "expiresAt": "Puedes confirmarla hasta las {{time}}.",
+      "expired": "Esta propuesta venció. Pídemela otra vez.",
+      "gone": "Esta propuesta ya no existe. Pídemela otra vez.",
+      "restored": "Esto quedó sin confirmar:",
+      "errors": {
+        "confirm": "No pudimos confirmarlo. Vuelve a tocar el botón: no se guarda dos veces.",
+        "discard": "No pudimos descartarla. Vuelve a intentarlo.",
+        "limit": "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.",
+        "unavailable": "Las acciones del asistente no están disponibles ahora. Hazlo desde el panel.",
+        "unknown": "No pudimos confirmar si se guardó. Revísalo en el panel antes de intentarlo otra vez."
+      }
     },
     "qr": {
       "title": "QR de pago por Bs. {{amount}}",
@@ -376,7 +412,16 @@
       "error": "No pude consultar el pago. Prueba de nuevo.",
       "statusPaid": "Pago recibido",
       "statusCancelled": "Este QR ya no está vigente.",
-      "paidMessage": "¡Listo! Recibimos tu pago de Bs. {{amount}}. Gracias."
+      "paidMessage": "¡Listo! Recibimos tu pago de Bs. {{amount}}. Gracias.",
+      "doctor": {
+        "title": "Cobro a {{payer}}: Bs. {{amount}}",
+        "expires": "Muéstraselo al paciente para que lo escanee desde la app de su banco. Vence en 30 minutos.",
+        "noRefund": "La clínica no realiza reembolsos.",
+        "check": "Verificar pago",
+        "cancel": "Anular QR",
+        "stillPending": "Todavía no llegó el pago. Cuando el paciente confirme en su app, verifica de nuevo.",
+        "paidMessage": "Pago registrado: Bs. {{amount}} de {{payer}}."
+      }
     }
   }
 }

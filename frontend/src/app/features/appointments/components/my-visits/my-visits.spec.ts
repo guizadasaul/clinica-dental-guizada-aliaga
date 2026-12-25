@@ -10,6 +10,7 @@ function cita(id: string, iso: string, extra: Partial<PatientAppointment> = {}):
     appointmentDatetime: iso,
     durationMinutes: 45,
     doctorName: 'Dra. Lucía Mamani',
+    doctorWhatsapp: null,
     treatmentName: 'Restauración con resina',
     status: 'confirmed',
     ...extra,
@@ -97,6 +98,57 @@ describe('MyVisitsComponent (CLI-210, reestilo CLI-216)', () => {
 
     expect(leaf.querySelector('.visit__leaf-day')?.textContent).toBe('16');
     expect(leaf.querySelector('.visit__leaf-weekday')?.textContent).toBe('Mié');
+  });
+
+  describe('a quién le escribe', () => {
+    const LUCIA = { doctorName: 'Dra. Lucía Mamani', doctorWhatsapp: '+59167402602' };
+    const PAVEL = { doctorName: 'Dr. Pavel Aliaga', doctorWhatsapp: '+59157729544' };
+    const requestLink = (root: HTMLElement) => root.querySelector<HTMLAnchorElement>('.visits__request')!;
+    const number = (link: HTMLAnchorElement) => new URL(link.href).pathname.slice(1);
+    const message = (link: HTMLAnchorElement) => new URL(link.href).searchParams.get('text');
+
+    it('"Cambiar o cancelar" de cada cita va al doctor de esa cita', () => {
+      const root = setup(
+        of([cita('a-1', '2027-01-05T14:00:00.000Z', LUCIA), cita('a-2', '2027-01-07T15:00:00.000Z', PAVEL)]),
+      );
+
+      const [first, second] = [...root.querySelectorAll<HTMLAnchorElement>('.appt-actions__btn')].filter((a) =>
+        a.textContent?.includes('Cambiar o cancelar'),
+      );
+      expect(number(first)).toBe('59167402602');
+      expect(message(first)).toBe('Hola. Quiero cambiar o cancelar mi cita del martes, 5 de enero a las 10:00.');
+      expect(number(second)).toBe('59157729544');
+      expect(message(second)).toBe('Hola. Quiero cambiar o cancelar mi cita del jueves, 7 de enero a las 11:00.');
+    });
+
+    it('"Pedir cita" va al doctor de su próxima cita', () => {
+      const root = setup(of([cita('a-1', '2027-01-05T14:00:00.000Z', LUCIA)]), of([cita('a-0', '2026-11-05T14:00:00.000Z', PAVEL)]));
+
+      expect(number(requestLink(root))).toBe('59167402602');
+      expect(message(requestLink(root))).toBe('Hola. Quiero pedir una cita.');
+    });
+
+    it('sin próximas citas, "Pedir cita" va al doctor de su última visita y el texto lo nombra', () => {
+      const root = setup(of([]), of([cita('a-0', '2026-11-05T14:00:00.000Z', PAVEL)]));
+
+      expect(number(requestLink(root))).toBe('59157729544');
+      expect(root.querySelector('.visits__none')?.textContent).toBe(
+        'No tienes citas programadas. Pídela con el botón "Pedir cita" y Dr. Pavel Aliaga te da el horario.',
+      );
+    });
+
+    it('si su doctor no tiene número, o todavía no tiene doctor, va a la clínica', () => {
+      const withDoctor = setup(of([]), of([cita('a-0', '2026-11-05T14:00:00.000Z')]));
+      expect(number(requestLink(withDoctor))).toBe('59157744250');
+      expect(message(requestLink(withDoctor))).toBe('Hola. Quiero pedir una cita con Dra. Lucía Mamani.');
+      expect(withDoctor.querySelector('.visits__none')?.textContent).toContain('la clínica te da el horario');
+      TestBed.resetTestingModule();
+
+      const nobody = setup();
+      expect(number(requestLink(nobody))).toBe('59157744250');
+      expect(message(requestLink(nobody))).toBe('Hola. Quiero pedir una cita.');
+      expect(nobody.querySelector('.visits__none')?.textContent).toContain('la clínica te da el horario');
+    });
   });
 
   it('sin citas ni visitas muestra los estados vacíos', () => {

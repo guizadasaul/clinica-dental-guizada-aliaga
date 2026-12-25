@@ -91,6 +91,12 @@ async function main(): Promise<void> {
       'SELECT count(*) FROM public.users',
     );
     console.log(`Usuarios: ${users[0].count}`);
+
+    // Solo un aviso: la clínica los corrige desde la ficha.
+    const { rows: shared } = await client.query<{ count: string }>(
+      'SELECT count(*) FROM public.users WHERE is_active AND phone_shared',
+    );
+    console.log(`Personas con un teléfono repetido: ${shared[0].count}`);
   } finally {
     await client.end();
   }

@@ -1,8 +1,9 @@
-import { computed, signal } from '@angular/core';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PwaSetupCardComponent, PWA_CARD_DISMISSED_KEY } from './pwa-setup-card';
 import {
   PushNotificationsService,
+  type PushFailure,
   type PushStatus,
 } from '../../services/push-notifications.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
@@ -20,6 +21,7 @@ function setup(
   const push = {
     status: state,
     busy: signal(false),
+    failure: signal<PushFailure | null>(null),
     enable: vi.fn(async (): Promise<PushStatus> => 'on'),
     disable: vi.fn(),
     sendTest: vi.fn(),
@@ -27,11 +29,11 @@ function setup(
   const canPromptInstall = signal(options.canPrompt ?? false);
   const install = {
     isIos: status === 'needs-install',
+    deviceName: status === 'needs-install' ? 'iPhone' : 'celular',
     isHandheld: !options.computer,
     isStandalone: signal(false),
     canPromptInstall,
     needsManualInstall: signal(status === 'needs-install'),
-    canInstall: computed(() => canPromptInstall()),
     promptInstall: vi.fn(async () => true),
   };
   TestBed.configureTestingModule({
@@ -114,6 +116,21 @@ describe('PwaSetupCardComponent', () => {
     expect(root.textContent).toContain('Activa los avisos');
   });
 
+  it('si no se pudieron activar, lo dice en la tarjeta y se puede repetir', async () => {
+    const { fixture, root, push, button } = setup('off');
+    push.enable.mockImplementation(async () => {
+      push.failure.set('enable');
+      return 'off';
+    });
+
+    button('Activar avisos')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('No se pudieron activar');
+    expect(button('Activar avisos')?.disabled).toBe(false);
+  });
+
   it('cerrar la confirmación no la vuelve a mostrar', async () => {
     const { fixture, root, state, button } = setup('off');
     button('Activar avisos')!.click();
@@ -169,12 +186,13 @@ describe('PwaSetupCardComponent', () => {
     const { root, sheet, button } = setup('needs-install');
 
     expect(root.querySelector('h2')?.textContent).toContain('Instala la app para recibir avisos');
+    expect(root.textContent).toContain('En el iPhone, los avisos llegan solo a la app instalada');
     button('Cómo instalarla')!.click();
 
     expect(sheet.mode()).toBe('install');
   });
 
-  it.each(['on', 'blocked', 'unavailable'] as const)(
+  it.each(['checking', 'on', 'blocked', 'unavailable', 'needs-update'] as const)(
     'con los avisos %s no ocupa lugar en Inicio',
     (status) => {
       expect(setup(status).root.querySelector('.card')).toBeNull();

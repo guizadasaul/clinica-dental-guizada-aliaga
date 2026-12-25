@@ -1,0 +1,18 @@
+<div class="wrap">
+  <section class="card" aria-labelledby="phone-card-title">
+    <div class="card__text">
+      <h2 id="phone-card-title" class="card__title">
+        <span class="material-symbols-outlined card__icon" aria-hidden="true">call</span>
+        Falta tu teléfono
+      </h2>
+      <p class="card__body">
+        Con tu número el asistente de la clínica te reconoce cuando le escribes{{
+          role() === 'patient' ? ', y la clínica sabe dónde llamarte' : ''
+        }}.
+      </p>
+    </div>
+    <div class="card__actions">
+      <a class="card__primary" [routerLink]="path" [queryParams]="{ paso: 'telefono' }">Agregar teléfono</a>
+    </div>
+  </section>
+</div>

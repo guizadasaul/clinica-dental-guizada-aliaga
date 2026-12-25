@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma/prisma.service.js';
 import { UserMapper } from '../../../auth/infrastructure/persistence/user.mapper.js';
+import { findPhoneOwner } from '../../../auth/infrastructure/persistence/phone-writes.js';
 import {
   ConfirmBookingData,
   ConfirmedBooking,
@@ -120,6 +121,9 @@ export class PrismaBookingConfirmationRepository implements IBookingConfirmation
     // crear una nueva — Postgres aborta toda la transacción ante un P2002
     // (no hay forma de "atrapar y seguir" sin SAVEPOINT), así que hay que
     // chequear antes de intentar el create, no reaccionar después.
+    // Por lo mismo se comprueba antes que el teléfono siga libre: si mientras
+    // pagaba pasó a ser de otra persona, la ficha nace sin teléfono y el
+    // número queda en la cita. El pago nunca se rechaza por eso.
     const user =
       (data.guestEmail &&
         (await tx.users.findFirst({
@@ -128,7 +132,9 @@ export class PrismaBookingConfirmationRepository implements IBookingConfirmation
       (await tx.users.create({
         data: UserMapper.toPlaceholderCreateInput({
           displayName,
-          phone: data.guestPhone,
+          phone: (await findPhoneOwner(tx, data.guestPhone))
+            ? null
+            : data.guestPhone,
           email: data.guestEmail,
         }),
       }));

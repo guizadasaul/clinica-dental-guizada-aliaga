@@ -1,617 +1,157 @@
 import { UserRole } from '../../../auth/domain/value-objects/UserRole';
-import type { AppointmentsService } from '../../../appointments/application/appointments.service';
-import { AppointmentWithPatient } from '../../../appointments/domain/AppointmentWithPatient';
-import type { PatientAppointment } from '../../../appointments/domain/PatientAppointment';
-import type { PatientsService } from '../../../patients/application/patients.service';
-import type { ReportsService } from '../../../reports/application/reports.service';
 import type { FinancesService } from '../../../finances/application/finances.service';
+import type { PatientsService } from '../../../patients/application/patients.service';
+import type { ReceiptsService } from '../../../receipts/application/receipts.service';
+import type { ReportsService } from '../../../reports/application/reports.service';
 import type { ChatActor } from '../../domain/ChatActor';
+import { ToolOutputWithLinks } from '../../domain/ChatLink';
+import { TOOL_REQUIREMENTS } from '../../domain/toolPermissions';
+import {
+  DOCTOR_ID,
+  doctorActor,
+  OTHER_DOCTOR_ID,
+  patientRow,
+} from '../../application/testing/doctor-fixtures';
+import {
+  toolContext,
+  WEB_SESSION,
+  WHATSAPP_LINKED,
+  WHATSAPP_PHONE,
+} from '../../application/testing/tool-contexts';
 import { ClassValidatorToolArgsValidator } from './class-validator-tool-args.validator';
-import { addDays, clinicDate } from './clinic-time';
+import { clinicDate } from './clinic-time';
+import { paymentMethodLabel } from './doctor-common';
 import {
   DOCTOR_TOOLS,
-  GetMyAgendaTool,
   GetMyMonthlyStatsTool,
-  GetMyNextPatientTool,
-  GetMyPatientsTool,
-  GetMyPatientSummaryTool,
   GetMyPatientsWithBalanceTool,
   GetMyTopTreatmentsTool,
-  matchPatients,
+  GetPanelLinkTool,
+  GetPaymentsReceivedTool,
 } from './doctor.tools';
+import { PANEL_SCREENS } from './dto/doctor-tool-args.dto';
+import type { PanelScreen } from './dto/doctor-tool-args.dto';
 
-const doctor: ChatActor = {
-  kind: 'user',
-  userId: 'doctor-1',
-  role: UserRole.ODONTOLOGIST,
-  patientId: null,
-};
-const anonymous: ChatActor = { kind: 'anonymous' };
+const NOT_DOCTORS: [string, ChatActor][] = [
+  ['un visitante', { kind: 'anonymous' }],
+  [
+    'un paciente',
+    { kind: 'user', userId: 'u-1', role: UserRole.PATIENT, patientId: 'p-1' },
+  ],
+  [
+    'el administrador',
+    { kind: 'user', userId: 'a-1', role: UserRole.ADMIN, patientId: null },
+  ],
+];
 
-function appointment(
-  overrides: Partial<Record<keyof AppointmentWithPatient, unknown>> = {},
-): AppointmentWithPatient {
-  const a = {
-    id: 'appt-1',
-    appointmentDatetime: new Date('2099-09-26T13:30:00Z'), // 09:30 La Paz
-    status: 'confirmed',
-    patientId: 'patient-1',
-    patientFirstName: 'Marta',
-    patientLastNamePaternal: 'Ejemplo',
-    patientPhone: '+59175550198',
-    patientEmail: 'y@x.com',
-    guestFirstName: null,
-    guestLastNamePaternal: null,
-    guestPhone: null,
-    doctorId: 'doctor-1',
-    doctorName: 'Saul Guizada',
-    doctorColor: '#000',
-    treatmentName: null,
+function receipt(overrides: Record<string, unknown> = {}) {
+  return {
+    paymentId: 'pay-1',
+    number: 'REC-000101',
+    issuedAt: new Date('2026-12-24T15:30:00Z'), // 11:30 en la clínica
+    patientId: 'p-ana',
+    patientName: 'Ana Rojas',
+    patientDocument: 'CI 7654482',
+    amount: 150,
+    paymentMethod: 'cash',
+    notes: 'nota privada',
+    lines: [],
+    balanceAfter: 0,
+    collectedByName: 'Dra. Lucía',
     ...overrides,
   };
-  return new AppointmentWithPatient(
-    a.id,
-    a.appointmentDatetime as Date,
-    a.status as string,
-    a.patientId as string | null,
-    a.patientFirstName as string | null,
-    a.patientLastNamePaternal as string | null,
-    a.patientPhone as string | null,
-    a.patientEmail as string | null,
-    a.guestFirstName as string | null,
-    a.guestLastNamePaternal as string | null,
-    a.guestPhone as string | null,
-    a.doctorId as string,
-    a.doctorName as string | null,
-    a.doctorColor as string | null,
-    30,
-    'public_web',
-    null,
-    a.treatmentName as string | null,
-    'nota clínica privada',
-    null,
-  );
 }
 
-function assigned(
-  id: string,
-  firstName: string,
-  lastNamePaternal: string,
-  extra: Record<string, unknown> = {},
-) {
-  return {
-    phone: '+59170000000',
-    email: `${id}@x.com`,
-    patient: {
-      id,
-      firstName,
-      lastNamePaternal,
-      lastNameMaternal: null,
-      dni: '123',
-    },
-    ...extra,
-  };
+function pathOf(output: unknown): string[] {
+  return (output as ToolOutputWithLinks).links.map((link) => {
+    const url = new URL(link.url);
+    return `${link.label} → ${url.pathname}${url.search}`;
+  });
 }
 
-function visit(
-  date: string,
-  status: string,
-  treatmentName: string | null = null,
-): PatientAppointment {
-  return {
-    id: `v-${date}`,
-    appointmentDatetime: new Date(`${date}T14:00:00Z`), // 10:00 La Paz
-    durationMinutes: 30,
-    doctorName: 'Saul Guizada',
-    treatmentName,
-    status,
-  };
-}
-
-describe('doctor tools (CLI-92, CLI-234)', () => {
-  const appointmentsService = {
-    getAgenda: jest.fn(),
-    getPatientAppointments: jest.fn(),
-    getPatientVisits: jest.fn(),
-  };
-  const patientsService = {
-    findAll: jest.fn(),
-    findToothProcedures: jest.fn(),
-  };
+describe('números, cobros y botones del doctor en el asistente', () => {
+  const patientsService = { findAll: jest.fn() };
+  const financesService = { listPatients: jest.fn() };
+  const receiptsService = { list: jest.fn() };
   const reportsService = {
     getOperationalReport: jest.fn(),
     getFinancialReport: jest.fn(),
     getTopTreatments: jest.fn(),
   };
-  const financesService = {
-    getPatientDetail: jest.fn(),
-    listPatients: jest.fn(),
-  };
-  const appointments = appointmentsService as unknown as AppointmentsService;
   const patients = patientsService as unknown as PatientsService;
-  const reports = reportsService as unknown as ReportsService;
   const finances = financesService as unknown as FinancesService;
+  const receipts = receiptsService as unknown as ReceiptsService;
+  const reports = reportsService as unknown as ReportsService;
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('exporta las 7 tools del doctor', () => {
-    expect(DOCTOR_TOOLS).toHaveLength(7);
+  it('registra las 24 herramientas del doctor, y cada una está clasificada en la matriz de permisos', () => {
+    expect(DOCTOR_TOOLS).toHaveLength(24);
+    const names = [
+      new GetMyPatientsWithBalanceTool(patients, finances).name,
+      new GetPaymentsReceivedTool(receipts).name,
+      new GetMyMonthlyStatsTool(reports).name,
+      new GetMyTopTreatmentsTool(reports).name,
+      new GetPanelLinkTool(patients).name,
+    ];
+    for (const name of names) {
+      expect(TOOL_REQUIREMENTS).toHaveProperty(name);
+    }
   });
 
-  describe.each([
-    [
-      'get_my_agenda',
-      () => new GetMyAgendaTool(appointments).execute(anonymous, {}),
-    ],
-    [
-      'get_my_next_patient',
-      () => new GetMyNextPatientTool(appointments).execute(anonymous),
-    ],
-    [
-      'get_my_patients',
-      () => new GetMyPatientsTool(patients).execute(anonymous, {}),
-    ],
-    [
-      'get_my_patient_summary',
-      () =>
-        new GetMyPatientSummaryTool(patients, appointments, finances).execute(
-          anonymous,
-          { name: 'Ana' },
+  describe.each(NOT_DOCTORS)('%s', (_who, actor) => {
+    it('no consulta nada, aunque la herramienta se ejecute', async () => {
+      await expect(
+        new GetMyPatientsWithBalanceTool(patients, finances).execute(
+          actor,
+          { scope: 'all' },
+          WEB_SESSION,
         ),
-    ],
-    [
-      'get_my_patients_with_balance',
-      () =>
-        new GetMyPatientsWithBalanceTool(patients, finances).execute(anonymous),
-    ],
-    [
-      'get_my_monthly_stats',
-      () => new GetMyMonthlyStatsTool(reports).execute(anonymous, {}),
-    ],
-    [
-      'get_my_top_treatments',
-      () => new GetMyTopTreatmentsTool(reports).execute(anonymous, {}),
-    ],
-  ])('%s', (_name, run) => {
-    it('sin un usuario autenticado no consulta nada', async () => {
-      await expect(run()).resolves.toEqual({ error: 'not_a_doctor' });
-      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
+      ).resolves.toEqual({ error: 'not_a_doctor' });
+      await expect(
+        new GetPaymentsReceivedTool(receipts).execute(actor, {}, WEB_SESSION),
+      ).resolves.toEqual({ error: 'not_a_doctor' });
+      await expect(
+        new GetMyMonthlyStatsTool(reports).execute(actor, {}),
+      ).resolves.toEqual({ error: 'not_a_doctor' });
+      await expect(
+        new GetMyTopTreatmentsTool(reports).execute(actor, {}),
+      ).resolves.toEqual({ error: 'not_a_doctor' });
+      await expect(
+        new GetPanelLinkTool(patients).execute(
+          actor,
+          { screen: 'finances' },
+          WEB_SESSION,
+        ),
+      ).resolves.toEqual({ error: 'not_a_doctor' });
       expect(patientsService.findAll).not.toHaveBeenCalled();
+      expect(financesService.listPatients).not.toHaveBeenCalled();
+      expect(receiptsService.list).not.toHaveBeenCalled();
       expect(reportsService.getOperationalReport).not.toHaveBeenCalled();
       expect(reportsService.getTopTreatments).not.toHaveBeenCalled();
-      expect(financesService.listPatients).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('get_my_agenda', () => {
-    it('consulta SU agenda confirmada en el rango pedido, con límite exclusivo en hora de Bolivia', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([
-        appointment({ treatmentName: 'Limpieza' }),
-        appointment({
-          appointmentDatetime: new Date('2099-09-28T15:00:00Z'),
-          patientId: null,
-          patientFirstName: null,
-          patientLastNamePaternal: null,
-          patientPhone: null,
-          guestFirstName: 'Invitado',
-          guestLastNamePaternal: 'Nuevo',
-          guestPhone: '+59170000000',
-        }),
-      ]);
-
-      const result = await new GetMyAgendaTool(appointments).execute(doctor, {
-        from: '2099-09-21',
-        to: '2099-09-27',
-      });
-
-      expect(appointmentsService.getAgenda).toHaveBeenCalledWith({
-        doctorId: 'doctor-1',
-        status: 'confirmed',
-        from: new Date('2099-09-21T04:00:00Z'),
-        to: new Date('2099-09-28T04:00:00Z'),
-      });
-      expect(result).toEqual({
-        from: '2099-09-21',
-        to: '2099-09-27',
-        status: 'confirmed',
-        total: 2,
-        appointments: [
-          {
-            date: '2099-09-26',
-            weekday: 'sábado',
-            time: '09:30',
-            patient: 'Marta Ejemplo',
-            phone: '+59175550198',
-            status: 'confirmada',
-            treatment: 'Limpieza',
-            durationMinutes: 30,
-          },
-          {
-            date: '2099-09-28',
-            weekday: 'lunes',
-            time: '11:00',
-            patient: 'Invitado Nuevo',
-            phone: '+59170000000',
-            status: 'confirmada',
-            durationMinutes: 30,
-          },
-        ],
-      });
-      const json = JSON.stringify(result);
-      expect(json).not.toContain('y@x.com');
-      expect(json).not.toContain('nota clínica');
-    });
-
-    it('sin fechas trae hoy y los 6 días siguientes (con solo hoy, "los próximos días" quedaba vacío)', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([]);
-      const today = clinicDate(new Date());
-
-      const result = await new GetMyAgendaTool(appointments).execute(
-        doctor,
-        {},
-      );
-
-      expect(result).toMatchObject({ from: today, to: addDays(today, 6) });
-    });
-
-    it('con no_show y sin fechas mira los últimos 30 días (las faltas siempre son pasadas)', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([]);
-      const today = clinicDate(new Date());
-
-      const result = await new GetMyAgendaTool(appointments).execute(doctor, {
-        status: 'no_show',
-      });
-
-      expect(result).toMatchObject({ from: addDays(today, -29), to: today });
-    });
-
-    it('con solo "from" trae ese día', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([]);
-
-      await expect(
-        new GetMyAgendaTool(appointments).execute(doctor, {
-          from: '2099-09-26',
-        }),
-      ).resolves.toMatchObject({ from: '2099-09-26', to: '2099-09-26' });
-    });
-
-    it('con status all trae los estados que ve el doctor y etiqueta cada uno', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([
-        appointment({ appointmentDatetime: new Date('2020-01-06T13:30:00Z') }),
-        appointment({ status: 'cancelled' }),
-        appointment({ status: 'no_show' }),
-        appointment({ status: 'held' }),
-        appointment({ status: 'expired' }),
-      ]);
-
-      const result = (await new GetMyAgendaTool(appointments).execute(doctor, {
-        from: '2099-09-01',
-        to: '2099-09-30',
-        status: 'all',
-      })) as { total: number; appointments: { status: string }[] };
-
-      const filters = (
-        appointmentsService.getAgenda.mock.calls as unknown[][]
-      )[0][0] as Record<string, unknown>;
-      expect(filters).not.toHaveProperty('status');
-      expect(result.total).toBe(3);
-      // Una confirmada cuya hora ya pasó cuenta como atendida (como en Reportes).
-      expect(result.appointments.map((a) => a.status)).toEqual([
-        'atendida',
-        'cancelada',
-        'no asistió',
-      ]);
-    });
-
-    it('filtra por "no asistió" para saber quién faltó', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([]);
-
-      await new GetMyAgendaTool(appointments).execute(doctor, {
-        from: '2099-09-01',
-        to: '2099-09-30',
-        status: 'no_show',
-      });
-
-      expect(appointmentsService.getAgenda).toHaveBeenCalledWith(
-        expect.objectContaining({ doctorId: 'doctor-1', status: 'no_show' }),
-      );
-    });
-
-    it('rechaza un rango invertido o de más de 31 días sin consultar', async () => {
-      const tool = new GetMyAgendaTool(appointments);
-
-      await expect(
-        tool.execute(doctor, { from: '2099-09-10', to: '2099-09-01' }),
-      ).resolves.toMatchObject({ error: 'invalid_range' });
-      await expect(
-        tool.execute(doctor, { from: '2099-09-01', to: '2099-10-15' }),
-      ).resolves.toMatchObject({ error: 'invalid_range' });
-      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
-    });
-
-    it('nombra genérico un paciente sin nombre y acota a 50 ítems', async () => {
-      appointmentsService.getAgenda.mockResolvedValue(
-        Array.from({ length: 60 }, () =>
-          appointment({
-            patientFirstName: null,
-            patientLastNamePaternal: null,
-          }),
-        ),
-      );
-
-      const result = (await new GetMyAgendaTool(appointments).execute(doctor, {
-        from: '2099-09-01',
-        to: '2099-09-30',
-      })) as { total: number; appointments: Array<{ patient: string }> };
-
-      expect(result.total).toBe(60);
-      expect(result.appointments).toHaveLength(50);
-      expect(result.appointments[0].patient).toBe('Paciente sin nombre');
-    });
-  });
-
-  describe('get_my_next_patient', () => {
-    it('trae la próxima confirmada desde ahora de SU agenda', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([appointment()]);
-      const before = Date.now();
-
-      const result = await new GetMyNextPatientTool(appointments).execute(
-        doctor,
-      );
-
-      const filters = (
-        appointmentsService.getAgenda.mock.calls as unknown[][]
-      )[0][0] as { doctorId: string; status: string; from: Date };
-      expect(filters.doctorId).toBe('doctor-1');
-      expect(filters.status).toBe('confirmed');
-      expect(filters.from.getTime()).toBeGreaterThanOrEqual(before);
-      expect(result).toMatchObject({
-        date: '2099-09-26',
-        weekday: 'sábado',
-        time: '09:30',
-        patient: 'Marta Ejemplo',
-        phone: '+59175550198',
-      });
-    });
-
-    it('sin citas próximas lo dice', async () => {
-      appointmentsService.getAgenda.mockResolvedValue([]);
-
-      await expect(
-        new GetMyNextPatientTool(appointments).execute(doctor),
-      ).resolves.toMatchObject({ none: true });
-    });
-  });
-
-  describe('get_my_patients', () => {
-    it('lista SUS pacientes asignados con nombre y teléfono, sin datos clínicos', async () => {
-      patientsService.findAll.mockResolvedValue([
-        assigned('p1', 'Marta', 'Ejemplo', { phone: '+59175550198' }),
-        { phone: null, email: null, patient: null },
-      ]);
-
-      const result = await new GetMyPatientsTool(patients).execute(doctor, {});
-
-      expect(patientsService.findAll).toHaveBeenCalledWith('doctor-1');
-      expect(result).toEqual({
-        total: 1,
-        patients: [{ name: 'Marta Ejemplo', phone: '+59175550198' }],
-      });
-      const json = JSON.stringify(result);
-      expect(json).not.toContain('123');
-      expect(json).not.toContain('p1@x.com');
-    });
-
-    it('busca por nombre sin tildes y sigue diciendo cuántos tiene en total', async () => {
-      patientsService.findAll.mockResolvedValue([
-        assigned('p1', 'Sofía', 'Quispe'),
-        assigned('p2', 'Carla', 'Mendoza'),
-      ]);
-
-      await expect(
-        new GetMyPatientsTool(patients).execute(doctor, { search: 'sofia' }),
-      ).resolves.toEqual({
-        total: 2,
-        matching: 1,
-        patients: [{ name: 'Sofía Quispe', phone: '+59170000000' }],
-      });
-    });
-
-    it('respeta el límite', async () => {
-      patientsService.findAll.mockResolvedValue(
-        Array.from({ length: 5 }, (_, i) => assigned(`p${i}`, 'A', 'B')),
-      );
-
-      const result = (await new GetMyPatientsTool(patients).execute(doctor, {
-        limit: 2,
-      })) as { total: number; patients: unknown[] };
-
-      expect(result.total).toBe(5);
-      expect(result.patients).toHaveLength(2);
-    });
-  });
-
-  describe('matchPatients', () => {
-    const list = [
-      { patientId: '1', name: 'Carla Mendoza', phone: null },
-      { patientId: '2', name: 'Jorge Mendoza Rojas', phone: null },
-      { patientId: '3', name: 'Sofía Quispe', phone: null },
-    ];
-
-    it.each([
-      ['mendoza', ['1', '2']],
-      ['Carla Mendoza', ['1']],
-      ['MENDOZA ROJAS', ['2']],
-      ['sofia', ['3']],
-      ['Rodrigo', []],
-      ['   ', []],
-    ])('"%s" → %j', (query, ids) => {
-      expect(matchPatients(list, query).map((p) => p.patientId)).toEqual(ids);
-    });
-  });
-
-  describe('get_my_patient_summary', () => {
-    const tool = () =>
-      new GetMyPatientSummaryTool(patients, appointments, finances);
-
-    beforeEach(() => {
-      patientsService.findAll.mockResolvedValue([
-        assigned('p-carla', 'Carla', 'Mendoza'),
-        assigned('p-jorge', 'Jorge', 'Mendoza'),
-      ]);
-    });
-
-    it('busca solo entre SUS pacientes: uno de otro doctor da not_found sin consultar nada más', async () => {
-      const result = await tool().execute(doctor, { name: 'Rodrigo Paz' });
-
-      expect(patientsService.findAll).toHaveBeenCalledWith('doctor-1');
-      expect(result).toMatchObject({ error: 'not_found' });
-      expect(appointmentsService.getPatientVisits).not.toHaveBeenCalled();
-      expect(financesService.getPatientDetail).not.toHaveBeenCalled();
-    });
-
-    it('si varios coinciden devuelve los candidatos para preguntar cuál', async () => {
-      const result = await tool().execute(doctor, { name: 'mendoza' });
-
-      expect(result).toMatchObject({
-        ambiguous: true,
-        candidates: ['Carla Mendoza', 'Jorge Mendoza'],
-      });
-      expect(financesService.getPatientDetail).not.toHaveBeenCalled();
-    });
-
-    it('arma el resumen: próxima cita, visitas y faltas, tratamientos y lo pendiente del presupuesto', async () => {
-      appointmentsService.getPatientAppointments.mockResolvedValue([
-        visit('2099-10-09', 'confirmed', 'Resina simple'),
-      ]);
-      appointmentsService.getPatientVisits.mockResolvedValue([
-        visit('2026-10-05', 'no_show'),
-        visit('2026-10-03', 'confirmed', 'Limpieza dental'),
-        visit('2026-09-01', 'attended'),
-      ]);
-      patientsService.findToothProcedures.mockResolvedValue([
-        {
-          procedureDate: new Date('2026-09-01T12:00:00Z'),
-          treatmentName: 'Resina simple',
-          toothNumber: 16,
-          notes: 'privado',
-        },
-        {
-          procedureDate: new Date('2026-10-03T12:00:00Z'),
-          treatmentName: 'Limpieza dental',
-          toothNumber: null,
-        },
-      ]);
-      financesService.getPatientDetail.mockResolvedValue({
-        quotes: [
-          {
-            status: 'partially_paid',
-            sharedAt: new Date(),
-            totalAmount: 1350,
-            totalPaid: 300,
-            balance: 1050,
-            lines: [
-              {
-                key: 'k1',
-                treatmentName: 'Limpieza dental',
-                toothNumbers: [],
-                total: 150,
-                paid: 150,
-                pending: 0,
-                performedAt: new Date('2026-10-03T12:00:00Z'),
-              },
-              {
-                key: 'k2',
-                treatmentName: 'Endodoncia',
-                toothNumbers: [36],
-                total: 800,
-                paid: 0,
-                pending: 800,
-                performedAt: null,
-              },
-            ],
-          },
-        ],
-      });
-
-      const result = await tool().execute(doctor, { name: 'carla' });
-
-      expect(appointmentsService.getPatientVisits).toHaveBeenCalledWith(
-        'p-carla',
-      );
-      expect(financesService.getPatientDetail).toHaveBeenCalledWith('p-carla');
-      expect(result).toEqual({
-        name: 'Carla Mendoza',
-        phone: '+59170000000',
-        nextAppointment: {
-          date: '2099-10-09',
-          weekday: 'viernes',
-          time: '10:00',
-          treatment: 'Resina simple',
-        },
-        lastVisit: {
-          date: '2026-10-03',
-          weekday: 'sábado',
-          time: '10:00',
-          treatment: 'Limpieza dental',
-        },
-        visits: 2,
-        missedAppointments: 1,
-        lastMissed: { date: '2026-10-05', weekday: 'lunes', time: '10:00' },
-        treatmentsDone: {
-          total: 2,
-          latest: [
-            { date: '2026-10-03', treatment: 'Limpieza dental' },
-            { date: '2026-09-01', treatment: 'Resina simple', tooth: 16 },
-          ],
-        },
-        quotes: [
-          {
-            status: 'pago parcial',
-            sharedWithPatient: true,
-            totalBob: 1350,
-            paidBob: 300,
-            balanceBob: 1050,
-            pendingLines: [
-              {
-                treatment: 'Endodoncia',
-                teeth: [36],
-                pendingBob: 800,
-                status: 'por realizar',
-              },
-            ],
-          },
-        ],
-        note: expect.stringContaining('no asistió') as unknown,
-      });
-      expect(JSON.stringify(result)).not.toContain('privado');
-    });
-
-    it('un paciente sin citas ni presupuesto no rompe el resumen', async () => {
-      appointmentsService.getPatientAppointments.mockResolvedValue([]);
-      appointmentsService.getPatientVisits.mockResolvedValue([]);
-      patientsService.findToothProcedures.mockResolvedValue([]);
-      financesService.getPatientDetail.mockResolvedValue({ quotes: [] });
-
-      await expect(
-        tool().execute(doctor, { name: 'Jorge' }),
-      ).resolves.toMatchObject({
-        name: 'Jorge Mendoza',
-        nextAppointment: null,
-        lastVisit: null,
-        visits: 0,
-        missedAppointments: 0,
-        quotes: [],
-      });
     });
   });
 
   describe('get_my_patients_with_balance', () => {
-    it('solo SUS pacientes con saldo, de mayor a menor', async () => {
+    const tool = () => new GetMyPatientsWithBalanceTool(patients, finances);
+
+    beforeEach(() => {
       patientsService.findAll.mockResolvedValue([
-        assigned('p-carla', 'Carla', 'Mendoza'),
-        assigned('p-sofia', 'Sofía', 'Quispe'),
-        assigned('p-jorge', 'Jorge', 'Mendoza'),
+        patientRow({
+          id: 'p-carla',
+          firstName: 'Carla',
+          lastNamePaternal: 'Mendoza',
+        }),
+        patientRow({
+          id: 'p-sofia',
+          firstName: 'Sofía',
+          lastNamePaternal: 'Quispe',
+        }),
+        patientRow({
+          id: 'p-jorge',
+          firstName: 'Jorge',
+          lastNamePaternal: 'Mendoza',
+        }),
       ]);
       financesService.listPatients.mockResolvedValue([
         { patientId: 'p-sofia', patientName: 'Sofía Quispe', balance: 0 },
@@ -629,14 +169,14 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
           lastTreatmentAt: new Date('2026-10-03T12:00:00Z'),
         },
       ]);
+    });
 
-      const result = await new GetMyPatientsWithBalanceTool(
-        patients,
-        finances,
-      ).execute(doctor);
+    it('por defecto solo SUS pacientes con saldo, de mayor a menor', async () => {
+      const result = await tool().execute(doctorActor, {}, WEB_SESSION);
 
-      expect(patientsService.findAll).toHaveBeenCalledWith('doctor-1');
+      expect(patientsService.findAll).toHaveBeenCalledWith(DOCTOR_ID);
       expect(result).toEqual({
+        scope: 'sus pacientes asignados',
         total: 2,
         totalBalanceBob: 1150.5,
         patients: [
@@ -649,6 +189,206 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
         ],
       });
       expect(JSON.stringify(result)).not.toContain('Rodrigo');
+      expect(JSON.stringify(result)).not.toContain('p-carla');
+    });
+
+    it.each([
+      ['con sesión en el panel', WEB_SESSION],
+      ['por WhatsApp vinculado', WHATSAPP_LINKED],
+    ])(
+      'con scope "all" %s ve a todos los que deben en la clínica',
+      async (_how, context) => {
+        const result = await tool().execute(
+          doctorActor,
+          { scope: 'all' },
+          context,
+        );
+
+        expect(patientsService.findAll).not.toHaveBeenCalled();
+        expect(result).toMatchObject({
+          scope: 'toda la clínica',
+          total: 3,
+          totalBalanceBob: 2350.5,
+          patients: [
+            { name: 'Rodrigo Paz', balanceBob: 1200 },
+            { name: 'Carla Mendoza' },
+            { name: 'Jorge Mendoza' },
+          ],
+        });
+      },
+    );
+
+    it('con solo el número del perfil, pedir "all" no alcanza a pacientes ajenos', async () => {
+      const result = await tool().execute(
+        doctorActor,
+        { scope: 'all' },
+        WHATSAPP_PHONE,
+      );
+
+      expect(patientsService.findAll).toHaveBeenCalledWith(DOCTOR_ID);
+      expect(result).toMatchObject({
+        scope: 'sus pacientes asignados',
+        total: 2,
+      });
+      expect(JSON.stringify(result)).not.toContain('Rodrigo');
+    });
+
+    it('muestra hasta 20 y el total cuenta a todos', async () => {
+      financesService.listPatients.mockResolvedValue(
+        Array.from({ length: 25 }, (_, i) => ({
+          patientId: `p${i}`,
+          patientName: `Paciente ${i}`,
+          balance: 10,
+        })),
+      );
+
+      const result = (await tool().execute(
+        doctorActor,
+        { scope: 'all' },
+        WEB_SESSION,
+      )) as { total: number; totalBalanceBob: number; patients: unknown[] };
+
+      expect(result.total).toBe(25);
+      expect(result.totalBalanceBob).toBe(250);
+      expect(result.patients).toHaveLength(20);
+    });
+  });
+
+  describe('get_payments_received', () => {
+    const tool = () => new GetPaymentsReceivedTool(receipts);
+
+    beforeEach(() => {
+      receiptsService.list.mockResolvedValue({
+        items: [
+          receipt(),
+          receipt({
+            number: 'REC-000100',
+            patientName: 'Luis Paz',
+            amount: 400.456,
+            paymentMethod: 'qr_baneco',
+            issuedAt: new Date('2026-12-24T13:05:00Z'),
+          }),
+        ],
+        total: 2,
+        totalAmount: 550.456,
+        page: 1,
+        pageSize: 20,
+      });
+    });
+
+    it('sin fechas trae los cobros de hoy, con total y el botón a los recibos de ese día', async () => {
+      const today = clinicDate(new Date());
+
+      const output = await tool().execute(doctorActor, {}, WEB_SESSION);
+
+      expect(receiptsService.list).toHaveBeenCalledWith({
+        from: today,
+        to: today,
+      });
+      expect(output).toBeInstanceOf(ToolOutputWithLinks);
+      expect((output as ToolOutputWithLinks).data).toEqual({
+        from: today,
+        to: today,
+        totalPayments: 2,
+        totalBob: 550.46,
+        payments: [
+          {
+            date: '2026-12-24',
+            time: '11:30',
+            patient: 'Ana Rojas',
+            amountBob: 150,
+            method: 'efectivo',
+            receipt: 'REC-000101',
+          },
+          {
+            date: '2026-12-24',
+            time: '09:05',
+            patient: 'Luis Paz',
+            amountBob: 400.46,
+            method: 'QR',
+            receipt: 'REC-000100',
+          },
+        ],
+        buttons: ['Ver los recibos'],
+        buttonsNote: expect.stringContaining(
+          'debajo de este mensaje',
+        ) as unknown,
+      });
+      expect(pathOf(output)).toEqual([
+        `Ver los recibos → /dashboard/finanzas/recibos?desde=${today}&hasta=${today}`,
+      ]);
+      // Ni el documento, ni la nota, ni un id llegan al modelo.
+      const seen = JSON.stringify((output as ToolOutputWithLinks).data);
+      expect(seen).not.toContain('7654482');
+      expect(seen).not.toContain('nota privada');
+      expect(seen).not.toContain('pay-1');
+      expect(seen).not.toContain('p-ana');
+    });
+
+    it.each([
+      [{ from: '2026-12-01' }, '2026-12-01', '2026-12-01'],
+      [{ to: '2026-12-05' }, '2026-12-05', '2026-12-05'],
+      [{ from: '2026-12-01', to: '2026-12-24' }, '2026-12-01', '2026-12-24'],
+    ])('con %j consulta del %s al %s', async (args, from, to) => {
+      await tool().execute(doctorActor, args, WEB_SESSION);
+
+      expect(receiptsService.list).toHaveBeenCalledWith({ from, to });
+    });
+
+    it('si hay más cobros de los que entran, dice cuántos no se muestran', async () => {
+      receiptsService.list.mockResolvedValue({
+        items: [receipt()],
+        total: 45,
+        totalAmount: 9000,
+      });
+
+      const output = await tool().execute(
+        doctorActor,
+        { from: '2026-12-01', to: '2026-12-24' },
+        WEB_SESSION,
+      );
+
+      expect((output as ToolOutputWithLinks).data).toMatchObject({
+        totalPayments: 45,
+        totalBob: 9000,
+        notShown: 44,
+      });
+    });
+
+    it('rechaza un rango invertido o de más de 92 días sin consultar', async () => {
+      await expect(
+        tool().execute(
+          doctorActor,
+          { from: '2026-12-10', to: '2026-12-01' },
+          WEB_SESSION,
+        ),
+      ).resolves.toMatchObject({ error: 'invalid_range' });
+      await expect(
+        tool().execute(
+          doctorActor,
+          { from: '2026-01-01', to: '2026-12-01' },
+          WEB_SESSION,
+        ),
+      ).resolves.toMatchObject({ error: 'invalid_range' });
+      expect(receiptsService.list).not.toHaveBeenCalled();
+    });
+
+    it('por WhatsApp van los datos sin botón', async () => {
+      const output = await tool().execute(doctorActor, {}, WHATSAPP_LINKED);
+
+      expect(output).not.toBeInstanceOf(ToolOutputWithLinks);
+      expect(output).toMatchObject({ totalPayments: 2 });
+    });
+  });
+
+  describe('cómo se pagó', () => {
+    it.each([
+      ['cash', 'efectivo'],
+      ['qr_baneco', 'QR'],
+      ['transferencia', 'transferencia'],
+      [null, 'sin dato'],
+    ])('%s → %s', (method, label) => {
+      expect(paymentMethodLabel(method)).toBe(label);
     });
   });
 
@@ -671,20 +411,22 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
       reportsService.getFinancialReport.mockResolvedValue({
         doctors: [
           { doctorId: null, collected: 999, pending: 999 },
-          { doctorId: 'doctor-1', collected: 100, pending: 130 },
+          { doctorId: OTHER_DOCTOR_ID, collected: 888, pending: 888 },
+          { doctorId: DOCTOR_ID, collected: 100, pending: 130 },
         ],
       });
     });
 
     it('arma el mes pedido con los reportes filtrados por SU doctorId, con desglose por estado', async () => {
-      const result = await new GetMyMonthlyStatsTool(reports).execute(doctor, {
-        month: '2026-02',
-      });
+      const result = await new GetMyMonthlyStatsTool(reports).execute(
+        doctorActor,
+        { month: '2026-02' },
+      );
 
       const query = {
         from: '2026-02-01',
         to: '2026-02-28',
-        doctorId: 'doctor-1',
+        doctorId: DOCTOR_ID,
       };
       expect(reportsService.getOperationalReport).toHaveBeenCalledWith(query);
       expect(reportsService.getFinancialReport).toHaveBeenCalledWith(query);
@@ -708,12 +450,24 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
       expect(JSON.stringify(result)).not.toContain('no registra asistencia');
     });
 
+    it.each([
+      ['2026-12', '2026-12-31'],
+      ['2028-02', '2028-02-29'],
+      ['2026-04', '2026-04-30'],
+    ])('el mes %s termina el %s', async (month, to) => {
+      await new GetMyMonthlyStatsTool(reports).execute(doctorActor, { month });
+
+      expect(reportsService.getOperationalReport).toHaveBeenCalledWith(
+        expect.objectContaining({ from: `${month}-01`, to }),
+      );
+    });
+
     it('por defecto usa el mes actual y tolera reportes vacíos', async () => {
       reportsService.getOperationalReport.mockResolvedValue({ doctors: [] });
       reportsService.getFinancialReport.mockResolvedValue({ doctors: [] });
 
       await expect(
-        new GetMyMonthlyStatsTool(reports).execute(doctor, {}),
+        new GetMyMonthlyStatsTool(reports).execute(doctorActor, {}),
       ).resolves.toMatchObject({
         month: clinicDate(new Date()).slice(0, 7),
         appointments: {
@@ -739,14 +493,15 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
         ],
       });
 
-      const result = await new GetMyTopTreatmentsTool(reports).execute(doctor, {
-        month: '2026-10',
-      });
+      const result = await new GetMyTopTreatmentsTool(reports).execute(
+        doctorActor,
+        { month: '2026-10' },
+      );
 
       expect(reportsService.getTopTreatments).toHaveBeenCalledWith({
         from: '2026-10-01',
         to: '2026-10-31',
-        doctorId: 'doctor-1',
+        doctorId: DOCTOR_ID,
         limit: 5,
       });
       expect(result).toEqual({
@@ -759,43 +514,233 @@ describe('doctor tools (CLI-92, CLI-234)', () => {
     });
   });
 
+  describe('get_panel_link', () => {
+    const tool = () => new GetPanelLinkTool(patients);
+
+    beforeEach(() => {
+      patientsService.findAll.mockResolvedValue([
+        patientRow({
+          id: 'p-ana',
+          firstName: 'Ana',
+          lastNamePaternal: 'Rojas',
+        }),
+        patientRow({
+          id: 'p-ana-2',
+          firstName: 'Ana',
+          lastNamePaternal: 'Rojas',
+          assignedDoctorId: OTHER_DOCTOR_ID,
+        }),
+        patientRow({
+          id: 'p-luis',
+          firstName: 'Luis',
+          lastNamePaternal: 'Paz',
+        }),
+      ]);
+    });
+
+    it.each<[PanelScreen, string | undefined, string]>([
+      ['agenda', undefined, 'Abrir la agenda → /dashboard/agenda'],
+      [
+        'agenda',
+        '2026-12-29',
+        'Abrir la agenda → /dashboard/agenda?dia=2026-12-29',
+      ],
+      ['patients', undefined, 'Ver los pacientes → /dashboard/pacientes'],
+      [
+        'new_patient',
+        undefined,
+        'Registrar paciente nuevo → /dashboard/pacientes/nuevo',
+      ],
+      ['finances', undefined, 'Abrir Finanzas → /dashboard/finanzas'],
+      ['receipts', undefined, 'Ver los recibos → /dashboard/finanzas/recibos'],
+      [
+        'receipts',
+        '2026-12-24',
+        'Ver los recibos → /dashboard/finanzas/recibos?desde=2026-12-24&hasta=2026-12-24',
+      ],
+      ['profile', undefined, 'Abrir mi perfil → /dashboard/perfil'],
+    ])(
+      'la pantalla "%s" (día %s) no necesita un paciente',
+      async (screen, date, expected) => {
+        const output = await tool().execute(
+          doctorActor,
+          { screen, date },
+          WEB_SESSION,
+        );
+
+        expect(pathOf(output)).toEqual([expected]);
+        expect(patientsService.findAll).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<[PanelScreen, string]>([
+      ['patient_file', 'Abrir la ficha → /dashboard/pacientes/p-luis'],
+      [
+        'patient_treatment',
+        'Registrar un tratamiento → /dashboard/pacientes/p-luis/tratamiento',
+      ],
+      [
+        'patient_quote',
+        'Ver su presupuesto → /dashboard/pacientes/p-luis/presupuesto',
+      ],
+      [
+        'patient_diagnosis',
+        'Abrir su diagnóstico → /dashboard/pacientes/p-luis/diagnostico',
+      ],
+      [
+        'patient_invite',
+        'Enviar su registro → /dashboard/pacientes/p-luis/registro',
+      ],
+      [
+        'patient_payments',
+        'Ver sus pagos → /dashboard/finanzas?paciente=p-luis',
+      ],
+    ])(
+      'la pantalla "%s" lleva a la del paciente nombrado',
+      async (screen, expected) => {
+        const output = await tool().execute(
+          doctorActor,
+          { screen, patient: 'luis paz' },
+          WEB_SESSION,
+        );
+
+        expect(pathOf(output)).toEqual([expected]);
+        // El modelo solo sabe cómo se llama el botón: ni la dirección ni el id.
+        const { data } = output as ToolOutputWithLinks;
+        expect(data).toEqual({
+          patient: 'Luis Paz',
+          buttons: [expected.split(' → ')[0]],
+          buttonsNote: expect.stringContaining(
+            'no ofrezcas enviarlos ni escribas direcciones',
+          ) as unknown,
+        });
+        expect(JSON.stringify(data)).not.toContain('p-luis');
+        expect(JSON.stringify(data)).not.toContain('dashboard');
+      },
+    );
+
+    it('cada pantalla del catálogo tiene su botón', async () => {
+      for (const screen of PANEL_SCREENS) {
+        const output = await tool().execute(
+          doctorActor,
+          { screen, patient: 'Luis Paz' },
+          WEB_SESSION,
+        );
+
+        expect(output).toBeInstanceOf(ToolOutputWithLinks);
+        expect((output as ToolOutputWithLinks).links).toHaveLength(1);
+      }
+    });
+
+    it('una pantalla de paciente sin nombre pide el nombre', async () => {
+      await expect(
+        tool().execute(
+          doctorActor,
+          { screen: 'patient_payments' },
+          WEB_SESSION,
+        ),
+      ).resolves.toMatchObject({ error: 'patient_required' });
+      expect(patientsService.findAll).not.toHaveBeenCalled();
+    });
+
+    it('si dos pacientes se llaman igual devuelve los candidatos y ningún botón', async () => {
+      const output = await tool().execute(
+        doctorActor,
+        { screen: 'patient_file', patient: 'Ana Rojas' },
+        WEB_SESSION,
+      );
+
+      expect(output).toMatchObject({ ambiguous: true, total: 2 });
+      expect(output).not.toBeInstanceOf(ToolOutputWithLinks);
+    });
+
+    it('si nadie se llama así, no hay botón', async () => {
+      await expect(
+        tool().execute(
+          doctorActor,
+          { screen: 'patient_file', patient: 'Rodrigo' },
+          WEB_SESSION,
+        ),
+      ).resolves.toMatchObject({ error: 'patient_not_found' });
+    });
+
+    it('con solo el número del perfil no da el botón de un paciente ajeno', async () => {
+      patientsService.findAll.mockResolvedValue([]);
+
+      const output = await tool().execute(
+        doctorActor,
+        { screen: 'patient_file', patient: 'Luis Paz' },
+        WHATSAPP_PHONE,
+      );
+
+      expect(patientsService.findAll).toHaveBeenCalledWith(DOCTOR_ID);
+      expect(output).toMatchObject({ error: 'patient_not_found' });
+    });
+
+    it('el botón va en el idioma del doctor', async () => {
+      const output = await tool().execute(
+        doctorActor,
+        { screen: 'finances' },
+        toolContext({ locale: 'en' }),
+      );
+
+      expect((output as ToolOutputWithLinks).links[0].label).toBe(
+        'Open Finances',
+      );
+    });
+  });
+
   describe('validación de argumentos', () => {
     const validator = new ClassValidatorToolArgsValidator();
 
-    it.each([
-      ['get_my_agenda', new GetMyAgendaTool(appointments).argsDto],
+    it.each<[string, new () => object]>([
       ['get_my_monthly_stats', new GetMyMonthlyStatsTool(reports).argsDto],
-      ['get_my_patients', new GetMyPatientsTool(patients).argsDto],
       ['get_my_top_treatments', new GetMyTopTreatmentsTool(reports).argsDto],
+      [
+        'get_my_patients_with_balance',
+        new GetMyPatientsWithBalanceTool(patients, finances).argsDto,
+      ],
+      ['get_payments_received', new GetPaymentsReceivedTool(receipts).argsDto],
     ])('%s no acepta un doctorId', async (_name, dto) => {
       await expect(
         validator.validate(dto, { doctorId: 'otro' }),
       ).resolves.toEqual({ ok: false, fields: ['doctorId'] });
     });
 
-    it('el resumen se pide por nombre, nunca por id', async () => {
-      const dto = new GetMyPatientSummaryTool(patients, appointments, finances)
-        .argsDto;
-
-      await expect(
-        validator.validate(dto, { name: 'Carla', patientId: 'p-otro' }),
-      ).resolves.toEqual({ ok: false, fields: ['patientId'] });
-      await expect(validator.validate(dto, {})).resolves.toMatchObject({
-        ok: false,
-      });
-    });
-
-    it('valida el estado de la agenda y el formato del mes', async () => {
-      await expect(
-        validator.validate(new GetMyAgendaTool(appointments).argsDto, {
-          status: 'held',
-        }),
-      ).resolves.toEqual({ ok: false, fields: ['status'] });
+    it('valida el formato del mes, las fechas y el alcance', async () => {
       await expect(
         validator.validate(new GetMyMonthlyStatsTool(reports).argsDto, {
           month: '2026-13',
         }),
       ).resolves.toEqual({ ok: false, fields: ['month'] });
+      await expect(
+        validator.validate(new GetPaymentsReceivedTool(receipts).argsDto, {
+          from: 'ayer',
+        }),
+      ).resolves.toEqual({ ok: false, fields: ['from'] });
+      await expect(
+        validator.validate(
+          new GetMyPatientsWithBalanceTool(patients, finances).argsDto,
+          { scope: 'clinic' },
+        ),
+      ).resolves.toEqual({ ok: false, fields: ['scope'] });
+    });
+
+    it('get_panel_link solo acepta pantallas del catálogo y nunca un id ni una dirección', async () => {
+      const dto = new GetPanelLinkTool(patients).argsDto;
+
+      await expect(
+        validator.validate(dto, { screen: 'admin' }),
+      ).resolves.toEqual({ ok: false, fields: ['screen'] });
+      await expect(
+        validator.validate(dto, { screen: 'patient_file', patientId: 'p-1' }),
+      ).resolves.toEqual({ ok: false, fields: ['patientId'] });
+      await expect(
+        validator.validate(dto, {
+          screen: 'agenda',
+          url: 'https://example.com',
+        }),
+      ).resolves.toEqual({ ok: false, fields: ['url'] });
     });
   });
 });

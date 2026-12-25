@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -23,6 +23,26 @@ import { ScriptedLlmProvider } from './support/scripted-llm.provider';
  */
 const VERIFY_TOKEN = 'verify-token-e2e';
 const APP_SECRET = 'app-secret-e2e';
+
+/** El único número que escribe en esta suite. */
+const NUMBER = '+59170000777';
+
+/**
+ * La conversación de visitante de ese número, ubicada por el mismo token que
+ * deriva el servidor. Las suites corren en paralelo sobre la misma base:
+ * contar o borrar las de cualquier número pisa a las demás.
+ */
+const OWN_SESSION = {
+  channel: 'whatsapp',
+  user_id: null,
+  anon_token_hash: createHash('sha256')
+    .update(
+      createHmac('sha256', APP_SECRET)
+        .update(`whatsapp:${NUMBER}`)
+        .digest('base64url'),
+    )
+    .digest('hex'),
+};
 
 function sign(body: string, secret = APP_SECRET): string {
   return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
@@ -112,16 +132,10 @@ describe('Webhook de WhatsApp (e2e) — CLI-101', () => {
   });
 
   afterAll(async () => {
-    // Conversaciones anónimas que crearon las respuestas por WhatsApp.
-    const sessions = await prisma.chat_sessions.findMany({
-      where: { channel: 'whatsapp', user_id: null },
-      select: { id: true, anon_token_hash: true },
-    });
-    await prisma.chat_sessions.deleteMany({
-      where: { id: { in: sessions.map((row) => row.id) } },
-    });
+    // La conversación anónima que crearon las respuestas por WhatsApp.
+    await prisma.chat_sessions.deleteMany({ where: OWN_SESSION });
     await prisma.chat_link_attempts.deleteMany({
-      where: { external_id: '+59170000777' },
+      where: { external_id: NUMBER },
     });
     delete process.env['WHATSAPP_ENABLED'];
     delete process.env['WHATSAPP_VERIFY_TOKEN'];
@@ -296,15 +310,14 @@ describe('Webhook de WhatsApp (e2e) — CLI-101', () => {
         'assistant',
         'user',
       ]);
-      const sessions = await prisma.chat_sessions.count({
-        where: { channel: 'whatsapp', user_id: null },
+      // La conversación quedó guardada con el token que deriva del número,
+      // y que no lo contiene.
+      const stored = await prisma.chat_sessions.findMany({
+        where: OWN_SESSION,
+        select: { anon_token_hash: true },
       });
-      expect(sessions).toBe(1);
-      const stored = await prisma.chat_sessions.findFirst({
-        where: { channel: 'whatsapp', user_id: null },
-      });
-      // El token deriva del número, pero no lo contiene.
-      expect(stored?.anon_token_hash).not.toBe(hashAnonToken('+59170000777'));
+      expect(stored).toHaveLength(1);
+      expect(stored[0].anon_token_hash).not.toBe(hashAnonToken(NUMBER));
     });
 
     it('el mismo mensaje reenviado por Meta no se contesta dos veces', async () => {

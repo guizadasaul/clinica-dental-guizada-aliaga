@@ -106,12 +106,14 @@ describe('ChatUsageService', () => {
     ]);
     expect(report.totals).toEqual({
       turns: 5,
+      // Cuatro personas distintas en el mes, aunque las filas sumen 4 por día.
+      users: 4,
       promptTokens: 5000,
       completionTokens: 500,
       errors: 1,
       deniedTools: 1,
-      // 5000 × 0.15/M + 500 × 0.60/M
-      estimatedCostUsd: 0.00105,
+      // 5000 × 0.33/M + 500 × 0.71/M
+      estimatedCostUsd: 0.002005,
     });
     expect(report.notes.join(' ')).toContain('retención');
   });
@@ -125,7 +127,8 @@ describe('ChatUsageService', () => {
 
     const report = await service.getUsage('2026-09-10', '2026-09-10');
 
-    expect(report.totals.estimatedCostUsd).toBe(1.6);
+    // Entrada con el precio de env; salida con el de por defecto (0.71).
+    expect(report.totals.estimatedCostUsd).toBe(1.71);
   });
 
   it.each([

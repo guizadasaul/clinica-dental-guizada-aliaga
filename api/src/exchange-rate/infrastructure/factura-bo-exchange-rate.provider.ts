@@ -21,6 +21,16 @@ const FACTURA_BO_URL = 'https://api.factura.bo/ExchangeRate';
 const RATE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
+ * Cuánto se espera a factura.bo. El catálogo de tratamientos pide el tipo de
+ * cambio en cada lectura: sin tope, un servicio colgado deja colgada esa
+ * pantalla y vence las herramientas del asistente (5 s).
+ */
+const FETCH_TIMEOUT_MS = 3_000;
+
+/** Tras un fallo no se pregunta de nuevo enseguida: cada lectura volvería a esperar. */
+const RETRY_AFTER_FAILURE_MS = 30_000;
+
+/**
  * Sin API key ni autenticación (endpoint público y gratuito), así que a
  * diferencia de BanecoClient no hay REQUIRED_ENV_VARS que validar — la
  * URL es una constante, con un override opcional leído de forma perezosa
@@ -39,23 +49,42 @@ export class FacturaBoExchangeRateProvider implements IExchangeRateProvider {
 
   private cached: UsdToBobRate | null = null;
   private cachedAtMs = 0;
+  /** Tras un fallo, desde cuándo se vuelve a preguntar. */
+  private retryAtMs = 0;
+  /** La consulta en curso: quien llega mientras tanto espera esa misma. */
+  private inFlight: Promise<UsdToBobRate | null> | null = null;
 
   async getUsdToBob(): Promise<UsdToBobRate | null> {
-    if (this.cached && Date.now() - this.cachedAtMs < RATE_TTL_MS) {
+    const now = Date.now();
+    if (this.cached && now - this.cachedAtMs < RATE_TTL_MS) {
       return this.cached;
     }
+    if (now < this.retryAtMs) {
+      return this.lastKnown();
+    }
+    this.inFlight ??= this.refresh().finally(() => {
+      this.inFlight = null;
+    });
+    return this.inFlight;
+  }
 
+  private async refresh(): Promise<UsdToBobRate | null> {
     try {
       const fresh = await this.fetchRate();
       this.cached = fresh;
       this.cachedAtMs = Date.now();
       return fresh;
     } catch (error) {
+      this.retryAtMs = Date.now() + RETRY_AFTER_FAILURE_MS;
       this.logger.warn(
         `No se pudo obtener el tipo de cambio de factura.bo, sirviendo el último valor conocido: ${(error as Error).message}`,
       );
-      return this.cached ? { ...this.cached, stale: true } : null;
+      return this.lastKnown();
     }
+  }
+
+  private lastKnown(): UsdToBobRate | null {
+    return this.cached ? { ...this.cached, stale: true } : null;
   }
 
   private async fetchRate(): Promise<UsdToBobRate> {
@@ -63,7 +92,9 @@ export class FacturaBoExchangeRateProvider implements IExchangeRateProvider {
 
     let response: Response;
     try {
-      response = await fetch(url);
+      response = await fetch(url, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
     } catch (error) {
       throw new ExchangeRateApiError(
         `No se pudo conectar con factura.bo: ${(error as Error).message}`,

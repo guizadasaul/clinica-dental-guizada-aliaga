@@ -1,0 +1,77 @@
+<div class="guide">
+  <header class="guide__head">
+    <h1 class="guide__title">{{ firstTime ? 'Primeros pasos' : 'Guía de uso' }}</h1>
+    <button type="button" class="guide__later" (click)="leave()">{{ firstTime ? 'Más tarde' : 'Ir a Inicio' }}</button>
+  </header>
+
+  <nav aria-label="Pasos de la guía">
+    <ol class="guide__steps">
+      @for (step of steps(); track step.id) {
+        <li class="guide__step">
+          <a
+            class="guide__tab"
+            routerLink="."
+            [queryParams]="{ paso: step.id }"
+            [attr.aria-current]="step.id === current() ? 'step' : null"
+          >
+            <span class="guide__mark" [class.guide__mark--done]="step.done" aria-hidden="true">
+              @if (step.done) {
+                <span class="material-symbols-outlined">check</span>
+              } @else {
+                {{ $index + 1 }}
+              }
+            </span>
+            <span class="guide__label">{{ step.label }}</span>
+            @if (step.done) {
+              <span class="visually-hidden">, listo</span>
+            }
+          </a>
+        </li>
+      }
+    </ol>
+  </nav>
+
+  <section class="guide__body" tabindex="-1" aria-label="Paso abierto" #body>
+    @if (role(); as currentRole) {
+      @switch (current()) {
+        @case ('telefono') {
+          <app-guide-phone-step [role]="currentRole" (done)="onPhoneDone()" />
+        }
+        @case ('panel') {
+          <app-guide-panel-step [role]="currentRole" />
+        }
+        @case ('app') {
+          <app-guide-app-step />
+        }
+        @case ('avisos') {
+          <app-guide-push-step [role]="currentRole" />
+        }
+      }
+    }
+  </section>
+
+  <footer class="guide__foot">
+    @if (previous(); as step) {
+      <button type="button" class="guide__btn" (click)="goTo(step.id)">Anterior</button>
+    }
+    @if (next(); as step) {
+      <button
+        type="button"
+        class="guide__btn guide__btn--next"
+        [class.guide__btn--main]="nextIsMain()"
+        (click)="goTo(step.id)"
+      >
+        Siguiente: {{ step.label }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="guide__btn guide__btn--next"
+        [class.guide__btn--main]="nextIsMain()"
+        (click)="leave()"
+      >
+        Terminar
+      </button>
+    }
+  </footer>
+</div>

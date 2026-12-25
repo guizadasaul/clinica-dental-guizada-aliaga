@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 import { NEVER, of, throwError } from 'rxjs';
 import { PatientWizardComponent } from './patient-wizard';
 import { PatientsService } from '../../services/patients.service';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service';
 import { MedicalConditionsService } from '../../../medical-conditions/services/medical-conditions.service';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
@@ -556,6 +557,44 @@ describe('PatientWizardComponent', () => {
       await settle(fixture);
 
       expect(text(fixture)).toContain('¡Diagnóstico guardado!');
+    });
+
+    it('si el asistente guarda otra versión del diagnóstico, el paso recibe la vigente y su historial', async () => {
+      const { fixture, patients } = setup({ existingPatientId: 'patient-1' });
+      await settle(fixture);
+      patients.getCurrentDentalExam.mockReturnValue(of({ id: 'exam-2' }));
+      patients.getDentalExamVersions.mockReturnValue(of([{ id: 'exam-2' }, { id: 'exam-1' }]));
+
+      TestBed.inject(ChatActionEvents).notifySettled('diagnosis_update');
+      await settle(fixture);
+
+      const odontogram = step(fixture, Step4Stub);
+      expect(odontogram.currentExam()).toEqual({ id: 'exam-2' });
+      expect(odontogram.versions()).toEqual([{ id: 'exam-2' }, { id: 'exam-1' }]);
+    });
+
+    it.each(['medical_history_update', 'patient_contact_update', 'treatment_record'])(
+      'otra acción del asistente (%s) no vuelve a pedir el diagnóstico',
+      async (kind) => {
+        const { fixture, patients } = setup({ existingPatientId: 'patient-1' });
+        await settle(fixture);
+        patients.getCurrentDentalExam.mockClear();
+
+        TestBed.inject(ChatActionEvents).notifySettled(kind);
+        await settle(fixture);
+
+        expect(patients.getCurrentDentalExam).not.toHaveBeenCalled();
+      },
+    );
+
+    it('en el alta de un paciente nuevo no hay diagnóstico que volver a pedir', async () => {
+      const { fixture, patients } = setup();
+      await settle(fixture);
+
+      TestBed.inject(ChatActionEvents).notifySettled('diagnosis_update');
+      await settle(fixture);
+
+      expect(patients.getCurrentDentalExam).not.toHaveBeenCalled();
     });
 
     it('cerrar el examen sin cambios cancela el wizard', async () => {

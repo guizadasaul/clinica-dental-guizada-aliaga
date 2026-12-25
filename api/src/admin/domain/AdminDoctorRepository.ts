@@ -9,6 +9,8 @@ export interface IAdminDoctorRepository {
   findAll(): Promise<AdminDoctorSummary[]>;
   /** null si no existe ningún doctor con ese id. */
   findById(id: string): Promise<AdminDoctorDetail | null>;
+  /** Cuántos pacientes tiene asignados cada doctor, por users.id. Los eliminados no cuentan. */
+  countAssignedPatients(): Promise<Record<string, number>>;
   /** Crea users + doctor_profiles + doctor_schedule_blocks en una transacción. Lanza ConflictException si el email ya está en uso. */
   create(data: CreateAdminDoctorData): Promise<AdminDoctorDetail>;
   /** null si no existe ningún doctor con ese id. Lanza ConflictException si el email ya está en uso por otra cuenta. */

@@ -21,6 +21,7 @@ import { ChannelLinkingService } from '../../application/channel-linking.service
 import type {
   ChannelLinkView,
   LinkCodeIssued,
+  WhatsappAssistantStatus,
 } from '../../application/channel-linking.service.js';
 
 const HOUR_MS = 60 * 60_000;
@@ -46,7 +47,15 @@ export class ChannelLinkingController {
   requestWhatsappCode(
     @CurrentAppUser() appUser: User,
   ): Promise<LinkCodeIssued> {
-    return this.linking.requestCode(appUser.id, 'whatsapp');
+    return this.linking.requestCode(appUser, 'whatsapp');
+  }
+
+  /** Para «Asistente por WhatsApp» del perfil: si está activado y qué número tiene. */
+  @Get('whatsapp')
+  whatsappStatus(
+    @CurrentAppUser() appUser: User,
+  ): Promise<WhatsappAssistantStatus> {
+    return this.linking.whatsappStatus(appUser);
   }
 
   @Get()

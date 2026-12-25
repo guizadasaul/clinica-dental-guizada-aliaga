@@ -23,5 +23,10 @@ export class ToolOutputWithLinks {
     readonly data: unknown,
     readonly links: ChatLink[],
     readonly attachments: ChatAttachment[] = [],
+    /**
+     * Si está, el turno termina con este texto y el modelo ya no escribe la
+     * respuesta: para lo que tiene una sola respuesta correcta.
+     */
+    readonly finalReply: string | null = null,
   ) {}
 }

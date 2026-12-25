@@ -4,8 +4,9 @@ import { By } from '@angular/platform-browser';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
-import { of, throwError, type Observable } from 'rxjs';
+import { Subject, of, throwError, type Observable } from 'rxjs';
 import { QuoteBuilderComponent } from './quote-builder';
+import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 import { QuotesService } from '../../services/quotes.service';
 import { TreatmentsService } from '../../../treatments/services/treatments.service';
 import { PatientsService } from '../../../patients/services/patients.service';
@@ -153,7 +154,7 @@ function setup(
   fixture.componentRef.setInput('patientId', 'patient-1');
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
-  return { fixture, root, quotes };
+  return { fixture, root, quotes, treatments };
 }
 
 async function settle(fixture: ReturnType<typeof setup>['fixture']): Promise<void> {
@@ -470,6 +471,123 @@ describe('QuoteBuilderComponent', () => {
       ]);
 
       expect(root.querySelector('.qb__totals')?.textContent).toContain('Bs. 200.00');
+    });
+  });
+
+  describe('cuando el asistente cambia algo desde el chat', () => {
+    const assistant = (kind: string) => TestBed.inject(ChatActionEvents).notifySettled(kind);
+    const lineNames = (root: HTMLElement) =>
+      [...root.querySelectorAll('.qb__line-name')].map((name) => name.textContent?.trim());
+    /** El presupuesto abierto, con la línea que el asistente le agregó. */
+    const WITH_LINE = quote({ totalAmount: 150, balance: 150, items: [item()] });
+
+    it.each(['quote_item_add', 'quote_item_remove', 'quote_share', 'qr_charge_paid'])(
+      '%s: muestra el presupuesto de ahora sin tapar la pantalla ni tocar el odontograma',
+      (kind) => {
+        const { fixture, root, quotes, treatments } = setup();
+        const reading = new Subject<Quote[]>();
+        quotes.getByPatient.mockReturnValue(reading);
+        treatments.getToothProcedures.mockClear();
+
+        assistant(kind);
+        fixture.detectChanges();
+
+        expect(quotes.getByPatient).toHaveBeenCalledTimes(2);
+        expect(quotes.getByPatient).toHaveBeenLastCalledWith('patient-1');
+        // Mientras llega la respuesta no vuelve a «Cargando presupuesto...».
+        expect(root.querySelector('.qb__spinner')).toBeNull();
+
+        reading.next([WITH_LINE]);
+        fixture.detectChanges();
+
+        expect(lineNames(root)).toEqual(['Resina']);
+        expect(quotes.createForPatient).not.toHaveBeenCalled();
+        expect(treatments.getToothProcedures).not.toHaveBeenCalled();
+      },
+    );
+
+    it('un tratamiento registrado también vuelve a pintar lo que ya se le hizo', () => {
+      const { fixture, quotes, treatments } = setup();
+      quotes.getByPatient.mockReturnValue(of([WITH_LINE]));
+      treatments.getToothProcedures.mockClear();
+
+      assistant('treatment_record');
+      fixture.detectChanges();
+
+      expect(treatments.getToothProcedures).toHaveBeenCalledTimes(1);
+      expect(treatments.getToothProcedures).toHaveBeenCalledWith('patient-1');
+    });
+
+    it('no pierde lo que el doctor tiene elegido para agregar', async () => {
+      const { fixture, root, quotes } = setup();
+      picker(fixture).selectionChange.emit({ treatment: treatment(), toothNumbers: [16] });
+      // El campo termina de crearse antes de escribir en él, como cuando escribe una persona.
+      await settle(fixture);
+      type(root, 'customPrice', '120');
+      await settle(fixture);
+      quotes.getByPatient.mockReturnValue(of([WITH_LINE]));
+
+      assistant('quote_item_add');
+      await settle(fixture);
+
+      expect(lineNames(root)).toEqual(['Resina']);
+      expect(root.querySelector('.qb__panel')).not.toBeNull();
+      expect(root.querySelector<HTMLInputElement>('#customPrice')!.value).toBe('120');
+      expect(picker(fixture).reset).not.toHaveBeenCalled();
+    });
+
+    it('lo que no cambia las cuentas (una cita) no vuelve a pedir nada', () => {
+      const { quotes } = setup();
+
+      assistant('appointment_create');
+
+      expect(quotes.getByPatient).toHaveBeenCalledTimes(1);
+    });
+
+    it('si la actualización falla, queda lo que se veía', () => {
+      const { fixture, root, quotes } = setup([WITH_LINE]);
+      quotes.getByPatient.mockReturnValue(throwError(() => new Error('500')));
+
+      assistant('quote_item_remove');
+      fixture.detectChanges();
+
+      expect(lineNames(root)).toEqual(['Resina']);
+      expect(root.textContent).not.toContain('No se pudo cargar el presupuesto');
+    });
+
+    it('si el presupuesto abierto se terminó de pagar, lo que sigue va a uno nuevo', () => {
+      const { fixture, root, quotes } = setup([WITH_LINE]);
+      quotes.getByPatient.mockReturnValue(of([{ ...WITH_LINE, status: 'paid', balance: 0 }]));
+
+      assistant('qr_charge_paid');
+      fixture.detectChanges();
+
+      expect(quotes.createForPatient).toHaveBeenCalledWith('patient-1');
+      expect(lineNames(root)).toEqual([]);
+    });
+
+    it('si mientras tanto el doctor quitó una línea aquí mismo, lo suyo no se pisa con una respuesta vieja', async () => {
+      const { fixture, root, quotes } = setup([WITH_LINE]);
+      const reading = new Subject<Quote[]>();
+      quotes.getByPatient.mockReturnValue(reading);
+      quotes.removeItem.mockReturnValue(of(quote()));
+
+      assistant('quote_share');
+      root.querySelector<HTMLButtonElement>('.qb__remove-btn')!.click();
+      await settle(fixture);
+      reading.next([WITH_LINE]);
+      await settle(fixture);
+
+      expect(lineNames(root)).toEqual([]);
+    });
+
+    it('al salir de la pantalla deja de escuchar', () => {
+      const { fixture, quotes } = setup();
+
+      fixture.destroy();
+      assistant('quote_item_add');
+
+      expect(quotes.getByPatient).toHaveBeenCalledTimes(1);
     });
   });
 

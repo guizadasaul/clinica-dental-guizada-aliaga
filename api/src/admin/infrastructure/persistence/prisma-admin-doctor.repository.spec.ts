@@ -52,8 +52,14 @@ describe('PrismaAdminDoctorRepository', () => {
       createMany: jest.Mock;
       deleteMany: jest.Mock;
     };
-    users: { create: jest.Mock; update: jest.Mock };
+    users: {
+      create: jest.Mock;
+      update: jest.Mock;
+      findMany: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
+    };
     chat_channel_identities: { updateMany: jest.Mock };
+    patients: { groupBy: jest.Mock };
     transaction: jest.Mock;
   };
   let repo: PrismaAdminDoctorRepository;
@@ -71,8 +77,14 @@ describe('PrismaAdminDoctorRepository', () => {
         createMany: jest.fn(),
         deleteMany: jest.fn(),
       },
-      users: { create: jest.fn(), update: jest.fn() },
+      users: {
+        create: jest.fn(),
+        update: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(USER_RECORD),
+      },
       chat_channel_identities: { updateMany: jest.fn() },
+      patients: { groupBy: jest.fn().mockResolvedValue([]) },
       transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prismaMock)),
     };
     repo = new PrismaAdminDoctorRepository(
@@ -110,6 +122,33 @@ describe('PrismaAdminDoctorRepository', () => {
           color: '#2563eb',
         },
       ]);
+    });
+  });
+
+  describe('countAssignedPatients', () => {
+    it('cuenta los pacientes activos de cada doctor, sin los eliminados ni los que no tienen doctor', async () => {
+      prismaMock.patients.groupBy.mockResolvedValue([
+        { assigned_doctor_id: 'doctor-1', _count: { _all: 12 } },
+        { assigned_doctor_id: 'doctor-2', _count: { _all: 1 } },
+        { assigned_doctor_id: null, _count: { _all: 4 } },
+      ]);
+
+      const result = await repo.countAssignedPatients();
+
+      expect(result).toEqual({ 'doctor-1': 12, 'doctor-2': 1 });
+      expect(prismaMock.patients.groupBy).toHaveBeenCalledWith({
+        by: ['assigned_doctor_id'],
+        where: {
+          assigned_doctor_id: { not: null },
+          deleted_at: null,
+          users: { is_active: true },
+        },
+        _count: { _all: true },
+      });
+    });
+
+    it('sin pacientes asignados devuelve un objeto vacío', async () => {
+      await expect(repo.countAssignedPatients()).resolves.toEqual({});
     });
   });
 
@@ -432,7 +471,11 @@ describe('PrismaAdminDoctorRepository', () => {
 
       expect(prismaMock.users.update).toHaveBeenCalledWith({
         where: { id: 'doctor-1' },
-        data: { is_active: false, updated_at: expect.any(Date) as Date },
+        data: {
+          is_active: false,
+          phone_shared: false,
+          updated_at: expect.any(Date) as Date,
+        },
       });
       expect(prismaMock.doctor_profiles.update).toHaveBeenCalledWith({
         where: { user_id: 'doctor-1' },
@@ -469,7 +512,7 @@ describe('PrismaAdminDoctorRepository', () => {
       prismaMock.doctor_profiles.findUnique.mockResolvedValue({
         ...PROFILE_RECORD,
         is_bookable: false,
-        users: { auth_user_id: authUserId },
+        users: { auth_user_id: authUserId, phone: null },
       });
       prismaMock.users.update.mockResolvedValue({
         ...USER_RECORD,

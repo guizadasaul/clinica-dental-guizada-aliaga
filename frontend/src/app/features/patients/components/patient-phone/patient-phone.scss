@@ -1,0 +1,93 @@
+@use 'panel';
+
+:host {
+  display: block;
+  font-family: var(--font-body);
+}
+
+.phone__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+}
+
+.phone__number {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.phone__none {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.phone__edit {
+  @extend %action-link;
+  align-self: center;
+}
+
+.phone__shared {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-light);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text);
+
+  .material-symbols-outlined {
+    flex-shrink: 0;
+    font-size: 1.25rem;
+  }
+}
+
+.phone__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.phone__label {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.phone__hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.phone__error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-error);
+}
+
+.phone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.phone__btn {
+  @extend %panel-button;
+}
+
+.phone__btn--primary {
+  @extend %panel-button-primary;
+}

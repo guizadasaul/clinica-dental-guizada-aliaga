@@ -50,7 +50,11 @@ describe('PrismaAppointmentsRepository', () => {
       updateMany: jest.Mock;
       create: jest.Mock;
     };
-    users: { findUnique: jest.Mock; findFirst: jest.Mock };
+    users: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      findMany: jest.Mock;
+    };
     patients: { findUnique: jest.Mock };
     transaction: jest.Mock;
   };
@@ -68,6 +72,7 @@ describe('PrismaAppointmentsRepository', () => {
       users: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       patients: { findUnique: jest.fn() },
       transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prismaMock)),
@@ -199,7 +204,11 @@ describe('PrismaAppointmentsRepository', () => {
           status: 'confirmed',
           patient_id: 'patient-1',
           duration_minutes: 60,
-          users: { display_name: 'Dr. Ariel Guizada' },
+          users: {
+            display_name: 'Dr. Ariel Guizada',
+            phone: '67402602',
+            is_active: true,
+          },
           treatments: { name: 'Limpieza' },
         }),
       ]);
@@ -226,11 +235,37 @@ describe('PrismaAppointmentsRepository', () => {
           appointmentDatetime: SLOT,
           durationMinutes: 60,
           doctorName: 'Dr. Ariel Guizada',
+          // El número del doctor, en E.164, para que el paciente le escriba.
+          doctorWhatsapp: '+59167402602',
           treatmentName: 'Limpieza',
           status: 'confirmed',
         },
       ]);
     });
+
+    it.each([
+      ['no tiene un número cargado', { phone: null, is_active: true }],
+      ['su número no es válido', { phone: '123', is_active: true }],
+      ['está dado de baja', { phone: '67402602', is_active: false }],
+    ])(
+      'no da el WhatsApp del doctor si %s',
+      async (_case, doctor: { phone: string | null; is_active: boolean }) => {
+        prismaMock.appointments.findMany.mockResolvedValue([
+          fakeAppointmentRecord({
+            status: 'confirmed',
+            users: { display_name: 'Dr. Ariel Guizada', ...doctor },
+            treatments: null,
+          }),
+        ]);
+
+        const [item] = await repo.findForPatient('patient-1', {
+          order: 'asc',
+          limit: 1,
+        });
+
+        expect(item.doctorWhatsapp).toBeNull();
+      },
+    );
 
     it('con `to` filtra hacia atrás, y tolera citas sin tratamiento', async () => {
       const to = new Date('2026-09-25T12:00:00Z');
@@ -254,7 +289,11 @@ describe('PrismaAppointmentsRepository', () => {
         where: Record<string, unknown>;
       };
       expect(args.where).toMatchObject({ appointment_datetime: { lt: to } });
-      expect(item).toMatchObject({ doctorName: null, treatmentName: null });
+      expect(item).toMatchObject({
+        doctorName: null,
+        doctorWhatsapp: null,
+        treatmentName: null,
+      });
     });
 
     it('con includeNoShow suma las "No asistió" y sin limit trae todas (CLI-209)', async () => {
@@ -789,7 +828,10 @@ describe('PrismaAppointmentsRepository', () => {
     });
 
     it('throws GuestPhoneBelongsToAccountError when the phone already belongs to a user, without touching appointments', async () => {
-      prismaMock.users.findFirst.mockResolvedValue({ id: 'user-1' });
+      // Guardado sin el "+": es el mismo número.
+      prismaMock.users.findMany.mockResolvedValue([
+        { id: 'user-1', phone: '59170011122' },
+      ]);
 
       await expect(
         repo.updateGuestContact(
@@ -798,15 +840,12 @@ describe('PrismaAppointmentsRepository', () => {
             firstName: 'X',
             lastNamePaternal: 'Y',
             lastNameMaternal: null,
-            phone: '70011122',
+            phone: '+59170011122',
             email: null,
           },
           NOW,
         ),
       ).rejects.toThrow(GuestPhoneBelongsToAccountError);
-      expect(prismaMock.users.findFirst).toHaveBeenCalledWith({
-        where: { phone: '70011122', is_active: true },
-      });
       expect(prismaMock.appointments.updateMany).not.toHaveBeenCalled();
     });
   });

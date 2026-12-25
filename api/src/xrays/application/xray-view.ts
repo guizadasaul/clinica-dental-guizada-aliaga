@@ -17,6 +17,16 @@ export interface PatientXrays {
   urlsExpireAt: Date | null;
 }
 
+/**
+ * Qué radiografías hay y cuáles se pidieron, sin ningún enlace: para quien
+ * solo necesita saber cuántas son y de cuándo (el asistente del doctor).
+ */
+export interface PatientXrayInventory {
+  enabled: boolean;
+  xrays: Xray[];
+  requests: PendingXrayRequest[];
+}
+
 /** A dónde sube el navegador cada archivo elegido. */
 export interface XrayUploadTicket {
   id: string;

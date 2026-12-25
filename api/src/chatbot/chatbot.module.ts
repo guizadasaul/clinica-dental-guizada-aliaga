@@ -25,21 +25,39 @@ import { PatientsModule } from '../patients/patients.module';
 import { QuotesModule } from '../quotes/quotes.module';
 import { ReportsModule } from '../reports/reports.module';
 import { FinancesModule } from '../finances/finances.module';
+import { ReceiptsModule } from '../receipts/receipts.module';
+import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
+import { DiagnosesModule } from '../diagnoses/diagnoses.module';
+import { MedicalConditionsModule } from '../medical-conditions/medical-conditions.module';
+import { XraysModule } from '../xrays/xrays.module';
+import { AdminModule } from '../admin/admin.module';
+import { TestimonialsModule } from '../testimonials/testimonials.module';
 import { ActorResolver } from './application/actor-resolver';
 import { ChatController } from './infrastructure/http/chat.controller';
 import { PublicChatController } from './infrastructure/http/public-chat.controller';
 import { AdminChatbotUsageController } from './infrastructure/http/admin-chatbot-usage.controller';
 import { ChannelLinkingController } from './infrastructure/http/channel-linking.controller';
+import { AdminWhatsappAssistantController } from './infrastructure/http/admin-whatsapp-assistant.controller';
 import { WhatsappWebhookController } from './infrastructure/whatsapp/whatsapp-webhook.controller';
 import { WhatsappSignatureGuard } from './infrastructure/whatsapp/whatsapp-signature.guard';
 import { WhatsappInboundService } from './application/whatsapp-inbound.service';
 import { WhatsappSender } from './domain/WhatsappSender';
 import { WhatsappCloudClient } from './infrastructure/whatsapp/whatsapp-cloud.client';
 import { ChannelLinkingService } from './application/channel-linking.service';
+import { WhatsappAccessService } from './application/whatsapp-access.service';
 import { ChannelIdentityRepository } from './domain/ChannelIdentity';
 import { PrismaChannelIdentityRepository } from './infrastructure/persistence/prisma-channel-identity.repository';
 import { ChatAuditLogger } from './application/chat-audit.logger';
 import { ChatUsageService } from './application/chat-usage.service';
+import { ChatActionsService } from './application/chat-actions.service';
+import { CHAT_ACTION_HANDLERS } from './domain/ChatActionHandler';
+import type { ChatActionHandler } from './domain/ChatActionHandler';
+import { ChatActionRepository } from './domain/ChatActionRepository';
+import { APPOINTMENT_ACTION_HANDLERS } from './infrastructure/actions/appointment.handlers';
+import { PLAN_ACTION_HANDLERS } from './infrastructure/actions/plan.handlers';
+import { CLINICAL_ACTION_HANDLERS } from './infrastructure/actions/clinical.handlers';
+import { ChatActionsController } from './infrastructure/http/chat-actions.controller';
+import { PrismaChatActionRepository } from './infrastructure/persistence/prisma-chat-action.repository';
 
 /** Todas las tools concretas; CHAT_TOOLS las junta para el ToolRegistry. */
 const TOOL_CLASSES = [
@@ -47,6 +65,16 @@ const TOOL_CLASSES = [
   ...PATIENT_TOOLS,
   ...DOCTOR_TOOLS,
   ...ADMIN_TOOLS,
+];
+
+/**
+ * Lo que se ejecuta al confirmar cada tipo de propuesta; CHAT_ACTION_HANDLERS
+ * los junta para ChatActionsService.
+ */
+const ACTION_HANDLER_CLASSES = [
+  ...APPOINTMENT_ACTION_HANDLERS,
+  ...PLAN_ACTION_HANDLERS,
+  ...CLINICAL_ACTION_HANDLERS,
 ];
 
 /**
@@ -60,6 +88,12 @@ const TOOL_CLASSES = [
  * auditoría con métricas de uso (CLI-98) y la vinculación de WhatsApp con
  * una cuenta (CLI-100) y el webhook de WhatsApp (CLI-101). Chatbot v2
  * (CLI-231): tools del doctor con resumen de paciente y deudores (CLI-234).
+ * El asistente que actúa: el doctor propone cambios desde el chat y los
+ * confirma en una tarjeta (ChatActionsService + ChatActionsController):
+ * su agenda, cobros con QR, tratamientos realizados y presupuestos. Con su
+ * propio interruptor (CHAT_CLINICAL_ENABLED): leer la historia clínica y
+ * proponer cambios a los antecedentes, el diagnóstico, los datos de contacto
+ * y la invitación del paciente.
  */
 @Module({
   imports: [
@@ -68,15 +102,24 @@ const TOOL_CLASSES = [
     QuotesModule,
     ReportsModule,
     FinancesModule,
+    ReceiptsModule,
     TreatmentsModule,
     DoctorsModule,
     AppointmentsModule,
+    ExchangeRateModule,
+    DiagnosesModule,
+    MedicalConditionsModule,
+    XraysModule,
+    AdminModule,
+    TestimonialsModule,
   ],
   controllers: [
     ChatController,
     PublicChatController,
     AdminChatbotUsageController,
     ChannelLinkingController,
+    AdminWhatsappAssistantController,
+    ChatActionsController,
     WhatsappWebhookController,
   ],
   providers: [
@@ -89,6 +132,14 @@ const TOOL_CLASSES = [
       useFactory: (...tools: ChatTool[]) => tools,
       inject: TOOL_CLASSES,
     },
+    { provide: ChatActionRepository, useClass: PrismaChatActionRepository },
+    ...ACTION_HANDLER_CLASSES,
+    {
+      provide: CHAT_ACTION_HANDLERS,
+      useFactory: (...handlers: ChatActionHandler[]) => handlers,
+      inject: ACTION_HANDLER_CLASSES,
+    },
+    ChatActionsService,
     ToolRegistry,
     ToolExecutor,
     { provide: ToolExecutionPort, useExisting: ToolExecutor },
@@ -100,6 +151,7 @@ const TOOL_CLASSES = [
     ChatAuditLogger,
     ChatUsageService,
     ChannelLinkingService,
+    WhatsappAccessService,
     WhatsappInboundService,
     WhatsappSignatureGuard,
     { provide: WhatsappSender, useClass: WhatsappCloudClient },

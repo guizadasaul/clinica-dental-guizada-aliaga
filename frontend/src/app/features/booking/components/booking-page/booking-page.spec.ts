@@ -359,8 +359,8 @@ describe('BookingPageComponent', () => {
     // 5 de enero de 2027, 10:00 en Bolivia.
     const PATIENT_SLOT = '2027-01-05T14:00:00.000Z';
 
-    async function choosePatientSlot() {
-      const bookingService = createBookingServiceStub();
+    async function choosePatientSlot(doctor: Doctor = DOCTOR) {
+      const bookingService = createBookingServiceStub({ getDoctors: vi.fn().mockReturnValue(of([doctor])) });
       const fixture = setup(bookingService, {}, { role: 'patient', displayName: 'Ana Pérez' });
       await settle(fixture);
       fixture.componentInstance['onDoctorSelected']('doctor-1');
@@ -387,9 +387,27 @@ describe('BookingPageComponent', () => {
       expect(root.querySelector('.booking-page__patient-when')?.textContent).toContain(
         'Dra. Ejemplo · martes, 5 de enero a las 10:00',
       );
+      // Ese doctor no tiene número: va a la clínica, y el mensaje dice con quién.
       const cta = root.querySelector<HTMLAnchorElement>('.booking-page__patient-cta')!;
+      expect(new URL(cta.href).pathname).toBe('/59157744250');
       expect(new URL(cta.href).searchParams.get('text')).toBe(
         'Hola, soy Ana Pérez. Quiero pedir una cita con Dra. Ejemplo el martes, 5 de enero a las 10:00.',
+      );
+      expect(root.querySelector('.booking-page__patient-hint')?.textContent?.trim()).toBe(
+        'Como ya tienes cuenta, la clínica te confirma el horario por WhatsApp. El mensaje ya lleva el día y la hora.',
+      );
+    });
+
+    it('si el doctor que eligió tiene WhatsApp, el pedido le llega a él', async () => {
+      const { root } = await choosePatientSlot({ ...DOCTOR, phone: '+59167402602' });
+
+      const cta = root.querySelector<HTMLAnchorElement>('.booking-page__patient-cta')!;
+      expect(new URL(cta.href).pathname).toBe('/59167402602');
+      expect(new URL(cta.href).searchParams.get('text')).toBe(
+        'Hola, soy Ana Pérez. Quiero pedir una cita el martes, 5 de enero a las 10:00.',
+      );
+      expect(root.querySelector('.booking-page__patient-hint')?.textContent?.trim()).toBe(
+        'Como ya tienes cuenta, Dra. Ejemplo te confirma el horario por WhatsApp. El mensaje ya lleva el día y la hora.',
       );
     });
 

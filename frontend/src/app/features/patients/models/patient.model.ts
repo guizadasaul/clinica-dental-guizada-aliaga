@@ -13,6 +13,8 @@ export interface Patient {
   zona: string | null;
   ciudad: string | null;
   phone: string | null;
+  /** El mismo número está en otra ficha (de antes de que fuera de una sola persona). */
+  phoneShared?: boolean;
   /** Correo de contacto (CLI-181) — vive en users.email. */
   email?: string | null;
   emergencyContactFirstName: string | null;

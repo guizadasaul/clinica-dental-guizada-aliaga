@@ -1,0 +1,86 @@
+<div class="toggle">
+  <div class="toggle__text">
+    <p class="toggle__label" id="pwa-toggle-label">Avisos en este dispositivo</p>
+    <p class="toggle__hint">
+      @switch (push.status()) {
+        @case ('on') {
+          Te avisamos de tus citas, pagos y novedades aquí.
+        }
+        @case ('blocked') {
+          Están bloqueados en los ajustes de este dispositivo.
+        }
+        @default {
+          Desactivados. Actívalos para enterarte al momento.
+        }
+      }
+    </p>
+  </div>
+  @if (push.status() !== 'blocked') {
+    <button
+      type="button"
+      role="switch"
+      class="switch"
+      [class.switch--on]="isOn()"
+      [attr.aria-checked]="isOn()"
+      aria-labelledby="pwa-toggle-label"
+      [disabled]="push.busy()"
+      (click)="toggle()"
+    >
+      <span class="switch__thumb"></span>
+    </button>
+  }
+</div>
+
+@if (failureText(); as text) {
+  <p class="push__error" role="alert">{{ text }}</p>
+}
+
+@if (push.status() === 'blocked') {
+  <div class="push__note">
+    <p class="push__note-title">Cómo desbloquearlos</p>
+    @if (install.isIos) {
+      <p>
+        En el {{ install.deviceName }}:
+        <strong>Ajustes → Notificaciones → Guizada Aliaga</strong> y activa «Permitir
+        notificaciones».
+      </p>
+    } @else {
+      <p>
+        En Android: mantén presionado el ícono de la app, toca
+        <strong>Información de la app → Notificaciones</strong> y actívalas. En el navegador:
+        toca el ícono a la izquierda de la dirección →
+        <strong>Notificaciones → Permitir</strong>.
+      </p>
+    }
+    <p>Después vuelve a abrir la app.</p>
+  </div>
+}
+
+@if (isOn()) {
+  <div class="push__test">
+    <button
+      type="button"
+      class="push__ghost"
+      [disabled]="testState() === 'sending'"
+      (click)="sendTest()"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">send</span>
+      {{ testState() === 'sending' ? 'Enviando…' : 'Enviar aviso de prueba' }}
+    </button>
+    <p class="push__test-result" aria-live="polite">
+      @switch (testState()) {
+        @case ('sent') {
+          Enviado. Si no llega en unos segundos, revisa en los ajustes del teléfono que
+          {{ permissionOwner() }} tenga permiso de notificaciones y que no esté activado «No
+          molestar».
+        }
+        @case ('none') {
+          No encontramos este dispositivo. Desactiva y vuelve a activar los avisos.
+        }
+        @case ('error') {
+          No se pudo enviar. Prueba de nuevo en un rato.
+        }
+      }
+    </p>
+  </div>
+}

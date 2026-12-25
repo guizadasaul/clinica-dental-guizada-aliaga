@@ -14,5 +14,7 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
     TestimonialsService,
     { provide: TestimonialRepository, useClass: PrismaTestimonialsRepository },
   ],
+  // El asistente del administrador cuenta los que esperan aprobación.
+  exports: [TestimonialsService],
 })
 export class TestimonialsModule {}

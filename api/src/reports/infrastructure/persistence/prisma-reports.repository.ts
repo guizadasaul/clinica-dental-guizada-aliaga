@@ -23,6 +23,11 @@ import type {
 import type { IReportsRepository } from '../../domain/ReportsRepository.js';
 import type { TopTreatmentsReport } from '../../domain/TopTreatmentsReport.js';
 import type { TrendDay, TrendsReport } from '../../domain/TrendsReport.js';
+import type {
+  CollectionsDayRow,
+  CollectionsMethodRow,
+  CollectionsReport,
+} from '../../domain/CollectionsReport.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -54,6 +59,19 @@ function enumerateDateStrings(from: Date, toExclusive: Date): string[] {
 /** El último instante (ms) estrictamente anterior al límite exclusivo cae dentro del último día inclusive del rango — usado solo para mostrar `to` de vuelta como YYYY-MM-DD. */
 function lastInclusiveDateString(toExclusive: Date): string {
   return toClinicDateString(new Date(toExclusive.getTime() - 1));
+}
+
+/** De qué doctor es un presupuesto: el asignado a su paciente. */
+const DOCTOR_OF_QUOTE = {
+  patients: { select: { assigned_doctor_id: true } },
+} as const;
+interface DoctorOfQuote {
+  patients: { assigned_doctor_id: string | null };
+}
+
+/** Suma redondeada a centavos: sumar Decimals como number acumula error binario. */
+function addCents(total: number, amount: number): number {
+  return Math.round((total + amount) * 100) / 100;
 }
 
 function fullName(
@@ -423,5 +441,88 @@ export class PrismaReportsRepository implements IReportsRepository {
     }
 
     return { from, to, days: [...days.values()] };
+  }
+
+  /**
+   * Cobros en detalle: los pagos del rango por forma de pago y por día, con
+   * el mismo criterio de doctor que el reporte financiero (el asignado al
+   * paciente del presupuesto). No lee ningún nombre de paciente.
+   */
+  async getCollectionsReport(params: ReportParams): Promise<CollectionsReport> {
+    const ofDoctor = { quotes: { select: DOCTOR_OF_QUOTE } };
+    const [payments, pendingCharges, unpaidCharges] = await Promise.all([
+      this.prisma.payments.findMany({
+        where: { payment_date: { gte: params.from, lt: params.to } },
+        select: {
+          amount: true,
+          payment_method: true,
+          payment_date: true,
+          receipt_number: true,
+          ...ofDoctor,
+        },
+        orderBy: { payment_date: 'asc' },
+      }),
+      this.prisma.quote_qr_charges.findMany({
+        where: { status: 'pending' },
+        select: { amount: true, ...ofDoctor },
+      }),
+      this.prisma.quote_qr_charges.findMany({
+        where: {
+          status: 'cancelled',
+          created_at: { gte: params.from, lt: params.to },
+        },
+        select: ofDoctor,
+      }),
+    ]);
+    const mine = <T extends { quotes: DoctorOfQuote }>(rows: T[]): T[] =>
+      params.doctorId
+        ? rows.filter(
+            (row) => row.quotes.patients.assigned_doctor_id === params.doctorId,
+          )
+        : rows;
+
+    const counted = mine(payments);
+    const byMethod = new Map<string | null, CollectionsMethodRow>();
+    const byDay = new Map<string, CollectionsDayRow>();
+    for (const payment of counted) {
+      const amount = Number(payment.amount);
+      const method = payment.payment_method;
+      const methodRow = byMethod.get(method) ?? {
+        method,
+        payments: 0,
+        amount: 0,
+      };
+      methodRow.payments += 1;
+      methodRow.amount = addCents(methodRow.amount, amount);
+      byMethod.set(method, methodRow);
+
+      const date = toClinicDateString(payment.payment_date);
+      const dayRow = byDay.get(date) ?? { date, payments: 0, amount: 0 };
+      dayRow.payments += 1;
+      dayRow.amount = addCents(dayRow.amount, amount);
+      byDay.set(date, dayRow);
+    }
+
+    return {
+      from: toClinicDateString(params.from),
+      to: lastInclusiveDateString(params.to),
+      payments: counted.length,
+      amount: counted.reduce(
+        (total, payment) => addCents(total, Number(payment.amount)),
+        0,
+      ),
+      byMethod: [...byMethod.values()].sort((a, b) => b.amount - a.amount),
+      byDay: [...byDay.values()],
+      firstReceipt: counted.at(0)?.receipt_number ?? null,
+      lastReceipt: counted.at(-1)?.receipt_number ?? null,
+      pendingQr: {
+        count: mine(pendingCharges).length,
+        amount: mine(pendingCharges).reduce(
+          (total, charge) => addCents(total, Number(charge.amount)),
+          0,
+        ),
+      },
+      unpaidQr: mine(unpaidCharges).length,
+    };
   }
 }

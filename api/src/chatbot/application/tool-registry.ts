@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ChatActor } from '../domain/ChatActor';
 import type { ChatTool } from '../domain/ChatTool';
+import type { ToolContext } from '../domain/ToolContext';
 import { isKnownToolName, isToolAllowed } from '../domain/toolPermissions';
+import { isToolEnabled } from './tool-features';
 
 /** Token multi-provider: cada archivo de tools aporta su array de ChatTool. */
 export const CHAT_TOOLS = Symbol('CHAT_TOOLS');
@@ -30,10 +32,12 @@ export class ToolRegistry {
     }
   }
 
-  /** Solo las tools que el actor tiene permitidas. */
-  forActor(actor: ChatActor): ChatTool[] {
-    return [...this.byName.values()].filter((tool) =>
-      isToolAllowed(actor, tool.name),
+  /** Solo las tools que el actor tiene permitidas en ese canal y con su interruptor encendido. */
+  forActor(actor: ChatActor, context: ToolContext): ChatTool[] {
+    return [...this.byName.values()].filter(
+      (tool) =>
+        isToolAllowed(actor, tool.name, context) &&
+        isToolEnabled(tool.name, context),
     );
   }
 

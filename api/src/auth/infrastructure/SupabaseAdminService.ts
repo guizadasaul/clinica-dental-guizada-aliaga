@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
@@ -26,6 +27,15 @@ function isPhoneInUse(error: AuthError): boolean {
     error.code === 'phone_exists' ||
     (error.status === 500 && error.message === 'Error updating user')
   );
+}
+
+/**
+ * Un número que no puede existir (el código de país 999 no está asignado),
+ * distinto cada vez: ocupa el lugar del que se suelta en releasePhone().
+ */
+function unusablePhone(): string {
+  const digits = Array.from({ length: 12 }, () => randomInt(10)).join('');
+  return `+999${digits}`;
 }
 
 /**
@@ -82,6 +92,41 @@ export class SupabaseAdminService {
       error,
     );
     return { ok: false, reason };
+  }
+
+  /**
+   * Deja libre un teléfono que una cuenta ya no usa. Supabase no permite
+   * quitarlo (acepta "" y null, pero lo conserva: verificado contra el
+   * proyecto real), así que se reemplaza por uno imposible. La cuenta sigue
+   * existiendo y entrando con su correo. Nunca lanza; false si no lo tenía o
+   * si falló.
+   */
+  async releasePhone(authUserId: string, phoneE164: string): Promise<boolean> {
+    if (!this.client) return false;
+    const { data } = await this.client.auth.admin.getUserById(authUserId);
+    // Supabase lo devuelve sin el "+".
+    if (data?.user?.phone !== phoneE164.replace(/\D/g, '')) return false;
+    const { error } = await this.client.auth.admin.updateUserById(authUserId, {
+      phone: unusablePhone(),
+      phone_confirm: true,
+    });
+    if (error) {
+      this.logger.error(
+        `No se pudo liberar el teléfono de una cuenta (uid=${authUserId})`,
+        error,
+      );
+    }
+    return !error;
+  }
+
+  /**
+   * ¿Puede entrar con un correo (o Google)? null si no se pudo averiguar. Si
+   * no puede, su teléfono es la única llave de su cuenta.
+   */
+  async hasEmailLogin(authUserId: string): Promise<boolean | null> {
+    if (!this.client) return null;
+    const { data } = await this.client.auth.admin.getUserById(authUserId);
+    return data?.user ? !!data.user.email : null;
   }
 
   async createPhoneUser(

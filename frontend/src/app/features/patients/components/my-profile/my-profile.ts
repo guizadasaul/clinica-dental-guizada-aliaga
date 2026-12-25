@@ -13,13 +13,16 @@ import { BRUSHING_FREQUENCY_LABELS } from '../patient-wizard/steps/step-oral-hyg
 import type { BrushingFrequency } from '../../../../shared/validation/clinical-options';
 import { OdontogramChartComponent } from '../../../../shared/ui/odontogram-chart/odontogram-chart';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import { GuideLinkComponent } from '../../../guide/components/guide-link/guide-link';
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
 import { PwaOfferService } from '../../../pwa/services/pwa-offer.service';
+import { WhatsappAssistantSectionComponent } from '../../../settings/components/whatsapp-assistant-section/whatsapp-assistant-section';
 import {
   examLegendItems,
   examToothColorMap,
   examToothNames,
 } from '../../../../shared/utils/odontogram-paint.util';
+import { formatPhone } from '../../../../shared/validation/phone.validator';
 import { CLINIC_TIME_ZONE } from '../../../../shared/utils/clinic-date.util';
 
 const HYGIENE_HABITS: { key: keyof HygieneHabits; label: string }[] = [
@@ -88,7 +91,14 @@ function ageFrom(birthDate: string, now: Date): number {
   selector: 'app-my-profile',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OdontogramChartComponent, PageHeaderComponent, MyContactComponent, PwaDeviceSectionComponent],
+  imports: [
+    OdontogramChartComponent,
+    PageHeaderComponent,
+    MyContactComponent,
+    PwaDeviceSectionComponent,
+    WhatsappAssistantSectionComponent,
+    GuideLinkComponent,
+  ],
   templateUrl: './my-profile.html',
   styleUrl: './my-profile.scss',
 })
@@ -132,7 +142,6 @@ export class MyProfileComponent {
     }
     return r?.clinicalExam ? DATE_ONLY.format(new Date(r.clinicalExam.examDate)) : null;
   });
-
 
   protected readonly personalFacts = computed<FactView[]>(() => {
     const p = this.record()?.patient;
@@ -196,15 +205,14 @@ function personalFacts(p: Patient): FactView[] {
   );
   add('Lugar de nacimiento', p.birthPlace);
   add('Sexo', p.sex ? (SEX_LABELS[p.sex] ?? p.sex) : null);
-  add('Teléfono', p.phone);
-  add('Correo', p.email);
+  // Su teléfono y su correo están arriba, en sus datos de contacto: ahí se cambian.
   add('Ocupación', p.occupation);
   add('Dirección', [p.address, p.zona, p.ciudad].filter(Boolean).join(', '));
   const emergency = [p.emergencyContactFirstName, p.emergencyContactLastName].filter(Boolean).join(' ');
   add(
     'Contacto de emergencia',
     emergency
-      ? [emergency, p.emergencyContactRelationship ? `(${p.emergencyContactRelationship})` : null, p.emergencyContactPhone]
+      ? [emergency, p.emergencyContactRelationship ? `(${p.emergencyContactRelationship})` : null, formatPhone(p.emergencyContactPhone)]
           .filter(Boolean)
           .join(' ')
       : null,

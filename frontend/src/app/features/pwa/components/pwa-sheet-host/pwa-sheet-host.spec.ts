@@ -13,9 +13,17 @@ describe('PwaSheetHostComponent', () => {
       providers: [
         {
           provide: PushNotificationsService,
-          useValue: { status: signal('off'), busy: signal(false) },
+          useValue: { status: signal('off'), busy: signal(false), failure: signal(null) },
         },
-        { provide: PwaInstallService, useValue: { isIos: true } },
+        {
+          provide: PwaInstallService,
+          useValue: {
+            isIos: true,
+            deviceName: 'iPhone',
+            browser: 'safari',
+            isStandalone: signal(false),
+          },
+        },
         { provide: ScrollLockService, useValue: { lock: vi.fn(), unlock: vi.fn() } },
       ],
     });

@@ -40,6 +40,11 @@ export interface PatientAppointment {
   appointmentDatetime: string;
   durationMinutes: number;
   doctorName: string | null;
+  /**
+   * El WhatsApp del doctor de esa cita, en E.164: a él le escribe el paciente
+   * para cambiarla o cancelarla. null si no tiene número o ya no atiende.
+   */
+  doctorWhatsapp: string | null;
   treatmentName: string | null;
   /** CLI-209: `confirmed`/`attended` = visita; `no_show` = el doctor marcó que no vino. */
   status: string;

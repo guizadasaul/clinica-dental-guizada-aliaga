@@ -2,6 +2,13 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma/prisma.service.js';
 import { UserMapper } from '../../../auth/infrastructure/persistence/user.mapper.js';
+import {
+  findPhoneOwner,
+  isPhoneIndexViolation,
+  settleSharedPhone,
+  writeUserPhone,
+} from '../../../auth/infrastructure/persistence/phone-writes.js';
+import { PhoneTakenError } from '../../../auth/domain/exceptions/PhoneTakenError.js';
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
 import type {
   AdminDoctorDetail,
@@ -43,6 +50,26 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
       orderBy: SCHEDULE_ORDER_BY,
     });
     return AdminDoctorMapper.toDetail(record, scheduleBlocks);
+  }
+
+  async countAssignedPatients(): Promise<Record<string, number>> {
+    const groups = await this.prisma.patients.groupBy({
+      by: ['assigned_doctor_id'],
+      where: {
+        assigned_doctor_id: { not: null },
+        // La ficha eliminada (baja lógica) deja a su persona inactiva.
+        deleted_at: null,
+        users: { is_active: true },
+      },
+      _count: { _all: true },
+    });
+    return Object.fromEntries(
+      groups.flatMap((group) =>
+        group.assigned_doctor_id
+          ? [[group.assigned_doctor_id, group._count._all]]
+          : [],
+      ),
+    );
   }
 
   async create(data: CreateAdminDoctorData): Promise<AdminDoctorDetail> {
@@ -96,7 +123,7 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
         );
       });
     } catch (error: unknown) {
-      throw PrismaAdminDoctorRepository.translateEmailConflict(error);
+      throw PrismaAdminDoctorRepository.translateConflict(error);
     }
   }
 
@@ -137,17 +164,19 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
           return null;
         }
 
-        const updatedUser = await tx.users.update({
+        await tx.users.update({
           where: { id },
           data: {
             ...(data.displayName !== undefined && {
               display_name: data.displayName,
             }),
             ...(data.email !== undefined && { email: data.email }),
-            ...(data.phone !== undefined && { phone: data.phone }),
             updated_at: new Date(),
           },
         });
+        if (data.phone !== undefined) {
+          await writeUserPhone(tx, id, data.phone);
+        }
 
         const updatedProfile = await tx.doctor_profiles.update({
           where: { user_id: id },
@@ -173,10 +202,13 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
           }
         }
 
-        const scheduleBlocks = await tx.doctor_schedule_blocks.findMany({
-          where: { doctor_id: id },
-          orderBy: SCHEDULE_ORDER_BY,
-        });
+        const [updatedUser, scheduleBlocks] = await Promise.all([
+          tx.users.findUniqueOrThrow({ where: { id } }),
+          tx.doctor_schedule_blocks.findMany({
+            where: { doctor_id: id },
+            orderBy: SCHEDULE_ORDER_BY,
+          }),
+        ]);
 
         return AdminDoctorMapper.toDetail(
           { ...updatedProfile, users: updatedUser },
@@ -184,7 +216,7 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
         );
       });
     } catch (error: unknown) {
-      throw PrismaAdminDoctorRepository.translateEmailConflict(error);
+      throw PrismaAdminDoctorRepository.translateConflict(error);
     }
   }
 
@@ -200,7 +232,11 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
       const [updatedUser, updatedProfile] = await Promise.all([
         tx.users.update({
           where: { id },
-          data: { is_active: false, updated_at: new Date() },
+          data: {
+            is_active: false,
+            phone_shared: false,
+            updated_at: new Date(),
+          },
         }),
         tx.doctor_profiles.update({
           where: { user_id: id },
@@ -212,6 +248,8 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
           data: { revoked_at: new Date() },
         }),
       ]);
+      // Si compartía el número con otra persona, ahora es solo de la otra.
+      await settleSharedPhone(tx, updatedUser.phone);
 
       const scheduleBlocks = await tx.doctor_schedule_blocks.findMany({
         where: { doctor_id: id },
@@ -225,8 +263,11 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
     });
   }
 
-  /** users.email es @unique — traduce el P2002 crudo de Prisma a un 409 legible (mismo patrón que linkAuthIdentity en prisma-user.repository.ts). */
-  private static translateEmailConflict(error: unknown): unknown {
+  /** El correo y el teléfono son únicos en users: traduce el P2002 crudo de Prisma (mismo patrón que linkAuthIdentity en prisma-user.repository.ts). */
+  private static translateConflict(error: unknown): unknown {
+    if (isPhoneIndexViolation(error)) {
+      return new PhoneTakenError();
+    }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2002'
@@ -240,7 +281,7 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
     return this.prisma.transaction(async (tx) => {
       const existingProfile = await tx.doctor_profiles.findUnique({
         where: { user_id: id },
-        include: { users: { select: { auth_user_id: true } } },
+        include: { users: { select: { auth_user_id: true, phone: true } } },
       });
       if (!existingProfile) {
         return null;
@@ -250,10 +291,19 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
       // que recién dado de alta. Las identidades de WhatsApp revocadas en la
       // baja no se restauran: las vuelve a vincular él.
       const registered = existingProfile.users.auth_user_id !== null;
+      // Mientras estuvo de baja, su número pudo pasar a otra persona: vuelve
+      // sin teléfono y el administrador le pone el que use ahora.
+      const { phone } = existingProfile.users;
+      const phoneTaken =
+        phone !== null && (await findPhoneOwner(tx, phone, id)) !== null;
       const [updatedUser, updatedProfile] = await Promise.all([
         tx.users.update({
           where: { id },
-          data: { is_active: true, updated_at: new Date() },
+          data: {
+            is_active: true,
+            ...(phoneTaken && { phone: null }),
+            updated_at: new Date(),
+          },
         }),
         tx.doctor_profiles.update({
           where: { user_id: id },

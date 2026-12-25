@@ -27,6 +27,8 @@ interface SetupOptions {
   role?: Role | null;
   displayName?: string | null;
   photoURL?: string | null;
+  /** Su teléfono; null: le falta. */
+  phone?: string | null;
   pendingTestimonials?: number | null;
   /** El /auth/sync no termina nunca (sigue cargando). */
   syncPending?: boolean;
@@ -41,7 +43,12 @@ async function setup(options: SetupOptions = {}) {
     currentUser: signal(
       role === null
         ? null
-        : { role, displayName: options.displayName ?? 'Ana Pérez', photoURL: options.photoURL ?? null },
+        : {
+            role,
+            displayName: options.displayName ?? 'Ana Pérez',
+            photoURL: options.photoURL ?? null,
+            phone: options.phone === undefined ? '+59171234567' : options.phone,
+          },
     ),
     logout: vi.fn().mockResolvedValue(undefined),
     waitForSync: vi.fn(() => (options.syncPending ? new Promise<void>(() => undefined) : Promise.resolve())),
@@ -243,7 +250,7 @@ describe('DashboardPageComponent', () => {
   });
 
   describe('menú de la cuenta (celular)', () => {
-    it('al doctor el avatar le abre su nombre, el rol, «Mi perfil» y «Cerrar sesión»', async () => {
+    it('al doctor el avatar le abre su nombre, el rol, «Mi perfil», la guía y «Cerrar sesión»', async () => {
       const { root, harness, labels } = await setup();
       const trigger = root.querySelector<HTMLButtonElement>('.account__trigger')!;
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -254,7 +261,7 @@ describe('DashboardPageComponent', () => {
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(root.querySelector('.account__who')?.textContent).toContain('Ana Pérez');
       expect(root.querySelector('.account__role')?.textContent).toContain('Odontólogo');
-      expect(labels('.account__item')).toEqual(['person Mi perfil', 'logout Cerrar sesión']);
+      expect(labels('.account__item')).toEqual(['person Mi perfil', 'help Guía de uso', 'logout Cerrar sesión']);
       const profile = root.querySelector<HTMLAnchorElement>('a.account__item');
       expect(profile?.getAttribute('href')).toBe('/dashboard/perfil');
       expect(profile?.getAttribute('role')).toBe('menuitem');
@@ -288,7 +295,8 @@ describe('DashboardPageComponent', () => {
       openAccount();
 
       expect(root.querySelector('.account__who')?.textContent).toContain('Paciente');
-      expect(labels('.account__item')).toEqual(['logout Cerrar sesión']);
+      expect(labels('.account__item')).toEqual(['help Guía de uso', 'logout Cerrar sesión']);
+      expect(root.querySelector('a.account__item')?.getAttribute('href')).toBe('/dashboard/guia');
     });
 
     it('al administrador también le abre «Mi perfil», sin filas sueltas de la app', async () => {
@@ -353,6 +361,33 @@ describe('DashboardPageComponent', () => {
       harness.detectChanges();
 
       expect(root.querySelector('app-pwa-setup-card')).not.toBeNull();
+    });
+  });
+
+  describe('falta su teléfono', () => {
+    it.each(['odontologist', 'patient'] as const)(
+      'a %s se lo recuerda en Inicio, y la tarjeta de la app espera',
+      async (role) => {
+        const { root } = await setup({ role, phone: null });
+
+        const card = root.querySelector('app-phone-reminder-card');
+        expect(card?.textContent).toContain('Falta tu teléfono');
+        expect(card?.querySelector('a')?.getAttribute('href')).toBe('/dashboard/guia?paso=telefono');
+        expect(root.querySelector('app-pwa-setup-card')).toBeNull();
+      },
+    );
+
+    it('al administrador no: no tiene guía', async () => {
+      const { root } = await setup({ role: 'admin', phone: null });
+
+      expect(root.querySelector('app-phone-reminder-card')).toBeNull();
+      expect(root.querySelector('app-pwa-setup-card')).not.toBeNull();
+    });
+
+    it('en una sección no se le insiste', async () => {
+      const { root } = await setup({ phone: null, url: '/dashboard/agenda' });
+
+      expect(root.querySelector('app-phone-reminder-card')).toBeNull();
     });
   });
 
