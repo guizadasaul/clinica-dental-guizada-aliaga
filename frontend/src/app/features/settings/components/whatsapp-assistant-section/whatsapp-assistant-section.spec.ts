@@ -75,66 +75,6 @@ async function setup(
 }
 
 describe('WhatsappAssistantSectionComponent', () => {
-  describe('en «Mis datos» del paciente', () => {
-    const CLINICAL = { clinicalRecord: true };
-
-    it('sin vincular: dice para qué le sirve, sin hablar de pacientes ni prometer su historia clínica', async () => {
-      const { text, action } = await setup(of(UNLINKED), 'patient');
-
-      expect(text('.wa__lead')).toBe(
-        'Vincula tu número para que el asistente sepa que eres tú cuando le escribes por WhatsApp, aunque compartas el número con tu familia.',
-      );
-      expect(text('[data-state="unlinked"]')).toContain(
-        'Son dos toques: pedir el código y enviar un mensaje que ya va escrito.',
-      );
-      expect(text()).not.toContain('paciente');
-      expect(text()).not.toContain('historia clínica');
-      expect(action('link')?.textContent?.trim()).toBe('Vincular mi WhatsApp');
-    });
-
-    it('con la historia clínica encendida, dice que vinculando el número también la puede preguntar', async () => {
-      const { text } = await setup(of({ ...UNLINKED, ...CLINICAL }), 'patient');
-
-      expect(text('.wa__lead')).toBe(
-        'Vincula tu número para que el asistente te reconozca por WhatsApp y puedas preguntarle también por tu historia clínica.',
-      );
-    });
-
-    it('ya vinculado: dice qué le puede preguntar, y su historia clínica solo si está encendida', async () => {
-      const off = await setup(of(LINKED), 'patient');
-      expect(off.text('.wa__lead')).toBe(
-        'El asistente te reconoce por WhatsApp: pregúntale por tus citas y tus pagos.',
-      );
-      expect(off.action('unlink')?.textContent?.trim()).toBe('Desvincular');
-      TestBed.resetTestingModule();
-
-      const on = await setup(of({ ...LINKED, ...CLINICAL }), 'patient');
-      expect(on.text('.wa__lead')).toBe(
-        'El asistente te reconoce por WhatsApp: pregúntale por tus citas, tus pagos y tu historia clínica.',
-      );
-    });
-
-    it('vincular funciona igual que para el doctor: código, mensaje ya escrito y pasa solo a «Vinculado»', async () => {
-      const { root, service, action, click, tick, text, notice } = await setup(
-        of(UNLINKED),
-        'patient',
-      );
-
-      await click(action('link'));
-
-      expect(text('.wa__code')).toBe('VINCULAR 123456');
-      expect(root.querySelector<HTMLAnchorElement>('.wa__primary')?.href).toBe(
-        'https://wa.me/59157744250?text=VINCULAR%20123456',
-      );
-      service.getStatus.mockReturnValue(of(LINKED));
-      await tick();
-
-      expect(text('[data-state="linked"]')).toContain('Vinculado: •••• 4567');
-      expect(notice()).toBe('Listo: tu WhatsApp quedó vinculado.');
-      expect(text('.wa__lead')).toContain('El asistente te reconoce por WhatsApp');
-    });
-  });
-
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     vi.setSystemTime(NOW);
@@ -417,6 +357,66 @@ describe('WhatsappAssistantSectionComponent', () => {
       );
       expect(text('[data-state="linked"]')).toContain('Vinculado: •••• 4567');
       expect(action('unlink')?.disabled).toBe(false);
+    });
+  });
+
+  describe('en «Mis datos» del paciente', () => {
+    const CLINICAL = { clinicalRecord: true };
+
+    it('sin vincular: dice para qué le sirve, sin hablar de pacientes ni prometer su historia clínica', async () => {
+      const { text, action } = await setup(of(UNLINKED), 'patient');
+
+      expect(text('.wa__lead')).toBe(
+        'Vincula tu número para que el asistente sepa que eres tú cuando le escribes por WhatsApp, aunque compartas el número con tu familia.',
+      );
+      expect(text('[data-state="unlinked"]')).toContain(
+        'Son dos toques: pedir el código y enviar un mensaje que ya va escrito.',
+      );
+      expect(text()).not.toContain('paciente');
+      expect(text()).not.toContain('historia clínica');
+      expect(action('link')?.textContent?.trim()).toBe('Vincular mi WhatsApp');
+    });
+
+    it('con la historia clínica encendida, dice que vinculando el número también la puede preguntar', async () => {
+      const { text } = await setup(of({ ...UNLINKED, ...CLINICAL }), 'patient');
+
+      expect(text('.wa__lead')).toBe(
+        'Vincula tu número para que el asistente te reconozca por WhatsApp y puedas preguntarle también por tu historia clínica.',
+      );
+    });
+
+    it('ya vinculado: dice qué le puede preguntar, y su historia clínica solo si está encendida', async () => {
+      const off = await setup(of(LINKED), 'patient');
+      expect(off.text('.wa__lead')).toBe(
+        'El asistente te reconoce por WhatsApp: pregúntale por tus citas y tus pagos.',
+      );
+      expect(off.action('unlink')?.textContent?.trim()).toBe('Desvincular');
+      TestBed.resetTestingModule();
+
+      const on = await setup(of({ ...LINKED, ...CLINICAL }), 'patient');
+      expect(on.text('.wa__lead')).toBe(
+        'El asistente te reconoce por WhatsApp: pregúntale por tus citas, tus pagos y tu historia clínica.',
+      );
+    });
+
+    it('vincular funciona igual que para el doctor: código, mensaje ya escrito y pasa solo a «Vinculado»', async () => {
+      const { root, service, action, click, tick, text, notice } = await setup(
+        of(UNLINKED),
+        'patient',
+      );
+
+      await click(action('link'));
+
+      expect(text('.wa__code')).toBe('VINCULAR 123456');
+      expect(root.querySelector<HTMLAnchorElement>('.wa__primary')?.href).toBe(
+        'https://wa.me/59157744250?text=VINCULAR%20123456',
+      );
+      service.getStatus.mockReturnValue(of(LINKED));
+      await tick();
+
+      expect(text('[data-state="linked"]')).toContain('Vinculado: •••• 4567');
+      expect(notice()).toBe('Listo: tu WhatsApp quedó vinculado.');
+      expect(text('.wa__lead')).toContain('El asistente te reconoce por WhatsApp');
     });
   });
 
