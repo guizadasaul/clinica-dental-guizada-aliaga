@@ -87,6 +87,72 @@ describe('FacturaBoExchangeRateProvider', () => {
     nowSpy.mockRestore();
   });
 
+  it('no espera sin tope a un servicio colgado: la consulta lleva su límite de tiempo', async () => {
+    fetchSpy.mockResolvedValue(fakeResponse(VALID_BODY));
+
+    await provider.getUsdToBob();
+
+    const [, options] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    expect(options.signal?.aborted).toBe(false);
+  });
+
+  it('si el servicio no contesta a tiempo, sigue con el último valor conocido', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(fakeResponse(VALID_BODY))
+      .mockRejectedValueOnce(
+        new DOMException('The operation was aborted', 'TimeoutError'),
+      );
+    const nowSpy = jest.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(1_000_000);
+    await provider.getUsdToBob();
+    nowSpy.mockReturnValue(1_000_000 + 7 * 60 * 60 * 1000);
+
+    const result = await provider.getUsdToBob();
+
+    expect(result).toMatchObject({ rate: 11.66, stale: true });
+  });
+
+  it('tras un fallo no vuelve a preguntar enseguida: cada lectura del catálogo esperaría de nuevo', async () => {
+    fetchSpy.mockRejectedValue(new Error('network down'));
+    const nowSpy = jest.spyOn(Date, 'now');
+    nowSpy.mockReturnValue(1_000_000);
+
+    await provider.getUsdToBob();
+    nowSpy.mockReturnValue(1_000_000 + 10_000);
+    const soon = await provider.getUsdToBob();
+
+    expect(soon).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Pasado ese rato vuelve a intentar, y si ya contesta queda el valor fresco.
+    fetchSpy.mockResolvedValue(fakeResponse(VALID_BODY));
+    nowSpy.mockReturnValue(1_000_000 + 31_000);
+    const later = await provider.getUsdToBob();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(later).toMatchObject({ rate: 11.66, stale: false });
+  });
+
+  it('varias lecturas a la vez comparten una sola consulta', async () => {
+    fetchSpy.mockResolvedValue(fakeResponse(VALID_BODY));
+
+    const results = await Promise.all([
+      provider.getUsdToBob(),
+      provider.getUsdToBob(),
+      provider.getUsdToBob(),
+    ]);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(results.map((result) => result?.rate)).toEqual([
+      11.66, 11.66, 11.66,
+    ]);
+
+    // Terminada esa, una consulta posterior es otra (aquí ya sale del caché).
+    await provider.getUsdToBob();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('returns null when there is no cache and the fetch fails', async () => {
     fetchSpy.mockRejectedValue(new Error('network down'));
 
