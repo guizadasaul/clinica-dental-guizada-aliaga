@@ -100,7 +100,7 @@ function requestedDay(date: string | undefined, now: Date): string | null {
 export class ContactMyDoctorTool implements ChatTool<ContactMyDoctorArgsDto> {
   readonly name = 'contact_my_doctor';
   readonly description =
-    'Cambiar o cancelar una cita, o pedir una nueva: deja el botón para escribirle a su doctor por WhatsApp y termina el turno. date: el día de esa cita, o el que quiere; time: la hora que quiere (solo request).';
+    'Llámala apenas pida cambiar o cancelar una cita, o una nueva, sin preguntarle antes el día ni la hora: deja el botón para escribirle a su doctor por WhatsApp y termina el turno. Solo si ya los dijo: date, el día de esa cita o el que quiere; time, la hora que quiere (solo request).';
   readonly parameters: JsonSchema = {
     type: 'object',
     properties: {

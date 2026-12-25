@@ -163,6 +163,71 @@ describe('admin_panel_link: el link a la pantalla donde el administrador hace el
     );
   });
 
+  describe('por WhatsApp con solo el número de su perfil', () => {
+    const LINK_IT =
+      'Para consultarlo por WhatsApp, vincula este número desde "Mi perfil" de tu panel.';
+
+    it.each<[AdminScreen, string]>([
+      ['reports', '/dashboard'],
+      ['doctors', '/dashboard/doctores'],
+      ['comments', '/dashboard/comentarios'],
+      ['receipts', '/dashboard/recibos'],
+    ])(
+      '%s: por ahí no ve esos datos, así que suma cómo consultarlos y el link a «Mi perfil»',
+      async (screen, path) => {
+        const result = await run(screen, WHATSAPP_PHONE);
+
+        expect(result.links.map((link) => link.url)).toEqual([
+          `http://localhost:4200${path}`,
+          'http://localhost:4200/dashboard/perfil',
+        ]);
+        expect(result.finalReply).toContain(LINK_IT);
+        expect(result.finalReply).toContain('Te dejo los links abajo.');
+        expect(result.finalReply).not.toContain('Te dejo el link abajo.');
+        expect(result.data).toEqual({ answered: true });
+      },
+    );
+
+    it.each<AdminScreen>(['agenda', 'prices', 'profile'])(
+      '%s no lo suma: la agenda y los precios los responde igual, y «Mi perfil» ya lo dice',
+      async (screen) => {
+        const result = await run(screen, WHATSAPP_PHONE);
+
+        expect(result.links).toHaveLength(1);
+        expect(result.finalReply).not.toContain('vincula este número');
+        expect(result.finalReply).toContain('Te dejo el link abajo.');
+      },
+    );
+
+    it.each([
+      ['en su panel', WEB_SESSION],
+      ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+    ])('%s no se lo pide: ahí ya ve esos datos', async (_where, context) => {
+      for (const screen of ADMIN_SCREENS) {
+        const result = await run(screen, context);
+
+        expect(result.links).toHaveLength(1);
+        expect(result.finalReply).not.toContain('vincula este número');
+      }
+    });
+
+    it('lo dice en el idioma de la interfaz', async () => {
+      const en = await run('reports', { ...WHATSAPP_PHONE, locale: 'en' });
+      const pt = await run('doctors', { ...WHATSAPP_PHONE, locale: 'pt' });
+
+      expect(en.finalReply).toBe(
+        'The full reports, with their charts, are under "Home" in your panel. To ask me about it on WhatsApp, link this number from "My profile" in your panel. Here are the links below.',
+      );
+      expect(en.links.map((link) => link.label)).toEqual([
+        'See the reports',
+        'Open my profile',
+      ]);
+      expect(pt.finalReply).toContain(
+        'Para consultar pelo WhatsApp, vincule este número em "Meu perfil" do seu painel. Deixo os links abaixo.',
+      );
+    });
+  });
+
   it('responde en el idioma de la interfaz', async () => {
     const en = await run('prices', toolContext({ locale: 'en' }));
     const pt = await run('comments', toolContext({ locale: 'pt' }));

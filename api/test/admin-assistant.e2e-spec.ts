@@ -905,6 +905,22 @@ describe('Asistente del administrador: consultas, número vinculado y nadie más
       expect(turn.reply).toContain('"Mi perfil"');
       expect(turn.reply).toContain('/dashboard/perfil');
     });
+
+    // Lo que hizo el modelo real ante «¿cuánto se cobró este mes?»: eligió
+    // la pantalla de reportes en vez de "Mi perfil".
+    it('si el modelo elige otra pantalla para algo que por ahí no ve, el mensaje igual dice cómo vincular el número', async () => {
+      const turn = await onWhatsapp(PHONE.admin, PANEL_LINK, {
+        screen: 'reports',
+      });
+
+      expect(turn.llmCalls).toBe(1);
+      expect(turn.reply).toContain(
+        'Para consultarlo por WhatsApp, vincula este número desde "Mi perfil" de tu panel.',
+      );
+      expect(turn.reply).toContain('/dashboard/perfil');
+      // Ningún monto de la clínica viaja en ese mensaje.
+      expect(turn.reply).not.toMatch(/Bs\.?\s?\d/);
+    });
   });
 
   describe('vincular su WhatsApp desde "Mi perfil"', () => {

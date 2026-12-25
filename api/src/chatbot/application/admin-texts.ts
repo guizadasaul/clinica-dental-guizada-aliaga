@@ -26,6 +26,20 @@ const LINK_BELOW: Localized = {
   pt: 'Deixo o link abaixo.',
 };
 
+const LINKS_BELOW: Localized = {
+  es: 'Te dejo los links abajo.',
+  en: 'Here are the links below.',
+  pt: 'Deixo os links abaixo.',
+};
+
+// Por WhatsApp con solo el número de su perfil no ve esos datos: se le dice
+// cómo verlos, sea cual sea la pantalla que el modelo haya elegido.
+const LINK_YOUR_NUMBER: Localized = {
+  es: 'Para consultarlo por WhatsApp, vincula este número desde "Mi perfil" de tu panel.',
+  en: 'To ask me about it on WhatsApp, link this number from "My profile" in your panel.',
+  pt: 'Para consultar pelo WhatsApp, vincule este número em "Meu perfil" do seu painel.',
+};
+
 const IN_PANEL: Record<AdminScreen, Localized> = {
   reports: {
     es: 'Los reportes completos, con sus gráficos, están en "Inicio" de tu panel.',
@@ -66,8 +80,17 @@ const IN_PANEL: Record<AdminScreen, Localized> = {
   },
 };
 
-/** Dónde se hace eso en el panel, con el aviso de que el link va debajo. */
-export function adminInPanel(screen: AdminScreen, locale: ChatLocale): string {
+/**
+ * Dónde se hace eso en el panel, con el aviso de que el link va debajo. Con
+ * `linkYourNumber` suma cómo consultarlo por WhatsApp: vincular el número.
+ */
+export function adminInPanel(
+  screen: AdminScreen,
+  locale: ChatLocale,
+  linkYourNumber = false,
+): string {
   const pick = (text: Localized) => text[locale] ?? text.es;
-  return `${pick(IN_PANEL[screen])} ${pick(LINK_BELOW)}`;
+  return linkYourNumber
+    ? `${pick(IN_PANEL[screen])} ${pick(LINK_YOUR_NUMBER)} ${pick(LINKS_BELOW)}`
+    : `${pick(IN_PANEL[screen])} ${pick(LINK_BELOW)}`;
 }

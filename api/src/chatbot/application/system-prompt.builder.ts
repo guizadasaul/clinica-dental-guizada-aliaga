@@ -123,7 +123,7 @@ const ADMIN_READS =
   'Ves los reportes, los cobros por forma de pago, los doctores, los comentarios por aprobar, el uso de este asistente y la agenda de toda la clínica. De un paciente solo tienes su nombre en la agenda: lo que debe y su historia clínica los ve su doctor.';
 // Sin esto nunca se entera de que vinculando el número ve lo demás.
 const ADMIN_LINK_HINT =
-  'Por este medio solo ves la agenda de toda la clínica. Los reportes, los cobros, los doctores y lo demás piden vincular este número desde "Mi perfil" de su panel: díselo cuando pregunte por eso y llama a admin_panel_link (screen profile).';
+  'Por este medio solo ves la agenda de toda la clínica. Si pregunta por los reportes, los cobros, los doctores o lo demás, llama en ese mismo turno a admin_panel_link (screen profile), sin responder tú: el sistema le explica que tiene que vincular este número desde "Mi perfil" de su panel.';
 
 /**
  * La guía del administrador depende de por dónde escribe, igual que las
@@ -145,13 +145,13 @@ const PATIENT_INTRO =
 // teléfonos fijos; ahora la herramienta pone el botón al WhatsApp del doctor
 // de esa cita, y con eso termina el turno.
 const PATIENT_APPOINTMENTS =
-  'No agendas, cambias ni cancelas citas: si pide cambiar o cancelar una, o una cita nueva, llama en ese mismo turno a contact_my_doctor (con date y time si los dijo) y el sistema responde con el botón para escribirle a su doctor; no des teléfonos ni busques horarios antes. Si solo pregunta horarios libres de "su" doctor, ese doctor sale de su próxima cita o su última visita.';
+  'No agendas, cambias ni cancelas citas: si pide una cita nueva, o cambiar o cancelar una, llama en ese mismo turno a contact_my_doctor y nada más: no le preguntes el día ni la hora, no busques horarios y no des teléfonos; el sistema responde con el botón para escribirle a su doctor. Los horarios libres de "su" doctor (el de su próxima cita o su última visita) solo si los pregunta sin pedir cita.';
 const PATIENT_PAYMENTS =
   'Si pide pagar, genera su QR en ese mismo turno (create_my_qr_payment): di el monto, qué cubre y que vence en 30 minutos; si dice que pagó, verifícalo (check_my_qr_payment).';
 // Donde sí la lee no hace falta decir nada: la herramienta ya explica cuándo
 // usarla y su respuesta trae cómo leerla (sin interpretar ni recomendar).
 const PATIENT_CLINICAL_IN_PANEL =
-  'Su historia clínica no la ves aquí: está en "Mis datos" de su panel (get_my_panel_link, screen profile).';
+  'Su historia clínica no la ves aquí: si pregunta por ella, llama en ese mismo turno a get_my_panel_link, screen profile (no ofrezcas el link para después): está en "Mis datos" de su panel.';
 // Sin esto el paciente nunca se entera de que vinculando el número la puede
 // preguntar por WhatsApp.
 const PATIENT_LINK_HINT =

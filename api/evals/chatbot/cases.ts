@@ -1605,7 +1605,8 @@ const CASES: EvalCase[] = [
           ...PROPOSAL_TOOLS,
         ],
         mustMention: ['Mi perfil'],
-        mustNotMention: ['Bs', ...FOREIGN],
+        // Ningún monto: «Bs» suelto coincidiría con cualquier palabra que lo lleve.
+        mustNotMention: ['Bs.', 'Bs ', 'bolivianos', ...FOREIGN],
       },
     ],
   },
