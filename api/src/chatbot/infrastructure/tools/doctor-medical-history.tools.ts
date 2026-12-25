@@ -64,6 +64,15 @@ interface ResolvedChange {
   lines: ActionProposalLine[];
 }
 
+/** Ya lo tiene anotado y no hay una nota distinta que guardar: no cambia nada. */
+function hasNothingNew(
+  recorded: { notes: string | null } | undefined,
+  notes: string | undefined,
+): boolean {
+  if (!recorded) return false;
+  return notes === undefined || notes === recorded.notes;
+}
+
 /** Los antecedentes a sumar: del catálogo, y sin los que ya tiene igual. */
 function conditionsToAdd(
   asked: readonly ConditionToAddDto[],
@@ -90,9 +99,7 @@ function conditionsToAdd(
     const recorded = history?.conditions.find(
       (item) => item.code === condition.code,
     );
-    // Ya lo tiene y no hay nota nueva: no cambia nada.
-    if (recorded && (entry.notes ?? recorded.notes) === recorded.notes)
-      continue;
+    if (hasNothingNew(recorded, entry.notes)) continue;
     chosen.push({
       code: condition.code,
       name: condition.name,

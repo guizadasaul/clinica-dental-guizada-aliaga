@@ -202,6 +202,10 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
     process.env['THROTTLE_CHAT_PUBLIC_PER_HOUR'] = '1000';
     process.env['THROTTLE_CHAT_ACTIONS_PER_MINUTE'] = '1000';
     process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+    // El CI corre en una máquina compartida: con la base lenta, una consulta
+    // puede pasar los 5 s de producción sin que haya nada roto. El tope de
+    // las herramientas se prueba en chatbot-resilience.
+    process.env['CHAT_TOOL_TIMEOUT_MS'] = '20000';
 
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
