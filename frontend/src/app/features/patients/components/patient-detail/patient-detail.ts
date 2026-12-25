@@ -54,8 +54,8 @@ type NextState = { status: 'loading' } | { status: 'ready'; next: PatientAppoint
  * La ficha de un paciente (/dashboard/pacientes/:id): lo que el doctor hace
  * con él, en un solo lugar. Arriba, llamar o escribirle, su próxima cita y
  * cuánto debe; después, las acciones (registrar tratamiento, agendar, cobrar,
- * presupuesto) y, debajo, sus radiografías, sus pagos, sus tratamientos y la
- * historia clínica.
+ * presupuesto) y, debajo, su historia clínica a la vista, sus radiografías, sus
+ * pagos y sus tratamientos.
  * Antes cada cosa era una pantalla suelta sin el nombre del paciente.
  */
 @Component({
@@ -101,9 +101,8 @@ export class PatientDetailComponent implements HasUnsavedChanges {
   protected readonly patient = computed(() => this.current().patient!);
   protected readonly patientId = computed(() => this.patient().id);
   protected readonly name = computed(() => recordName(this.current()));
-  /** El teléfono de la ficha; cambia aquí mismo, sin volver a pedirla. */
-  protected readonly phone = linkedSignal(() => recordPhone(this.current()));
-  protected readonly phoneShared = linkedSignal(() => this.patient().phoneShared ?? false);
+  protected readonly phone = computed(() => recordPhone(this.current()));
+  protected readonly phoneShared = computed(() => this.patient().phoneShared ?? false);
   protected readonly email = computed(() => this.current().email);
   /** Sin diagnóstico no se registran tratamientos ni se arma presupuesto (CLI-189). */
   protected readonly hasDiagnosis = computed(() => this.current().dentalExamsCount > 0);
@@ -199,9 +198,13 @@ export class PatientDetailComponent implements HasUnsavedChanges {
     return this.xrays()?.hasUnsavedChanges() ?? false;
   }
 
+  /** El teléfono nuevo se ve arriba y en la historia clínica, sin volver a pedir la ficha. */
   protected onPhoneSaved(updated: Patient): void {
-    this.phone.set(updated.phone);
-    this.phoneShared.set(updated.phoneShared ?? false);
+    this.current.update((record) => ({
+      ...record,
+      phone: updated.phone,
+      patient: { ...record.patient!, ...updated },
+    }));
   }
 
   protected backToList(): void {

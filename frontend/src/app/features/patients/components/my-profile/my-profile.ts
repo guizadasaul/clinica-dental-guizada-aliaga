@@ -21,6 +21,7 @@ import {
   examToothColorMap,
   examToothNames,
 } from '../../../../shared/utils/odontogram-paint.util';
+import { formatPhone } from '../../../../shared/validation/phone.validator';
 import { CLINIC_TIME_ZONE } from '../../../../shared/utils/clinic-date.util';
 
 const HYGIENE_HABITS: { key: keyof HygieneHabits; label: string }[] = [
@@ -134,7 +135,6 @@ export class MyProfileComponent {
     return r?.clinicalExam ? DATE_ONLY.format(new Date(r.clinicalExam.examDate)) : null;
   });
 
-
   protected readonly personalFacts = computed<FactView[]>(() => {
     const p = this.record()?.patient;
     return p ? personalFacts(p) : [];
@@ -197,15 +197,14 @@ function personalFacts(p: Patient): FactView[] {
   );
   add('Lugar de nacimiento', p.birthPlace);
   add('Sexo', p.sex ? (SEX_LABELS[p.sex] ?? p.sex) : null);
-  add('Teléfono', p.phone);
-  add('Correo', p.email);
+  // Su teléfono y su correo están arriba, en sus datos de contacto: ahí se cambian.
   add('Ocupación', p.occupation);
   add('Dirección', [p.address, p.zona, p.ciudad].filter(Boolean).join(', '));
   const emergency = [p.emergencyContactFirstName, p.emergencyContactLastName].filter(Boolean).join(' ');
   add(
     'Contacto de emergencia',
     emergency
-      ? [emergency, p.emergencyContactRelationship ? `(${p.emergencyContactRelationship})` : null, p.emergencyContactPhone]
+      ? [emergency, p.emergencyContactRelationship ? `(${p.emergencyContactRelationship})` : null, formatPhone(p.emergencyContactPhone)]
           .filter(Boolean)
           .join(' ')
       : null,

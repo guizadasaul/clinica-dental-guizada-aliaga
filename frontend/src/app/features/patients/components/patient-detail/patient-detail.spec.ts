@@ -159,6 +159,9 @@ describe('PatientDetailComponent (la ficha)', () => {
 
     expect(phone.shared()).toBe(false);
     expect(root.querySelector('.ficha__pill')?.getAttribute('href')).toBe('tel:+59170099887');
+    // La historia clínica, a la vista más abajo, dice el mismo número.
+    const clinical = fixture.debugElement.query(By.directive(ClinicalRecordStub)).componentInstance as ClinicalRecordStub;
+    expect(clinical.patient().phone).toBe('+59170099887');
   });
 
   describe('próxima cita', () => {
@@ -239,13 +242,25 @@ describe('PatientDetailComponent (la ficha)', () => {
     expect(setup().root.textContent).not.toContain('Enviar registro');
   });
 
-  it('los pagos, el historial y la historia clínica son de este paciente; la historia va plegada', () => {
-    const { fixture, root } = setup();
+  it('los pagos, el historial y la historia clínica son de este paciente', () => {
+    const { fixture } = setup();
 
     expect((fixture.debugElement.query(By.directive(HistoryStub)).componentInstance as HistoryStub).embedded()).toBe(true);
     const clinical = fixture.debugElement.query(By.directive(ClinicalRecordStub)).componentInstance as ClinicalRecordStub;
     expect(clinical.patient()).toBe(PATIENT);
-    expect(root.querySelector<HTMLDetailsElement>('details.ficha__record')?.open).toBe(false);
+  });
+
+  it('la historia clínica es lo primero y está a la vista, sin nada que abrir', () => {
+    const { root } = setup();
+
+    expect(root.querySelector('details')).toBeNull();
+    const sections = [...root.querySelectorAll('.ficha__section')];
+    expect(sections[0].querySelector('h2')?.textContent).toBe('Historia clínica');
+    // Cambiar el diagnóstico está junto al examen que cambia.
+    expect([...sections[0].querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      '/dashboard/pacientes/patient-1/diagnostico?modo=nuevo',
+      '/dashboard/pacientes/patient-1/diagnostico?modo=corregir',
+    ]);
   });
 
   it('las radiografías: la abierta sale de la URL, y salir con una sin guardar avisa', () => {
