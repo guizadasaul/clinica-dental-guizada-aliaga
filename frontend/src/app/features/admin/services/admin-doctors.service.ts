@@ -6,6 +6,7 @@ import type { AdminDoctorDetail, AdminDoctorSummary, CreateDoctorResult } from '
 import type { CreateDoctorRequest, UpdateDoctorRequest } from '../models/admin-doctor.request';
 import type { InviteChannel } from '../../patient-invites/services/patient-invites.service';
 import type { CreateInviteResponse } from '../../patient-invites/models/invite.model';
+import type { WhatsappAssistantStatus } from '../../settings/models/whatsapp-assistant.model';
 
 @Injectable({ providedIn: 'root' })
 export class AdminDoctorsService {
@@ -40,5 +41,15 @@ export class AdminDoctorsService {
 
   deactivate(id: string): Observable<AdminDoctorDetail> {
     return this.http.patch<AdminDoctorDetail>(`${this.base}/${id}/deactivate`, {});
+  }
+
+  /** El asistente por WhatsApp de ese doctor: si lo tiene activado y qué número vinculó. */
+  getWhatsappAssistant(id: string): Observable<WhatsappAssistantStatus> {
+    return this.http.get<WhatsappAssistantStatus>(`${this.base}/${id}/whatsapp-assistant`);
+  }
+
+  /** Al desactivarlo el doctor pierde el número vinculado. */
+  setWhatsappAssistant(id: string, enabled: boolean): Observable<WhatsappAssistantStatus> {
+    return this.http.patch<WhatsappAssistantStatus>(`${this.base}/${id}/whatsapp-assistant`, { enabled });
   }
 }

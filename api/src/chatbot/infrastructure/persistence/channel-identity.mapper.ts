@@ -14,6 +14,7 @@ export class ChannelIdentityMapper {
       externalId: record.external_id,
       verifiedAt: record.verified_at,
       revokedAt: record.revoked_at,
+      lastUsedAt: record.last_used_at,
     };
   }
 }

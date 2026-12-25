@@ -1,0 +1,43 @@
+<section class="wa" aria-labelledby="doctor-whatsapp">
+  <h2 id="doctor-whatsapp" class="wa__title">Asistente por WhatsApp</h2>
+
+  @if (loadFailed()) {
+    <div class="wa__failure" role="alert">
+      <p>No pudimos cargar el asistente por WhatsApp de este doctor.</p>
+      <button type="button" class="wa__button" data-action="retry" (click)="retry()">
+        Reintentar
+      </button>
+    </div>
+  } @else if (status(); as s) {
+    <p class="wa__state" [attr.data-state]="s.enabled ? 'on' : 'off'">
+      <strong>{{ s.enabled ? 'Activado.' : 'Desactivado.' }}</strong>
+      {{ detail() }}
+    </p>
+    <p class="wa__text">
+      @if (s.enabled) {
+        Si lo desactivas, el asistente deja de responderle por WhatsApp y pierde el número
+        vinculado. En su panel lo sigue usando.
+      } @else {
+        Si lo activas, tendrá que vincular su WhatsApp de nuevo desde «Mi perfil».
+      }
+    </p>
+    <button
+      type="button"
+      class="wa__button"
+      data-action="toggle"
+      [disabled]="busy()"
+      (click)="toggle()"
+    >
+      @if (s.enabled) {
+        {{ busy() ? 'Desactivando...' : 'Desactivar el asistente por WhatsApp' }}
+      } @else {
+        {{ busy() ? 'Activando...' : 'Activar el asistente por WhatsApp' }}
+      }
+    </button>
+    @if (error(); as message) {
+      <p class="wa__error" role="alert">{{ message }}</p>
+    }
+  } @else {
+    <p class="wa__muted">Cargando...</p>
+  }
+</section>

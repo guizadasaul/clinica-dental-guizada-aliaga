@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { ChatRepository } from '../domain/ChatRepository';
 import type { ChannelIdentityRepository } from '../domain/ChannelIdentity';
+import type { ChannelLinkingService } from './channel-linking.service';
 import type { ChatActionsService } from './chat-actions.service';
 import { ChatRetentionScheduler } from './chat-retention.scheduler';
 
@@ -11,10 +12,12 @@ describe('ChatRetentionScheduler', () => {
   const deleteInactiveSince = jest.fn();
   const purgeLinkDataBefore = jest.fn();
   const purgeActions = jest.fn();
+  const revokeIdle = jest.fn();
   const scheduler = new ChatRetentionScheduler(
     { deleteInactiveSince } as unknown as ChatRepository,
     { purgeLinkDataBefore } as unknown as ChannelIdentityRepository,
     { purge: purgeActions } as unknown as ChatActionsService,
+    { revokeIdle } as unknown as ChannelLinkingService,
   );
   let logSpy: jest.SpyInstance;
 
@@ -24,6 +27,7 @@ describe('ChatRetentionScheduler', () => {
     deleteInactiveSince.mockReset();
     purgeLinkDataBefore.mockReset().mockResolvedValue(0);
     purgeActions.mockReset().mockResolvedValue(0);
+    revokeIdle.mockReset().mockResolvedValue(0);
     logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
   });
 
@@ -63,6 +67,18 @@ describe('ChatRetentionScheduler', () => {
 
     expect(purgeActions).toHaveBeenCalledTimes(1);
     expect(purgeActions).toHaveBeenCalledWith(NOW);
+  });
+
+  it('revoca los números de WhatsApp vinculados que nadie usa, y lo deja en el registro', async () => {
+    deleteInactiveSince.mockResolvedValue(0);
+    revokeIdle.mockResolvedValue(2);
+
+    await expect(scheduler.purgeExpired(NOW)).resolves.toBe(0);
+
+    expect(revokeIdle).toHaveBeenCalledWith(NOW);
+    expect(logSpy).toHaveBeenCalledWith(
+      'Vínculos de WhatsApp vencidos por falta de uso: 2',
+    );
   });
 
   it('respeta CHAT_RETENTION_DAYS', async () => {

@@ -23,6 +23,7 @@ import { GuideLinkComponent } from '../../../guide/components/guide-link/guide-l
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
 import { DoctorCardComponent, type DoctorCardState } from '../doctor-card/doctor-card';
 import { DoctorRowsComponent } from '../doctor-rows/doctor-rows';
+import { WhatsappAssistantSectionComponent } from '../whatsapp-assistant-section/whatsapp-assistant-section';
 
 /**
  * `?editar=horario`: el horario llega abierto. El Inicio lo usa en «Cargar mi
@@ -51,7 +52,8 @@ function scrollToStart(element: HTMLElement | null): void {
 
 /**
  * «Mi perfil» del doctor: quién es, sus datos en filas que se editan en el
- * lugar (`app-doctor-rows`, PATCH /doctors/me) y la app en este dispositivo.
+ * lugar (`app-doctor-rows`, PATCH /doctors/me), el asistente por WhatsApp y la
+ * app en este dispositivo.
  * El correo no se edita (es su acceso) y tampoco si es reservable: eso es del
  * administrador.
  */
@@ -59,7 +61,13 @@ function scrollToStart(element: HTMLElement | null): void {
   selector: 'app-doctor-profile',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DoctorCardComponent, DoctorRowsComponent, PwaDeviceSectionComponent, GuideLinkComponent],
+  imports: [
+    DoctorCardComponent,
+    DoctorRowsComponent,
+    WhatsappAssistantSectionComponent,
+    PwaDeviceSectionComponent,
+    GuideLinkComponent,
+  ],
   templateUrl: './doctor-profile.html',
   styleUrl: '../profile-page.scss',
 })

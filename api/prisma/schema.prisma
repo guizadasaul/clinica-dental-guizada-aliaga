@@ -879,6 +879,8 @@ model users {
   is_active               Boolean                   @default(true)
   /// Cuándo vio la guía de primeros pasos (doctor y paciente). NULL = se le abre al entrar.
   guide_seen_at           DateTime?                 @db.Timestamptz(6)
+  /// El administrador puede desactivarle el asistente por WhatsApp. Es solo ese canal: en su panel lo sigue usando.
+  chat_whatsapp_enabled   Boolean                   @default(true)
   created_at              DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
   role                    UserRole                  @unique(map: "idx_one_admin_user", where: raw("(role = 'admin'::\"UserRole\")")) @default(patient)
@@ -1024,15 +1026,17 @@ model chat_actions {
 /// de users.phone. Un número activo (revoked_at null) pertenece a una sola
 /// cuenta: índice único parcial en la migración.
 model chat_channel_identities {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  user_id     String    @db.Uuid
-  channel     String    @db.VarChar(20)
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String    @db.Uuid
+  channel      String    @db.VarChar(20)
   /// E.164, ej. +59171234567
-  external_id String    @db.VarChar(20)
-  verified_at DateTime  @db.Timestamptz(6)
-  revoked_at  DateTime? @db.Timestamptz(6)
-  created_at  DateTime  @default(now()) @db.Timestamptz(6)
-  users       users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  external_id  String    @db.VarChar(20)
+  verified_at  DateTime  @db.Timestamptz(6)
+  revoked_at   DateTime? @db.Timestamptz(6)
+  /// Último mensaje recibido desde ese número. Un vínculo sin uso vence: las telefónicas reasignan los números.
+  last_used_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   /// Un solo número activo por persona y canal.
   @@unique([user_id, channel], map: "idx_chat_channel_identities_one_per_user", where: raw("(revoked_at IS NULL)"))

@@ -25,6 +25,7 @@ const appUser = new User(
 describe('ChannelLinkingController (CLI-100)', () => {
   const linking = {
     requestCode: jest.fn(),
+    whatsappStatus: jest.fn(),
     listLinks: jest.fn(),
     unlink: jest.fn(),
   };
@@ -50,13 +51,22 @@ describe('ChannelLinkingController (CLI-100)', () => {
     linking.requestCode.mockResolvedValue(issued);
 
     await expect(controller.requestWhatsappCode(appUser)).resolves.toBe(issued);
-    expect(linking.requestCode).toHaveBeenCalledWith('user-1', 'whatsapp');
+    // Va la cuenta entera: el servicio mira si el administrador se lo desactivó.
+    expect(linking.requestCode).toHaveBeenCalledWith(appUser, 'whatsapp');
 
     const limit = Reflect.getMetadata(
       `${THROTTLER_LIMIT}default`,
       Reflect.get(controller, 'requestWhatsappCode'),
     ) as () => number;
     expect(limit()).toBe(10);
+  });
+
+  it('dice si el usuario autenticado tiene el asistente por WhatsApp y qué número vinculó', async () => {
+    const status = { enabled: true, link: null };
+    linking.whatsappStatus.mockResolvedValue(status);
+
+    await expect(controller.whatsappStatus(appUser)).resolves.toBe(status);
+    expect(linking.whatsappStatus).toHaveBeenCalledWith(appUser);
   });
 
   it('lista y desvincula solo lo del usuario autenticado', async () => {

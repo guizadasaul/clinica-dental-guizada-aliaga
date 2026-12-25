@@ -152,6 +152,50 @@ export class PrismaChannelIdentityRepository implements ChannelIdentityRepositor
     return count > 0;
   }
 
+  async markUsed(id: string, now: Date): Promise<void> {
+    await this.prisma.chat_channel_identities.updateMany({
+      where: { id, revoked_at: null },
+      data: { last_used_at: now },
+    });
+  }
+
+  async revokeIdleSince(cutoff: Date, now: Date): Promise<number> {
+    const { count } = await this.prisma.chat_channel_identities.updateMany({
+      where: {
+        revoked_at: null,
+        OR: [
+          { last_used_at: { lt: cutoff } },
+          { last_used_at: null, verified_at: { lt: cutoff } },
+        ],
+      },
+      data: { revoked_at: now },
+    });
+    return count;
+  }
+
+  async setChannelAccess(
+    userId: string,
+    channel: LinkableChannel,
+    enabled: boolean,
+    now: Date,
+  ): Promise<void> {
+    await this.prisma.transaction(async (tx) => {
+      await tx.users.update({
+        where: { id: userId },
+        data: { chat_whatsapp_enabled: enabled, updated_at: now },
+      });
+      if (enabled) return;
+      await tx.chat_channel_identities.updateMany({
+        where: { user_id: userId, channel, revoked_at: null },
+        data: { revoked_at: now },
+      });
+      // Un código pedido antes de la baja ya no vincula nada.
+      await tx.chat_link_codes.deleteMany({
+        where: { user_id: userId, channel, used_at: null },
+      });
+    });
+  }
+
   async purgeLinkDataBefore(date: Date): Promise<number> {
     const [codes, attempts] = await Promise.all([
       this.prisma.chat_link_codes.deleteMany({

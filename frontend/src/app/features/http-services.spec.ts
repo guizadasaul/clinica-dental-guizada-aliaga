@@ -11,6 +11,7 @@ import { AppointmentsService } from './appointments/services/appointments.servic
 import { BookingService } from './booking/services/booking.service';
 import { AdminDoctorsService } from './admin/services/admin-doctors.service';
 import { DoctorProfileService } from './settings/services/doctor-profile.service';
+import { WhatsappAssistantService } from './settings/services/whatsapp-assistant.service';
 import { PasswordResetLinkService } from '../auth/application/password-reset-link.service';
 
 const API = 'http://localhost:2999';
@@ -35,6 +36,7 @@ function services() {
     booking: TestBed.inject(BookingService),
     admin: TestBed.inject(AdminDoctorsService),
     profile: TestBed.inject(DoctorProfileService),
+    whatsapp: TestBed.inject(WhatsappAssistantService),
     resetLinks: TestBed.inject(PasswordResetLinkService),
   };
 }
@@ -561,6 +563,38 @@ function cases(s: ReturnType<typeof services>): Case[] {
       method: 'PATCH',
       url: `${API}/admin/doctors/d1/reactivate`,
       body: {},
+    },
+    {
+      name: 'admin: asistente por WhatsApp de un doctor',
+      call: () => s.admin.getWhatsappAssistant('d1'),
+      method: 'GET',
+      url: `${API}/admin/doctors/d1/whatsapp-assistant`,
+    },
+    {
+      name: 'admin: desactivar el asistente por WhatsApp de un doctor',
+      call: () => s.admin.setWhatsappAssistant('d1', false),
+      method: 'PATCH',
+      url: `${API}/admin/doctors/d1/whatsapp-assistant`,
+      body: { enabled: false },
+    },
+    {
+      name: 'asistente por WhatsApp: mi estado',
+      call: () => s.whatsapp.getStatus(),
+      method: 'GET',
+      url: `${API}/chat/channel-links/whatsapp`,
+    },
+    {
+      name: 'asistente por WhatsApp: pedir el código para vincular',
+      call: () => s.whatsapp.requestCode(),
+      method: 'POST',
+      url: `${API}/chat/channel-links/whatsapp`,
+      body: {},
+    },
+    {
+      name: 'asistente por WhatsApp: desvincular mi número',
+      call: () => s.whatsapp.unlink('link-1'),
+      method: 'DELETE',
+      url: `${API}/chat/channel-links/link-1`,
     },
   ];
 }

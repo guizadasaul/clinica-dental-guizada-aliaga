@@ -67,6 +67,8 @@
         />
 
         @if (d.isActive) {
+          <app-admin-doctor-whatsapp [doctorId]="d.id" />
+
           <section class="file__access" aria-labelledby="doctor-access">
             <h2 id="doctor-access" class="file__access-title">Dar de baja</h2>
             <p class="file__access-text">

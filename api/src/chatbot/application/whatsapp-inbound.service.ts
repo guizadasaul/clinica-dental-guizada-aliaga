@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type { InboundWhatsappMessage } from '../domain/WhatsappInbound';
 import { WhatsappSender, WhatsappSendError } from '../domain/WhatsappSender';
 import type { WhatsappSender as IWhatsappSender } from '../domain/WhatsappSender';
@@ -38,6 +39,12 @@ export const WHATSAPP_REPLIES = {
     'Por ahora solo puedo leer mensajes de texto. Cuéntame por escrito en qué te ayudo y con gusto te respondo.',
   linked:
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tus citas, tus tratamientos y tu saldo.',
+  linkedDoctor:
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tu agenda, tus pacientes, sus tratamientos y sus pagos. Los cambios se hacen desde tu panel.',
+  linkedAdmin:
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por los reportes y la agenda de la clínica.',
+  disabled:
+    'El administrador de la clínica desactivó el asistente por WhatsApp para tu cuenta. Puedes seguir usándolo en la web de la clínica, con tu sesión iniciada.',
   linkFailed:
     'No pude vincular este número. Revisa el código en la web o pide uno nuevo (vence a los 10 minutos).',
   limit:
@@ -189,17 +196,18 @@ export class WhatsappInboundService {
     number,
     sender,
   }: ResolvedInboundMessage): Promise<WhatsappReply> {
-    if (message.type !== 'text' || !message.text) {
-      return textOnly(WHATSAPP_REPLIES.nonText);
-    }
-    const command = LINK_COMMAND.exec(message.text.trim());
+    const text = message.type === 'text' ? message.text : undefined;
+    const command = text ? LINK_COMMAND.exec(text.trim()) : null;
     if (command) {
-      const result = await this.linking.redeem('whatsapp', number, command[1]);
-      return textOnly(
-        result.status === 'linked'
-          ? WHATSAPP_REPLIES.linked
-          : WHATSAPP_REPLIES.linkFailed,
-      );
+      return textOnly(await this.redeemReply(number, command[1], sender));
+    }
+    // Con el asistente desactivado no se llama al modelo ni se le atiende
+    // como visitante: una sola respuesta, siempre la misma.
+    if (sender.match === 'disabled') {
+      return textOnly(WHATSAPP_REPLIES.disabled);
+    }
+    if (!text) {
+      return textOnly(WHATSAPP_REPLIES.nonText);
     }
 
     try {
@@ -208,7 +216,7 @@ export class WhatsappInboundService {
         actor,
         channel: 'whatsapp',
         assurance: assuranceOf(sender.match),
-        text: message.text,
+        text,
         requestId: message.messageId,
         ...(actor.kind === 'user'
           ? { resumeLatestSession: true }
@@ -225,6 +233,31 @@ export class WhatsappInboundService {
     } catch (error) {
       return textOnly(this.replyForError(error));
     }
+  }
+
+  /**
+   * Canjea el código y dice qué puede preguntar desde ahora, según quién
+   * quedó vinculado. Se vuelve a mirar el número ya vinculado: si a esa
+   * cuenta le desactivaron el asistente, se lo dice en vez de darle la
+   * bienvenida.
+   */
+  private async redeemReply(
+    number: string,
+    code: string,
+    sender: ChannelSender,
+  ): Promise<string> {
+    const result = await this.linking.redeem('whatsapp', number, code);
+    if (result.status !== 'linked') {
+      return sender.match === 'disabled'
+        ? WHATSAPP_REPLIES.disabled
+        : WHATSAPP_REPLIES.linkFailed;
+    }
+    const linked = await this.actors.fromChannelSender('whatsapp', number);
+    if (linked.match === 'disabled') return WHATSAPP_REPLIES.disabled;
+    const role = linked.actor.kind === 'user' ? linked.actor.role : null;
+    if (role === UserRole.ODONTOLOGIST) return WHATSAPP_REPLIES.linkedDoctor;
+    if (role === UserRole.ADMIN) return WHATSAPP_REPLIES.linkedAdmin;
+    return WHATSAPP_REPLIES.linked;
   }
 
   private replyForError(error: unknown): string {

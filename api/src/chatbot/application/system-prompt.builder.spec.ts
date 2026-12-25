@@ -241,6 +241,26 @@ describe('SystemPromptBuilder', () => {
       expect(prompt).not.toContain(PROPOSES);
     });
 
+    // Sin esto el doctor escucha «eso está en el panel» y nunca se entera
+    // de que vinculando el número lo ve por WhatsApp.
+    it('con el número del perfil sabe decirle cómo ver lo demás: vincular el número en Mi perfil', () => {
+      const prompt = builder.build(doctor, NOW, WHATSAPP_PHONE);
+
+      expect(prompt).toContain(
+        'tiene que vincular este número desde "Mi perfil" de su panel',
+      );
+      expect(prompt).toContain('get_panel_link (screen profile)');
+    });
+
+    it.each([
+      ['su panel', WEB_SESSION],
+      ['WhatsApp con el número ya vinculado', WHATSAPP_LINKED],
+    ])('en %s no le pide vincular nada', (_name, context) => {
+      expect(builder.build(doctor, NOW, context)).not.toContain(
+        'vincular este número',
+      );
+    });
+
     // En staging, con las acciones apagadas, «agéndala mañana a las 10» daba
     // respuestas improvisadas: buscaba horarios, pedía confirmar una cita que
     // no podía guardar o decía que la había agendado.
@@ -484,13 +504,16 @@ describe('SystemPromptBuilder', () => {
   //
   // Parte 2: cuando propone, la guía suma cobrar con QR, registrar un
   // tratamiento y cambiar el presupuesto. Medido 1450 → tope 1500.
+  //
+  // Parte 4: con el número del perfil la guía le dice cómo ver lo demás
+  // (vincular el número desde Mi perfil). Medido 1257: tope 1225 → 1275.
   it('la guía del doctor se mantiene compacta en cada canal', () => {
     const tokens = (context: typeof WEB_SESSION) =>
       builder.build(doctor, NOW, context).length / 4;
 
     expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1275);
     expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1275);
-    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1225);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1275);
 
     process.env['CHAT_ACTIONS_ENABLED'] = 'true';
     expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1500);
@@ -507,11 +530,11 @@ describe('SystemPromptBuilder', () => {
 
     expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1325);
     expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1325);
-    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1225);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1275);
 
     process.env['CHAT_ACTIONS_ENABLED'] = 'true';
     expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1600);
     expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1325);
-    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1225);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1275);
   });
 });
