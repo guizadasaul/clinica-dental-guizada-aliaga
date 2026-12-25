@@ -19,7 +19,9 @@
       <app-doctor-rows [profile]="p" [persist]="persist" (saved)="onSaved($event)" />
     }
 
-    <!-- Fuera del estado de carga: instalar la app y los avisos no dependen del perfil. -->
+    <!-- Fuera del estado de carga: el asistente por WhatsApp, instalar la app y los avisos no dependen del perfil. -->
+    <app-whatsapp-assistant-section />
+
     <app-pwa-device-section [role]="'odontologist'" />
 
     <app-guide-link />

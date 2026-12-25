@@ -1,5 +1,6 @@
 import { createHash, randomInt } from 'node:crypto';
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -7,8 +8,15 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { ChannelIdentityRepository } from '../domain/ChannelIdentity';
+import type { User } from '../../auth/domain/User';
+import {
+  ChannelIdentityRepository,
+  DEFAULT_LINK_MAX_IDLE_DAYS,
+  isIdleIdentity,
+  needsUsageMark,
+} from '../domain/ChannelIdentity';
 import type {
+  ChannelIdentity,
   ChannelIdentityRepository as IChannelIdentityRepository,
   LinkableChannel,
 } from '../domain/ChannelIdentity';
@@ -22,7 +30,15 @@ export const MAX_FAILED_ATTEMPTS_PER_HOUR = 5;
 export const LINK_COMMAND = 'VINCULAR';
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const MAX_CODE_GENERATION_TRIES = 5;
+
+/** Lo que el doctor lee si pide un código con el asistente desactivado. */
+export const WHATSAPP_ASSISTANT_DISABLED =
+  'El administrador desactivó el asistente por WhatsApp para tu cuenta';
+
+/** Lo que hace falta saber de una cuenta para vincularle un número. */
+export type LinkAccount = Pick<User, 'id' | 'chatWhatsappEnabled'>;
 
 export interface LinkCodeIssued {
   code: string;
@@ -48,6 +64,25 @@ export interface ChannelLinkView {
   /** Solo los últimos dígitos: "•••• 4567". */
   number: string;
   verifiedAt: Date;
+}
+
+/** El asistente por WhatsApp de una cuenta: si lo tiene activado y qué número vinculó. */
+export interface WhatsappAssistantStatus {
+  enabled: boolean;
+  link: ChannelLinkView | null;
+}
+
+function maxIdleDays(): number {
+  return readEnvInt('CHAT_LINK_MAX_IDLE_DAYS', DEFAULT_LINK_MAX_IDLE_DAYS);
+}
+
+function toView(identity: ChannelIdentity): ChannelLinkView {
+  return {
+    id: identity.id,
+    channel: identity.channel,
+    number: maskNumber(identity.externalId),
+    verifiedAt: identity.verifiedAt,
+  };
 }
 
 export function hashLinkCode(code: string): string {
@@ -82,10 +117,14 @@ export class ChannelLinkingService {
   ) {}
 
   async requestCode(
-    userId: string,
+    account: LinkAccount,
     channel: LinkableChannel,
     now: Date = new Date(),
   ): Promise<LinkCodeIssued> {
+    if (!account.chatWhatsappEnabled) {
+      throw new ForbiddenException(WHATSAPP_ASSISTANT_DISABLED);
+    }
+    const userId = account.id;
     const ttlMinutes = readEnvInt(
       'CHAT_LINK_CODE_TTL_MINUTES',
       DEFAULT_LINK_CODE_TTL_MINUTES,
@@ -155,14 +194,72 @@ export class ChannelLinkingService {
     return { status: 'linked', userId, previousUserId };
   }
 
-  async listLinks(userId: string): Promise<ChannelLinkView[]> {
+  /** Los vínculos que valen hoy: sin revocar y usados hace poco. */
+  async listLinks(
+    userId: string,
+    now: Date = new Date(),
+  ): Promise<ChannelLinkView[]> {
     const identities = await this.repo.findActiveForUser(userId);
-    return identities.map((identity) => ({
-      id: identity.id,
-      channel: identity.channel,
-      number: maskNumber(identity.externalId),
-      verifiedAt: identity.verifiedAt,
-    }));
+    return identities
+      .filter((identity) => !isIdleIdentity(identity, now, maxIdleDays()))
+      .map(toView);
+  }
+
+  /** Lo que muestra «Asistente por WhatsApp» en el perfil y en la ficha del doctor. */
+  async whatsappStatus(
+    account: LinkAccount,
+    now: Date = new Date(),
+  ): Promise<WhatsappAssistantStatus> {
+    const links = await this.listLinks(account.id, now);
+    return {
+      enabled: account.chatWhatsappEnabled,
+      link: links.find((link) => link.channel === 'whatsapp') ?? null,
+    };
+  }
+
+  /**
+   * El vínculo de un número, si todavía vale. Uno sin uso en mucho tiempo se
+   * revoca aquí mismo y ya no identifica a nadie; el que vale queda anotado
+   * como usado.
+   */
+  async usableIdentity(
+    channel: LinkableChannel,
+    externalId: string,
+    now: Date = new Date(),
+  ): Promise<ChannelIdentity | null> {
+    const identity = await this.repo.findActiveByExternalId(
+      channel,
+      externalId,
+    );
+    if (!identity) return null;
+    if (isIdleIdentity(identity, now, maxIdleDays())) {
+      await this.repo.revokeForUser(identity.id, identity.userId, now);
+      this.logger.log(
+        `chat.link vencido por falta de uso channel=${channel} number=${maskNumber(externalId)}`,
+      );
+      return null;
+    }
+    if (needsUsageMark(identity, now)) {
+      await this.repo.markUsed(identity.id, now);
+    }
+    return identity;
+  }
+
+  /** Pasada nocturna: los vínculos sin uso dejan de figurar como vinculados. */
+  revokeIdle(now: Date = new Date()): Promise<number> {
+    return this.repo.revokeIdleSince(
+      new Date(now.getTime() - maxIdleDays() * DAY_MS),
+      now,
+    );
+  }
+
+  /** Lo decide el administrador. Al desactivar se pierde el número vinculado. */
+  setWhatsappAccess(
+    userId: string,
+    enabled: boolean,
+    now: Date = new Date(),
+  ): Promise<void> {
+    return this.repo.setChannelAccess(userId, 'whatsapp', enabled, now);
   }
 
   /** 404 si no existe, ya estaba revocado o es de otro usuario. */

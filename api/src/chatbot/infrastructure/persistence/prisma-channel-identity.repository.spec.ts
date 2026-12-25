@@ -10,6 +10,7 @@ function identityRow(overrides: Record<string, unknown> = {}) {
     external_id: '+59171234567',
     verified_at: NOW,
     revoked_at: null,
+    last_used_at: null,
     created_at: NOW,
     ...overrides,
   };
@@ -35,7 +36,8 @@ describe('PrismaChannelIdentityRepository', () => {
     updateMany: jest.fn(),
     create: jest.fn(),
   };
-  const tx = { chat_link_codes, chat_channel_identities };
+  const users = { update: jest.fn() };
+  const tx = { chat_link_codes, chat_channel_identities, users };
   const transaction = jest.fn((fn: (client: unknown) => Promise<unknown>) =>
     fn(tx),
   );
@@ -166,6 +168,7 @@ describe('PrismaChannelIdentityRepository', () => {
           externalId: '+59171234567',
           verifiedAt: NOW,
           revokedAt: null,
+          lastUsedAt: null,
         },
         previousUserId: null,
       });
@@ -233,11 +236,74 @@ describe('PrismaChannelIdentityRepository', () => {
   });
 
   it('findActiveByExternalId mapea el vínculo encontrado', async () => {
-    chat_channel_identities.findFirst.mockResolvedValue(identityRow());
+    const used = new Date('2026-09-27T08:00:00Z');
+    chat_channel_identities.findFirst.mockResolvedValue(
+      identityRow({ last_used_at: used }),
+    );
 
     await expect(
       repo.findActiveByExternalId('whatsapp', '+59171234567'),
-    ).resolves.toMatchObject({ userId: 'user-1', externalId: '+59171234567' });
+    ).resolves.toMatchObject({
+      userId: 'user-1',
+      externalId: '+59171234567',
+      lastUsedAt: used,
+    });
+  });
+
+  it('markUsed anota el último mensaje solo en un vínculo sin revocar', async () => {
+    await repo.markUsed('link-1', NOW);
+
+    expect(chat_channel_identities.updateMany).toHaveBeenCalledWith({
+      where: { id: 'link-1', revoked_at: null },
+      data: { last_used_at: NOW },
+    });
+  });
+
+  it('revokeIdleSince revoca los que no se usan desde antes del corte; sin uso cuenta la fecha del vínculo', async () => {
+    const cutoff = new Date('2026-06-28T12:00:00Z');
+    chat_channel_identities.updateMany.mockResolvedValue({ count: 3 });
+
+    await expect(repo.revokeIdleSince(cutoff, NOW)).resolves.toBe(3);
+    expect(chat_channel_identities.updateMany).toHaveBeenCalledWith({
+      where: {
+        revoked_at: null,
+        OR: [
+          { last_used_at: { lt: cutoff } },
+          { last_used_at: null, verified_at: { lt: cutoff } },
+        ],
+      },
+      data: { revoked_at: NOW },
+    });
+  });
+
+  describe('setChannelAccess', () => {
+    it('al desactivar, en una transacción, apaga el permiso, revoca su número y borra sus códigos sin usar', async () => {
+      await repo.setChannelAccess('user-1', 'whatsapp', false, NOW);
+
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(users.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { chat_whatsapp_enabled: false, updated_at: NOW },
+      });
+      expect(chat_channel_identities.updateMany).toHaveBeenCalledWith({
+        where: { user_id: 'user-1', channel: 'whatsapp', revoked_at: null },
+        data: { revoked_at: NOW },
+      });
+      expect(chat_link_codes.deleteMany).toHaveBeenCalledWith({
+        where: { user_id: 'user-1', channel: 'whatsapp', used_at: null },
+      });
+    });
+
+    it('al activar solo enciende el permiso: no vincula ni borra nada', async () => {
+      await repo.setChannelAccess('user-1', 'whatsapp', true, NOW);
+
+      expect(users.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { chat_whatsapp_enabled: true, updated_at: NOW },
+      });
+      expect(chat_channel_identities.updateMany).not.toHaveBeenCalled();
+      expect(chat_link_codes.deleteMany).not.toHaveBeenCalled();
+    });
   });
 
   it('revokeForUser solo revoca un vínculo activo del propio usuario', async () => {

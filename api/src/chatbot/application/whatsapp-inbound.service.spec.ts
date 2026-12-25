@@ -31,6 +31,16 @@ const DOCTOR = {
   patientId: null,
 };
 
+const ADMIN = {
+  kind: 'user' as const,
+  userId: 'u-admin',
+  role: UserRole.ADMIN,
+  patientId: null,
+};
+
+/** Quien tiene el asistente por WhatsApp desactivado por el administrador. */
+const DISABLED = { actor: { kind: 'anonymous' as const }, match: 'disabled' };
+
 function message(
   overrides: Partial<InboundWhatsappMessage> = {},
 ): InboundWhatsappMessage {
@@ -327,6 +337,55 @@ describe('WhatsappInboundService (CLI-101)', () => {
     });
   });
 
+  describe('asistente desactivado por el administrador', () => {
+    beforeEach(() => {
+      fromChannelSender.mockResolvedValue(DISABLED);
+    });
+
+    it('responde siempre lo mismo, sin llamar al agente ni atenderlo como visitante', async () => {
+      await service.process(message({ text: '¿qué pacientes tengo hoy?' }));
+
+      expect(handleMessage).not.toHaveBeenCalled();
+      expect(sendText).toHaveBeenCalledTimes(1);
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+      expect(sendImage).not.toHaveBeenCalled();
+    });
+
+    it('una imagen recibe la misma respuesta, no la de "solo texto"', async () => {
+      await service.process(message({ type: 'image', text: null }));
+
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+    });
+
+    it('queda en la auditoría como "disabled", sin rol', async () => {
+      await service.process(message());
+
+      const [line] = logSpy.mock.calls[0] as [string];
+      expect(JSON.parse(line)).toMatchObject({
+        event: 'whatsapp.inbound',
+        match: 'disabled',
+        role: 'anonymous',
+      });
+    });
+
+    it('un código que no sirve también recibe esa respuesta, no "pide uno nuevo"', async () => {
+      redeem.mockResolvedValue({ status: 'invalid_code' });
+
+      await service.process(message({ text: 'VINCULAR 123456' }));
+
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+    });
+  });
+
   describe('comando VINCULAR (CLI-100)', () => {
     it.each(['VINCULAR 123456', '  vincular   123456 '])(
       '%p canjea el código desde este número',
@@ -351,6 +410,59 @@ describe('WhatsappInboundService (CLI-101)', () => {
         );
       },
     );
+
+    it.each([
+      ['un doctor', DOCTOR, WHATSAPP_REPLIES.linkedDoctor],
+      ['el administrador', ADMIN, WHATSAPP_REPLIES.linkedAdmin],
+      ['un paciente', PATIENT, WHATSAPP_REPLIES.linked],
+    ])(
+      'al vincular, a %s le dice qué puede preguntar desde ahora',
+      async (_name, actor, reply) => {
+        redeem.mockResolvedValue({
+          status: 'linked',
+          userId: actor.userId,
+          previousUserId: null,
+        });
+        // Antes del canje el número no era de nadie; después es de la cuenta.
+        fromChannelSender
+          .mockResolvedValueOnce({
+            actor: { kind: 'anonymous' },
+            match: 'unknown',
+          })
+          .mockResolvedValueOnce({ actor, match: 'linked' });
+
+        await service.process(message({ text: 'VINCULAR 123456' }));
+
+        expect(sendText).toHaveBeenCalledWith('+59171234567', reply);
+      },
+    );
+
+    it('al doctor le avisa que por WhatsApp solo consulta', () => {
+      expect(WHATSAPP_REPLIES.linkedDoctor).toContain(
+        'Los cambios se hacen desde tu panel',
+      );
+    });
+
+    it('si la cuenta del código tiene el asistente desactivado, no le da la bienvenida', async () => {
+      redeem.mockResolvedValue({
+        status: 'linked',
+        userId: 'u-doc',
+        previousUserId: null,
+      });
+      fromChannelSender
+        .mockResolvedValueOnce({
+          actor: { kind: 'anonymous' },
+          match: 'unknown',
+        })
+        .mockResolvedValueOnce(DISABLED);
+
+      await service.process(message({ text: 'VINCULAR 123456' }));
+
+      expect(sendText).toHaveBeenCalledWith(
+        '+59171234567',
+        WHATSAPP_REPLIES.disabled,
+      );
+    });
 
     it.each(['invalid_code', 'rate_limited'])(
       'si falla (%s) responde genérico, sin decir por qué',

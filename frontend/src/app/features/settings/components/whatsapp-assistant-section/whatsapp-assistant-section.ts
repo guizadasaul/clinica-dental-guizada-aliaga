@@ -1,0 +1,234 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+import type {
+  WhatsappAssistantStatus,
+  WhatsappLink,
+  WhatsappLinkCode,
+} from '../../models/whatsapp-assistant.model';
+import { WhatsappAssistantService } from '../../services/whatsapp-assistant.service';
+
+/** Qué se ve en la sección, de a una cosa por vez. */
+type View = 'loading' | 'failed' | 'disabled' | 'unlinked' | 'code' | 'expired' | 'linked';
+
+/** Mientras hay un código a la vista se pregunta cada tanto si ya llegó el mensaje. */
+export const LINK_CHECK_MS = 4000;
+
+const TOO_MANY_REQUESTS = 429;
+const FORBIDDEN = 403;
+
+const CODE_FAILED = 'No pudimos generar el código. Inténtalo de nuevo.';
+const CODE_LIMIT = 'Pediste muchos códigos seguidos. Espera unos minutos e inténtalo de nuevo.';
+const UNLINK_FAILED = 'No pudimos desvincular el número. Inténtalo de nuevo.';
+const LINKED_NOW = 'Listo: tu WhatsApp quedó vinculado.';
+
+const TIME = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', hour12: false });
+const DAY = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', year: 'numeric' });
+
+function statusOf(error: unknown): number | null {
+  return error instanceof HttpErrorResponse ? error.status : null;
+}
+
+/**
+ * «Asistente por WhatsApp» en «Mi perfil» del doctor. Con el número vinculado
+ * el asistente le responde por WhatsApp sobre cualquier paciente (solo
+ * consulta: los cambios se hacen en el panel). Vincular son dos toques: pedir
+ * el código y enviar el mensaje que ya va escrito; la sección pasa sola a
+ * «Vinculado» cuando el mensaje llega. Si el administrador se lo desactivó,
+ * lo dice y no ofrece nada.
+ */
+@Component({
+  selector: 'app-whatsapp-assistant-section',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './whatsapp-assistant-section.html',
+  styleUrl: './whatsapp-assistant-section.scss',
+})
+export class WhatsappAssistantSectionComponent implements OnInit {
+  private readonly service = inject(WhatsappAssistantService);
+
+  private readonly status = signal<WhatsappAssistantStatus | null>(null);
+  private readonly loadFailed = signal(false);
+  private readonly expired = signal(false);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private checking = false;
+
+  /** El código a la vista mientras se espera el mensaje. */
+  protected readonly code = signal<WhatsappLinkCode | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
+  /** Lo último que pasó, para quien no ve la pantalla. */
+  protected readonly notice = signal('');
+
+  protected readonly view = computed<View>(() => {
+    const status = this.status();
+    if (!status) {
+      return this.loadFailed() ? 'failed' : 'loading';
+    }
+    if (!status.enabled) {
+      return 'disabled';
+    }
+    if (status.link) {
+      return 'linked';
+    }
+    if (this.code()) {
+      return 'code';
+    }
+    return this.expired() ? 'expired' : 'unlinked';
+  });
+
+  protected readonly link = computed<WhatsappLink | null>(() => this.status()?.link ?? null);
+  protected readonly linkedSince = computed(() => {
+    const link = this.link();
+    return link ? DAY.format(new Date(link.verifiedAt)) : '';
+  });
+  protected readonly expiresAt = computed(() => {
+    const code = this.code();
+    return code ? TIME.format(new Date(code.expiresAt)) : '';
+  });
+  /** Abre WhatsApp en el chat del asistente, con el mensaje ya escrito. */
+  protected readonly whatsappUrl = computed(() => {
+    const code = this.code();
+    if (!code) {
+      return '';
+    }
+    const number = code.sendTo.replace(/\D/g, '');
+    return `https://wa.me/${number}?text=${encodeURIComponent(code.command)}`;
+  });
+
+  constructor() {
+    const onVisible = () => {
+      // Vuelve de WhatsApp: se comprueba enseguida, sin esperar al reloj.
+      if (document.visibilityState === 'visible') {
+        void this.checkArrival();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    inject(DestroyRef).onDestroy(() => {
+      document.removeEventListener('visibilitychange', onVisible);
+      this.stopWatching();
+    });
+  }
+
+  ngOnInit(): void {
+    void this.load();
+  }
+
+  protected retry(): void {
+    void this.load();
+  }
+
+  protected async startLinking(): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set(null);
+    this.notice.set('');
+    try {
+      const code = await firstValueFrom(this.service.requestCode());
+      this.expired.set(false);
+      this.code.set(code);
+      this.watch();
+    } catch (err) {
+      await this.onCodeError(err);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected cancelLinking(): void {
+    this.stopWatching();
+    this.code.set(null);
+    this.expired.set(false);
+    this.error.set(null);
+  }
+
+  protected async unlink(): Promise<void> {
+    const link = this.link();
+    if (!link || this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(this.service.unlink(link.id));
+      this.status.update((status) => (status ? { ...status, link: null } : status));
+      this.notice.set(`Desvinculaste el número ${link.number}.`);
+    } catch {
+      this.error.set(UNLINK_FAILED);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async load(): Promise<void> {
+    this.loadFailed.set(false);
+    try {
+      this.status.set(await firstValueFrom(this.service.getStatus()));
+    } catch {
+      this.loadFailed.set(true);
+    }
+  }
+
+  /** Un 403 es que el administrador lo desactivó mientras tanto: la sección lo muestra. */
+  private async onCodeError(err: unknown): Promise<void> {
+    const status = statusOf(err);
+    if (status === FORBIDDEN) {
+      await this.load();
+      return;
+    }
+    this.error.set(status === TOO_MANY_REQUESTS ? CODE_LIMIT : CODE_FAILED);
+  }
+
+  private watch(): void {
+    this.stopWatching();
+    this.timer = setInterval(() => void this.checkArrival(), LINK_CHECK_MS);
+  }
+
+  private stopWatching(): void {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  /** ¿Ya llegó el mensaje? Si el código venció sin que llegara, deja de preguntar. */
+  private async checkArrival(): Promise<void> {
+    const code = this.code();
+    if (!code || this.checking) {
+      return;
+    }
+    this.checking = true;
+    try {
+      const status = await firstValueFrom(this.service.getStatus());
+      if (this.code() !== code) {
+        return;
+      }
+      if (status.link || !status.enabled) {
+        this.stopWatching();
+        this.code.set(null);
+        this.status.set(status);
+        this.notice.set(status.link ? LINKED_NOW : '');
+        return;
+      }
+    } catch {
+      // Sin conexión un momento: se vuelve a preguntar en la próxima vuelta.
+    } finally {
+      this.checking = false;
+    }
+    if (this.code() === code && Date.now() >= new Date(code.expiresAt).getTime()) {
+      this.stopWatching();
+      this.code.set(null);
+      this.expired.set(true);
+    }
+  }
+}

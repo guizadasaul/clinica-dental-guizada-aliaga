@@ -23,6 +23,8 @@ async function setup(extra: Partial<AdminDoctorDetail> = {}) {
     update: vi.fn((_id: string, changes: object) => of({ ...saved, ...changes })),
     deactivate: vi.fn().mockReturnValue(of({ ...saved, isActive: false, isBookable: false })),
     reactivate: vi.fn().mockReturnValue(of({ ...saved, isActive: true })),
+    getWhatsappAssistant: vi.fn().mockReturnValue(of({ enabled: true, link: null })),
+    setWhatsappAssistant: vi.fn((_id: string, enabled: boolean) => of({ enabled, link: null })),
   };
   const patients = { getAll: vi.fn().mockReturnValue(of([])) };
   TestBed.configureTestingModule({
@@ -167,6 +169,22 @@ describe('AdminDoctorFileComponent', () => {
 
     expect(TestBed.inject(ToastService).current()?.message).toBe('Doctor habilitado de nuevo.');
     expect(root.querySelector('[data-toggle="email"]')).not.toBeNull();
+  });
+
+  it('el asistente por WhatsApp va encima de «Dar de baja», y solo con el doctor habilitado', async () => {
+    const { root, service } = await setup();
+
+    const titles = [...root.querySelectorAll('h2')].map((h2) => h2.textContent?.trim());
+    expect(titles.indexOf('Asistente por WhatsApp')).toBeGreaterThanOrEqual(0);
+    expect(titles.indexOf('Asistente por WhatsApp')).toBeLessThan(titles.indexOf('Dar de baja'));
+    expect(service.getWhatsappAssistant).toHaveBeenCalledWith('doctor-1');
+  });
+
+  it('a un doctor dado de baja no se le ofrece el asistente por WhatsApp', async () => {
+    const { root, service } = await setup({ isActive: false, isBookable: false });
+
+    expect(root.querySelector('app-admin-doctor-whatsapp')).toBeNull();
+    expect(service.getWhatsappAssistant).not.toHaveBeenCalled();
   });
 
   it('la pestaña «Pacientes» lista los suyos, solo para mirar', async () => {

@@ -138,6 +138,9 @@ const DOCTOR_CLINICAL_READS =
   'También su historia clínica (get_patient_clinical_record): di lo que está registrado, tal cual, sin interpretarlo ni recomendar nada.';
 const DOCTOR_CLINICAL_PROPOSALS =
   '- También con tarjeta: sus antecedentes médicos (propose_medical_history_update), su diagnóstico por pieza (propose_diagnosis_update), sus datos de contacto (propose_patient_update) y la invitación para que cree su cuenta (propose_patient_invite). Manda solo lo que cambia: lo demás queda como está.';
+// Sin esto el doctor nunca se entera de que vinculando el número ve lo demás.
+const DOCTOR_LINK_HINT =
+  'Para ver por aquí a cualquier paciente, con sus tratamientos y pagos, tiene que vincular este número desde "Mi perfil" de su panel: díselo cuando pregunte por eso y llama a get_panel_link (screen profile).';
 const DOCTOR_PANEL_LINK =
   'llama a get_panel_link y el sistema agrega el link a esa pantalla';
 // Donde solo consulta, un pedido de cambio en la agenda tiene una sola
@@ -167,7 +170,7 @@ function doctorGuide(
 ): string {
   if (!assuranceAtLeast(context.assurance, 'linked')) {
     return [
-      `${DOCTOR_INTRO} Por este medio solo ves su agenda, sus pacientes asignados y sus números; lo demás está en el panel.`,
+      `${DOCTOR_INTRO} Por este medio solo ves su agenda, sus pacientes asignados y sus números; lo demás está en el panel. ${DOCTOR_LINK_HINT}`,
       doctorReadOnly(DOCTOR_PANEL_ALWAYS),
     ].join('\n');
   }

@@ -19,6 +19,7 @@ export class UserMapper {
       record.updated_at,
       record.phone_shared,
       record.guide_seen_at,
+      record.chat_whatsapp_enabled,
     );
   }
 
