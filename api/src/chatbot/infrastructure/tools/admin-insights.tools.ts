@@ -6,7 +6,7 @@ import type { ChatActor } from '../../domain/ChatActor.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
 import {
-  isAdmin,
+  seesClinic,
   NOT_ADMIN,
   round2,
   validRange,
@@ -62,7 +62,7 @@ export class GetPendingCommentsTool implements ChatTool<object> {
     _args: object,
     context?: ToolContext,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return NOT_ADMIN;
+    if (!seesClinic(actor)) return NOT_ADMIN;
     const pending = await this.testimonialsService.findPending();
     const oldest = pending
       .map((comment) => comment.createdAt.getTime())
@@ -73,6 +73,7 @@ export class GetPendingCommentsTool implements ChatTool<object> {
         waitingSince: pending.length > 0 ? clinicDate(new Date(oldest)) : null,
         note: 'Son comentarios que dejaron los pacientes y no se publican hasta que los apruebes. Lo que dice cada uno se lee en "Comentarios" del panel: aquí solo está la cantidad.',
       },
+      actor,
       context,
       (locale) => [adminPanelLinks.comments(locale)],
     );
@@ -116,7 +117,7 @@ export class GetAssistantUsageTool implements ChatTool<AssistantUsageArgsDto> {
     actor: ChatActor,
     args: AssistantUsageArgsDto,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return NOT_ADMIN;
+    if (!seesClinic(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to, MAX_USAGE_DAYS)) {
       return INVALID_USAGE_RANGE;
     }

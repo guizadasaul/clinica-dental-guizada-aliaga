@@ -145,6 +145,14 @@ const ACTION_SUGGESTIONS: readonly Suggestion[] = [
 ];
 
 /**
+ * Para el doctor con permiso de administrador en el asistente: lo de la
+ * clínica entera que más se mira. Se envía tal cual.
+ */
+const CLINIC_SUGGESTIONS: readonly Suggestion[] = [
+  { key: 'chatbot.suggestions.clinicCollectedMonth' },
+];
+
+/**
  * Lo que más pide un paciente. Se envían tal cual: ninguna necesita más
  * datos. «Cambiar una cita» no la cambia: le deja el botón para escribirle a
  * su doctor.
@@ -274,6 +282,8 @@ export class ChatWidgetComponent {
   protected readonly canSend = computed(() => this.draft().trim().length > 0 && !this.sending());
   /** El servidor dice si el asistente puede proponer acciones (agendar, cancelar...). */
   private readonly actionsEnabled = signal(false);
+  /** El servidor dice si el doctor tiene el permiso de administrador en el asistente. */
+  private readonly adminAccess = signal(false);
   private actionsRequested = false;
 
   /**
@@ -324,10 +334,17 @@ export class ChatWidgetComponent {
     if (!this.isDoctor()) {
       return [];
     }
-    return this.actionsEnabled()
-      ? [...DOCTOR_SUGGESTIONS, ...ACTION_SUGGESTIONS]
-      : DOCTOR_SUGGESTIONS;
+    return [
+      ...DOCTOR_SUGGESTIONS,
+      ...(this.adminAccess() ? CLINIC_SUGGESTIONS : []),
+      ...(this.actionsEnabled() ? ACTION_SUGGESTIONS : []),
+    ];
   });
+
+  /** La línea que se suma a la bienvenida del doctor con permiso de administrador. */
+  protected readonly welcomeExtraKey = computed(() =>
+    this.isDoctor() && this.adminAccess() ? 'chatbot.welcome.clinicAccess' : null,
+  );
 
   /** Una tarjeta está esperando al servidor: borrar la conversación ahora la dejaría sin resultado. */
   protected readonly actionBusy = computed(() =>
@@ -658,6 +675,7 @@ export class ChatWidgetComponent {
     try {
       const state = await firstValueFrom(this.chatbot.actionsState());
       this.actionsEnabled.set(state.enabled);
+      this.adminAccess.set(state.adminAccess === true);
       this.restorePending(state.pending);
     } catch {
       // Sin esto el asistente sigue sirviendo para consultar: no hay nada que avisar.

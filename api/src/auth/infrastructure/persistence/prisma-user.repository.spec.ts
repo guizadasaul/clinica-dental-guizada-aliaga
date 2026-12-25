@@ -560,7 +560,48 @@ describe('PrismaUserRepository', () => {
     });
   });
 
+  describe('setChatAdminAccess (permiso de administrador en el asistente)', () => {
+    it('lo da solo a un odontólogo activo', async () => {
+      prismaMock.users.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(repo.setChatAdminAccess(USER_ID, true)).resolves.toBe(true);
+      expect(prismaMock.users.updateMany).toHaveBeenCalledWith({
+        where: { id: USER_ID, role: 'odontologist', is_active: true },
+        data: { chat_admin_access: true, updated_at: expect.any(Date) as Date },
+      });
+    });
+
+    it('lo quita aunque el doctor esté dado de baja', async () => {
+      prismaMock.users.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(repo.setChatAdminAccess(USER_ID, false)).resolves.toBe(true);
+      expect(prismaMock.users.updateMany).toHaveBeenCalledWith({
+        where: { id: USER_ID, role: 'odontologist' },
+        data: {
+          chat_admin_access: false,
+          updated_at: expect.any(Date) as Date,
+        },
+      });
+    });
+
+    it('devuelve false si esa fila no lo admite (otro rol, o de baja)', async () => {
+      prismaMock.users.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(repo.setChatAdminAccess(USER_ID, true)).resolves.toBe(false);
+    });
+  });
+
   describe('findById', () => {
+    it('lee el permiso de administrador en el asistente', async () => {
+      prismaMock.users.findUnique.mockResolvedValue(
+        fakeUserRecord({ role: 'odontologist', chat_admin_access: true }),
+      );
+
+      await expect(repo.findById(USER_ID)).resolves.toMatchObject({
+        chatAdminAccess: true,
+      });
+    });
+
     it('busca por users.id y mapea el usuario', async () => {
       prismaMock.users.findUnique.mockResolvedValue(fakeUserRecord());
 

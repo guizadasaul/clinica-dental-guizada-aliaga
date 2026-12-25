@@ -63,6 +63,19 @@ export class PrismaUserRepository implements UserRepository {
     });
   }
 
+  async setChatAdminAccess(userId: string, enabled: boolean): Promise<boolean> {
+    const { count } = await this.prisma.users.updateMany({
+      where: {
+        id: userId,
+        role: UserRole.ODONTOLOGIST,
+        // Se puede quitar a un doctor dado de baja; darlo, solo a uno activo.
+        ...(enabled ? { is_active: true } : {}),
+      },
+      data: { chat_admin_access: enabled, updated_at: new Date() },
+    });
+    return count === 1;
+  }
+
   async findByEmail(email: string): Promise<User | null> {
     const record = await this.prisma.users.findFirst({
       // Solo cuentas activas: el correo de un paciente eliminado (CLI-184) se

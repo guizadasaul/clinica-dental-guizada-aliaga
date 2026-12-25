@@ -235,6 +235,9 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
           data: {
             is_active: false,
             phone_shared: false,
+            // Pierde el permiso de administrador en el asistente: si lo
+            // vuelven a habilitar, no lo recupera solo.
+            chat_admin_access: false,
             updated_at: new Date(),
           },
         }),

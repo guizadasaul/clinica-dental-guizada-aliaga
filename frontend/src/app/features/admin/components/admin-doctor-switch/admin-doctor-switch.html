@@ -1,0 +1,33 @@
+@let c = config();
+<section class="switch" [attr.aria-labelledby]="c.headingId">
+  <h2 [id]="c.headingId" class="switch__title">{{ c.title }}</h2>
+
+  @if (loadFailed()) {
+    <div class="switch__failure" role="alert">
+      <p>{{ c.loadFailed }}</p>
+      <button type="button" class="switch__button" data-action="retry" (click)="retry()">
+        Reintentar
+      </button>
+    </div>
+  } @else if (status(); as s) {
+    <p class="switch__state" [attr.data-state]="s.enabled ? 'on' : 'off'">
+      <strong>{{ c.word(s) }}</strong>
+      {{ c.detail(s) }}
+    </p>
+    <p class="switch__text">{{ c.consequence(s) }}</p>
+    <button
+      type="button"
+      class="switch__button"
+      data-action="toggle"
+      [disabled]="busy()"
+      (click)="toggle()"
+    >
+      {{ c.action(s, busy()) }}
+    </button>
+    @if (error(); as message) {
+      <p class="switch__error" role="alert">{{ message }}</p>
+    }
+  } @else {
+    <p class="switch__muted">Cargando...</p>
+  }
+</section>

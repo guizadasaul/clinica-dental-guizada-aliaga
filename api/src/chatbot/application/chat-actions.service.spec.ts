@@ -838,6 +838,16 @@ describe('ChatActionsService', () => {
       });
     });
 
+    it('a un doctor con permiso de administrador se lo dice, para que el chat le ofrezca lo de la clínica', async () => {
+      await expect(
+        service.state(appUser({ chatAdminAccess: true })),
+      ).resolves.toEqual({ enabled: true, pending: [], adminAccess: true });
+    });
+
+    it('sin el permiso el dato no viaja', async () => {
+      expect(await service.state(doctor)).not.toHaveProperty('adminAccess');
+    });
+
     it.each([
       ['un paciente', appUser({ role: UserRole.PATIENT })],
       ['un administrador', appUser({ role: UserRole.ADMIN })],

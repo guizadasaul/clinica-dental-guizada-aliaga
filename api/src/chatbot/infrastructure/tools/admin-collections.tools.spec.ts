@@ -49,6 +49,15 @@ function report(overrides: Partial<CollectionsReport> = {}): CollectionsReport {
   };
 }
 
+/** Un doctor al que el administrador le dio su permiso en el asistente. */
+const delegate: ChatActor = {
+  kind: 'user',
+  userId: 'doctor-1',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+  adminAccess: true,
+};
+
 describe('get_clinic_collections: los cobros en detalle, sin pacientes', () => {
   const reportsService = { getCollectionsReport: jest.fn() };
   const numbering = { get: jest.fn() };
@@ -77,6 +86,14 @@ describe('get_clinic_collections: los cobros en detalle, sin pacientes', () => {
       patientId: null,
     },
     { kind: 'user', userId: 'p1', role: UserRole.PATIENT, patientId: 'p1' },
+    // La marca del permiso solo vale en un doctor.
+    {
+      kind: 'user',
+      userId: 'p2',
+      role: UserRole.PATIENT,
+      patientId: 'p2',
+      adminAccess: true,
+    },
   ])(
     'no consulta nada para quien no es el administrador (%p), además de la matriz',
     async (actor) => {
@@ -275,6 +292,19 @@ describe('get_clinic_collections: los cobros en detalle, sin pacientes', () => {
     });
   });
 
+  it('un doctor con el permiso de administrador recibe lo mismo, sin el botón a los reportes', async () => {
+    const onWeb = await tool().execute(delegate, DECEMBER, WEB_SESSION);
+
+    expect(onWeb).not.toBeInstanceOf(ToolOutputWithLinks);
+    expect(onWeb).not.toHaveProperty('buttons');
+    expect(onWeb).toEqual(
+      await tool().execute(admin, DECEMBER, WHATSAPP_LINKED),
+    );
+    expect(onWeb).toMatchObject({
+      totals: { payments: 6, collectedBob: 1850.5 },
+    });
+  });
+
   it('solo lee: no propone nada ni depende de un interruptor', () => {
     expect(isProposalTool('get_clinic_collections')).toBe(false);
     expect(toolFeatures('get_clinic_collections')).toEqual([]);
@@ -294,6 +324,22 @@ describe('get_clinic_collections: los cobros en detalle, sin pacientes', () => {
       await expect(
         validator.validate(tool().argsDto, { ...DECEMBER, doctorId: 'x' }),
       ).resolves.toEqual({ ok: false, fields: ['doctorId'] });
+    });
+
+    it('un doctorId null es «todos los doctores» y no llega al servicio', async () => {
+      expect(tool().parameters).toMatchObject({
+        properties: { doctorId: { type: ['string', 'null'], format: 'uuid' } },
+      });
+
+      const validation = await validator.validate(tool().argsDto, {
+        ...DECEMBER,
+        doctorId: null,
+      });
+
+      expect(validation).toMatchObject({ ok: true });
+      expect(
+        (validation as { value: { doctorId?: unknown } }).value.doctorId,
+      ).toBeUndefined();
     });
 
     it.each(['patientId', 'userId', 'role'])('no acepta %s', async (field) => {

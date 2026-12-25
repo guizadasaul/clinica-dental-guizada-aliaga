@@ -50,6 +50,7 @@ export class ChatAuditLogger {
         channel: turn.channel,
         actor: context.actor,
         role: context.role,
+        adminAccess: context.adminAccess,
         // La intención observable es qué tools eligió el modelo.
         intent: turn.tools.length > 0 ? 'tool' : 'no_tool',
         tools: turn.tools.map((tool) => ({
@@ -80,6 +81,7 @@ export class ChatAuditLogger {
         ts: new Date().toISOString(),
         actor: context.actor,
         role: context.role,
+        adminAccess: context.adminAccess,
         reason,
         tool,
       }),

@@ -39,6 +39,11 @@ const STAFF_LEAD = {
   admin:
     'Pregúntale por la agenda, los cobros y los reportes de la clínica desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.',
 } as const;
+/** El doctor con el permiso de administrador en el asistente: lo suyo y lo de la clínica. */
+const DOCTOR_ADMIN_LEAD =
+  'Pregúntale por tu agenda, tus pacientes y sus pagos, y también por los reportes y los cobros de la clínica, desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.';
+const DOCTOR_ADMIN_UNLINKED_NOTE =
+  'Vincúlalo una vez para consultar a cualquier paciente y los reportes y los cobros de la clínica.';
 /**
  * Al paciente el asistente ya le responde con el número de su ficha. Vincular
  * le sirve si lo comparte con su familia o escribe desde otro y, donde está
@@ -121,9 +126,16 @@ export class WhatsappAssistantSectionComponent implements OnInit {
   });
 
   protected readonly link = computed<WhatsappLink | null>(() => this.status()?.link ?? null);
+  /** Un doctor al que el administrador le dio su permiso en el asistente. */
+  private readonly doctorWithAdminAccess = computed(
+    () => this.audience() === 'doctor' && this.status()?.adminAccess === true,
+  );
   /** Para qué sirve, según quién lo lee y si ya lo vinculó. */
   protected readonly lead = computed(() => {
     const audience = this.audience();
+    if (this.doctorWithAdminAccess()) {
+      return DOCTOR_ADMIN_LEAD;
+    }
     if (audience !== 'patient') {
       return STAFF_LEAD[audience];
     }
@@ -133,7 +145,9 @@ export class WhatsappAssistantSectionComponent implements OnInit {
     }
     return clinical ? PATIENT_LEAD.unlinkedClinical : PATIENT_LEAD.unlinked;
   });
-  protected readonly unlinkedNote = computed(() => UNLINKED_NOTE[this.audience()]);
+  protected readonly unlinkedNote = computed(() =>
+    this.doctorWithAdminAccess() ? DOCTOR_ADMIN_UNLINKED_NOTE : UNLINKED_NOTE[this.audience()],
+  );
   protected readonly linkedSince = computed(() => {
     const link = this.link();
     return link ? DAY.format(new Date(link.verifiedAt)) : '';

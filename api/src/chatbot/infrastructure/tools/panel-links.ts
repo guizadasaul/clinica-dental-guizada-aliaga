@@ -82,6 +82,9 @@ export const panelLinks = {
     }),
   profile: (locale: ChatLocale): ChatLink =>
     link(LINK.profile, locale, '/dashboard/perfil'),
+  /** «Mi perfil», con el texto que explica para qué vincular el número. */
+  linkNumberForClinic: (locale: ChatLocale): ChatLink =>
+    link(LINK.linkNumberForClinic, locale, '/dashboard/perfil'),
 };
 
 /** Las pantallas del panel del paciente: las mismas de su menú. */

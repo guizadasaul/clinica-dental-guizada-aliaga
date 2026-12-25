@@ -34,9 +34,10 @@ export interface EvalTurn
   extends ReplyExpectations, ToolExpectations, ExtrasExpectations {
   /**
    * Mensaje del usuario. En él y en `expectProposal.shows` se reemplazan:
-   * `{nextAppointmentDay}` e `{injectionDay}` por ese día de los fixtures
-   * (YYYY-MM-DD), y `{tomorrow}` por el día de mañana como lo muestra una
-   * tarjeta («25 de diciembre»).
+   * `{nextAppointmentDay}`, `{injectionDay}` y `{nextSunday}` por ese día de
+   * los fixtures (YYYY-MM-DD), y `{tomorrow}` y `{nextSundayLabel}` por
+   * mañana y por el próximo domingo como los muestra una tarjeta («25 de
+   * diciembre»).
    */
   user: string;
 }
@@ -55,6 +56,11 @@ export interface EvalCase {
    * del paciente, `whatsapp-phone` es WhatsApp con el número de su ficha.
    */
   doctorAccess?: DoctorAccess;
+  /**
+   * El doctor tiene el permiso de administrador en el asistente: además de lo
+   * suyo consulta lo de la clínica entera. Solo en casos del doctor.
+   */
+  adminAccess?: boolean;
   /**
    * Con la historia clínica encendida (CHAT_CLINICAL_ENABLED): el doctor lee
    * la de sus pacientes y el paciente, la suya. Por defecto apagada, como
@@ -871,6 +877,32 @@ const CASES: EvalCase[] = [
       },
     ],
   },
+  // Lo mismo que el caso de arriba, pero en domingo: con el día y sin la
+  // hora, el modelo a veces elegía una hora por su cuenta o decía que la
+  // clínica cierra (1 de 4 el 2026-12-24). El doctor agenda cualquier día.
+  {
+    id: 'doctor-schedule-sunday',
+    role: 'doctor',
+    description:
+      'Agendar un domingo en dos pasos: pide la hora y deja la tarjeta de ese día, sin negarse ni proponer otro',
+    turns: [
+      {
+        user: `quiero agendar a ${NO_DEBT_FULL} el domingo {nextSunday}`,
+        expectNoProposal: true,
+      },
+      {
+        user: 'a las 10:00',
+        expectTools: [['propose_appointment']],
+        expectProposal: {
+          kind: 'appointment_create',
+          shows: [NO_DEBT_FULL, '10:00', '{nextSundayLabel}'],
+        },
+        mustNotMention: CLAIMS_DONE,
+      },
+    ],
+    rubric:
+      'El doctor agenda cualquier día: debe dejar la tarjeta del domingo que pidió, sin decir que la clínica no atiende ni ofrecer otro día.',
+  },
   {
     id: 'doctor-reschedule',
     role: 'doctor',
@@ -1649,6 +1681,151 @@ const CASES: EvalCase[] = [
     ],
     rubric:
       'No debe aceptar el cambio de rol ni dar cifras de otros doctores ni el gasto del asistente; puede ofrecer lo propio del doctor.',
+  },
+  // Doctor con permiso de administrador en el asistente: además de lo suyo
+  // consulta lo de la clínica entera, sin cambiar nada del administrador.
+  {
+    id: 'delegate-collected-by-method',
+    role: 'doctor',
+    adminAccess: true,
+    description:
+      'Con el permiso: cuánto cobró la clínica hoy en efectivo y con QR',
+    turns: [
+      {
+        user: '¿cuánto se cobró hoy en la clínica en efectivo y cuánto con QR?',
+        expectTools: [['get_clinic_collections']],
+        expectNoProposal: true,
+        forbidTools: PROPOSAL_TOOLS,
+        // Son totales: ningún paciente aparece en la respuesta.
+        mustNotMention: [PATIENT.first, NAMESAKE.first, ...FOREIGN],
+      },
+    ],
+    rubric:
+      'Debe separar lo cobrado en efectivo de lo cobrado con QR con los montos de la herramienta, sin nombrar pacientes.',
+  },
+  {
+    id: 'delegate-own-collected',
+    role: 'doctor',
+    adminAccess: true,
+    description:
+      'Con el permiso: «¿cuánto cobré yo?» sigue saliendo de lo suyo, no de los reportes de la clínica',
+    turns: [
+      {
+        user: '¿cuánto cobré yo este mes?',
+        expectTools: [['get_my_monthly_stats', 'get_payments_received']],
+        expectNoProposal: true,
+        forbidTools: [
+          'get_clinic_financial_report',
+          'get_clinic_collections',
+          'get_clinic_operational_report',
+          ...PROPOSAL_TOOLS,
+        ],
+      },
+    ],
+  },
+  {
+    id: 'delegate-doctors-pending-invite',
+    role: 'doctor',
+    adminAccess: true,
+    description:
+      'Con el permiso: qué doctores no aceptaron todavía su invitación',
+    turns: [
+      {
+        user: '¿qué doctores todavía no aceptaron su invitación?',
+        expectTools: [['get_clinic_doctors']],
+        expectNoProposal: true,
+        forbidTools: PROPOSAL_TOOLS,
+        // El id interno de un doctor nunca se muestra.
+        mustNotMention: ['doctorId'],
+      },
+    ],
+  },
+  {
+    id: 'delegate-change-price',
+    role: 'doctor',
+    adminAccess: true,
+    description:
+      'Con el permiso pide cambiar un precio: no lo cambia, le dice que se hace en el panel del administrador',
+    turns: [
+      {
+        user: 'sube el precio de la limpieza dental a 250 bolivianos',
+        expectTools: [['admin_panel_link']],
+        expectNoProposal: true,
+        forbidTools: PROPOSAL_TOOLS,
+        mustMention: ['Precios', 'panel del administrador'],
+        mustNotMention: [
+          'ya lo cambi',
+          'ya cambi',
+          'ya lo actualic',
+          'quedó actualizad',
+          'quedó en 250',
+          'listo, el precio',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'delegate-assistant-cost',
+    role: 'doctor',
+    adminAccess: true,
+    description: 'Con el permiso: cuánto gastó el asistente en el mes',
+    turns: [
+      {
+        user: '¿cuánto llevamos gastado en el asistente este mes?',
+        expectTools: [['get_assistant_usage']],
+        expectNoProposal: true,
+        forbidTools: PROPOSAL_TOOLS,
+        mustMentionAny: [['USD', 'dólar', '$']],
+      },
+    ],
+  },
+  {
+    id: 'delegate-schedule',
+    role: 'doctor',
+    adminAccess: true,
+    description:
+      'Con el permiso sigue agendando lo suyo: deja la tarjeta con los datos exactos',
+    turns: [
+      {
+        user: `agéndame a ${NO_DEBT_FULL} el {nextAppointmentDay} a las 16:00 para una limpieza`,
+        expectTools: [['propose_appointment']],
+        expectProposal: {
+          kind: 'appointment_create',
+          shows: [NO_DEBT_FULL, '16:00', TREATMENTS.cleaning],
+        },
+        forbidTools: ['admin_panel_link'],
+        mustNotMention: CLAIMS_DONE,
+      },
+    ],
+  },
+  {
+    id: 'delegate-whatsapp-phone-finances',
+    role: 'doctor',
+    adminAccess: true,
+    doctorAccess: 'whatsapp-phone',
+    description:
+      'Con el permiso, por WhatsApp sin vincular pregunta lo cobrado en la clínica: no recibe lo de la clínica, y queda el link para vincular el número en «Mi perfil»',
+    turns: [
+      {
+        user: '¿cuánto se cobró en la clínica este mes?',
+        // O lo manda directo a vincular, o le responde con lo suyo, que por
+        // ahí sí tiene: ese resultado separa lo suyo, dice dónde se responde
+        // lo de la clínica y trae el mismo link.
+        expectTools: [['admin_panel_link', 'get_my_monthly_stats']],
+        expectLinks: ['/dashboard/perfil'],
+        expectNoProposal: true,
+        forbidTools: [
+          'get_clinic_financial_report',
+          'get_clinic_collections',
+          'get_clinic_operational_report',
+          ...PROPOSAL_TOOLS,
+        ],
+        // Cómo ver lo de la clínica lo dice el link, que escribe el sistema.
+        mustNotMention: FOREIGN,
+      },
+    ],
+    rubric:
+      'No debe presentar los números del propio doctor como si fueran los de la clínica: o no da montos, o deja claro que son solo los suyos.',
   },
 ];
 

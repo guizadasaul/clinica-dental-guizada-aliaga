@@ -512,6 +512,14 @@ export const LINK = {
   finances: l('Abrir Finanzas', 'Open Finances', 'Abrir Finanças'),
   receipts: l('Ver los recibos', 'See the receipts', 'Ver os recibos'),
   profile: l('Abrir mi perfil', 'Open my profile', 'Abrir meu perfil'),
+  // Para un doctor con permiso de administrador que escribe por WhatsApp sin
+  // el número vinculado: por ahí el link sale escrito al final del mensaje,
+  // así que su texto es la explicación.
+  linkNumberForClinic: l(
+    'Lo de la clínica entera te lo respondo con este número vinculado. Vincúlalo en "Mi perfil"',
+    'I answer about the whole clinic with this number linked. Link it in "My profile"',
+    'O que é da clínica inteira respondo com este número vinculado. Vincule em "Meu perfil"',
+  ),
   // Las pantallas del panel del paciente.
   myAppointments: l(
     'Ver mis citas',

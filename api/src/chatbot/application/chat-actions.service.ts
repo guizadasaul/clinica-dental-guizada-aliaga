@@ -70,6 +70,11 @@ export interface ChatActionsState {
   enabled: boolean;
   /** Las tarjetas que todavía puede confirmar: una recarga vacía la conversación. */
   pending: ActionProposalAttachment[];
+  /**
+   * Solo viene si el administrador le dio su permiso en el asistente: el
+   * chat le cuenta que también puede preguntar por la clínica entera.
+   */
+  adminAccess?: true;
 }
 
 /** Códigos que una herramienta de propuesta le devuelve al modelo cuando no puede proponer. */
@@ -275,6 +280,9 @@ export class ChatActionsService {
     return {
       enabled: isFeatureEnabled('actions'),
       pending: await this.listPending(user),
+      ...(user.role === UserRole.ODONTOLOGIST && user.chatAdminAccess
+        ? { adminAccess: true as const }
+        : {}),
     };
   }
 

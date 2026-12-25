@@ -6,7 +6,12 @@ import type { IPatientRepository } from '../../patients/domain/PatientRepository
 import { ActorResolver, assuranceOf } from './actor-resolver';
 import type { ChannelLinkingService } from './channel-linking.service';
 
-function user(role: UserRole, isActive = true, whatsapp = true): User {
+function user(
+  role: UserRole,
+  isActive = true,
+  whatsapp = true,
+  adminAccess = false,
+): User {
   const now = new Date('2026-09-24T12:00:00Z');
   return new User(
     'user-1',
@@ -22,6 +27,7 @@ function user(role: UserRole, isActive = true, whatsapp = true): User {
     false,
     null,
     whatsapp,
+    adminAccess,
   );
 }
 
@@ -81,6 +87,75 @@ describe('ActorResolver', () => {
       expect(findByUserId).not.toHaveBeenCalled();
     },
   );
+
+  describe('el permiso de administrador en el asistente', () => {
+    it('un doctor que lo tiene lo lleva en el actor', async () => {
+      await expect(
+        resolver.fromAppUser(user(UserRole.ODONTOLOGIST, true, true, true)),
+      ).resolves.toEqual({
+        kind: 'user',
+        userId: 'user-1',
+        role: UserRole.ODONTOLOGIST,
+        patientId: null,
+        adminAccess: true,
+      });
+    });
+
+    // La base no deja la marca en otro rol; si llegara, no vale.
+    it.each([UserRole.PATIENT, UserRole.ADMIN])(
+      'la marca en un %s no llega al actor',
+      async (role) => {
+        findByUserId.mockResolvedValue(null);
+
+        const actor = await resolver.fromAppUser(user(role, true, true, true));
+
+        expect(actor).not.toHaveProperty('adminAccess');
+      },
+    );
+
+    it('un doctor dado de baja con la marca recibe 403', async () => {
+      await expect(
+        resolver.fromAppUser(user(UserRole.ODONTOLOGIST, false, true, true)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('por WhatsApp lo lleva igual, con el número vinculado o con el del perfil', async () => {
+      const doctor = user(UserRole.ODONTOLOGIST, true, true, true);
+      findActiveByExternalId.mockResolvedValue({ userId: 'user-1' });
+      findById.mockResolvedValue(doctor);
+
+      const linked = await resolver.fromChannelSender(
+        'whatsapp',
+        '+59171234567',
+      );
+
+      expect(linked.match).toBe('linked');
+      expect(linked.actor).toMatchObject({ adminAccess: true });
+
+      findActiveByExternalId.mockResolvedValue(null);
+      findActiveByPhone.mockResolvedValue([doctor]);
+
+      const byPhone = await resolver.fromChannelSender(
+        'whatsapp',
+        '+59171234567',
+      );
+
+      // Con solo el número del perfil la matriz no le da lo de la clínica.
+      expect(byPhone.match).toBe('staff');
+      expect(byPhone.actor).toMatchObject({ adminAccess: true });
+    });
+
+    it('con el asistente por WhatsApp desactivado no se lo atiende', async () => {
+      findActiveByExternalId.mockResolvedValue({ userId: 'user-1' });
+      findById.mockResolvedValue(
+        user(UserRole.ODONTOLOGIST, true, false, true),
+      );
+
+      await expect(
+        resolver.fromChannelSender('whatsapp', '+59171234567'),
+      ).resolves.toEqual({ actor: { kind: 'anonymous' }, match: 'disabled' });
+    });
+  });
 
   it('un usuario desactivado recibe 403', async () => {
     await expect(

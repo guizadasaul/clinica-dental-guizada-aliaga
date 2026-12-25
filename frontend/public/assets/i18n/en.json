@@ -357,7 +357,8 @@
       "patient": "Hi! You can ask me about your appointments, your treatments and your balance, and pay by QR right here.",
       "doctor": "Hi! Ask me about your schedule, a patient (their treatments and payments), who owes you or today’s payments.",
       "doctorActions": "Hi! Ask me about your schedule, a patient (their treatments and payments), who owes you or today’s payments. I can also schedule or change appointments, charge by QR, record treatments and change quotes: nothing is saved until you confirm it.",
-      "admin": "Hi! Ask me about the clinic’s schedule, reports and payments, the doctors or how much this assistant is used. Here you only look things up: to change something I leave you the button to the screen."
+      "admin": "Hi! Ask me about the clinic’s schedule, reports and payments, the doctors or how much this assistant is used. Here you only look things up: to change something I leave you the button to the screen.",
+      "clinicAccess": "You can also ask me about the reports, payments and doctors of the whole clinic: that is look-up only."
     },
     "suggestions": {
       "label": "Shortcuts",
@@ -377,7 +378,8 @@
       "clinicToday": "Today’s appointments",
       "clinicCollected": "Collected this month",
       "clinicDoctors": "Doctors",
-      "assistantCost": "Assistant cost"
+      "assistantCost": "Assistant cost",
+      "clinicCollectedMonth": "Clinic payments this month"
     },
     "errors": {
       "limit": "You've reached the message limit for now. Please try again later.",

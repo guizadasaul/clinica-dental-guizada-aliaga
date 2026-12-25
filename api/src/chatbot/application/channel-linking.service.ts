@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { User } from '../../auth/domain/User';
+import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import {
   ChannelIdentityRepository,
   DEFAULT_LINK_MAX_IDLE_DAYS,
@@ -38,8 +39,12 @@ const MAX_CODE_GENERATION_TRIES = 5;
 export const WHATSAPP_ASSISTANT_DISABLED =
   'El administrador desactivó el asistente por WhatsApp para tu cuenta';
 
-/** Lo que hace falta saber de una cuenta para vincularle un número. */
-export type LinkAccount = Pick<User, 'id' | 'chatWhatsappEnabled'>;
+/**
+ * Lo que hace falta saber de una cuenta para vincularle un número. El rol y
+ * el permiso de administrador solo cambian lo que la pantalla le dice.
+ */
+export type LinkAccount = Pick<User, 'id' | 'chatWhatsappEnabled'> &
+  Partial<Pick<User, 'role' | 'chatAdminAccess'>>;
 
 export interface LinkCodeIssued {
   code: string;
@@ -76,6 +81,11 @@ export interface WhatsappAssistantStatus {
    * clínica (CHAT_CLINICAL_ENABLED). La pantalla lo dice solo si es cierto.
    */
   clinicalRecord: boolean;
+  /**
+   * Solo viene si es un doctor con el permiso de administrador: vinculando
+   * el número pregunta por ahí también lo de la clínica entera.
+   */
+  adminAccess?: true;
 }
 
 function maxIdleDays(): number {
@@ -221,6 +231,9 @@ export class ChannelLinkingService {
       enabled: account.chatWhatsappEnabled,
       link: links.find((link) => link.channel === 'whatsapp') ?? null,
       clinicalRecord: isFeatureEnabled('clinical'),
+      ...(account.role === UserRole.ODONTOLOGIST && account.chatAdminAccess
+        ? { adminAccess: true as const }
+        : {}),
     };
   }
 

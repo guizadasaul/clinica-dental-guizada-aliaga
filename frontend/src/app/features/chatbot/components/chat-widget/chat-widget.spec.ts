@@ -690,6 +690,72 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
       expect(bubbles()[0].textContent?.trim()).toBe('chatbot.welcome.doctorActions');
     });
 
+    describe('con el permiso de administrador en el asistente', () => {
+      const withAccess = (actions: boolean) => () =>
+        of<ChatActionsState>({ enabled: actions, pending: [], adminAccess: true });
+      const words = (text: string | null | undefined) => text?.replace(/\s+/g, ' ').trim();
+
+      it('la bienvenida suma una línea: también le pregunta por lo de la clínica', async () => {
+        const { openPanel, bubbles } = setup(DOCTOR, false, withAccess(false));
+        await openPanel();
+
+        expect(words(bubbles()[0].textContent)).toBe(
+          'chatbot.welcome.doctor chatbot.welcome.clinicAccess',
+        );
+      });
+
+      it('con las acciones encendidas la suma a la bienvenida que dice que puede agendar', async () => {
+        const { openPanel, bubbles } = setup(DOCTOR, false, withAccess(true));
+        await openPanel();
+
+        expect(words(bubbles()[0].textContent)).toBe(
+          'chatbot.welcome.doctorActions chatbot.welcome.clinicAccess',
+        );
+      });
+
+      it('suma un atajo a los cobros de la clínica, entre sus consultas y lo que deja listo para confirmar', async () => {
+        const { openPanel, root } = setup(DOCTOR, false, withAccess(true));
+        await openPanel();
+
+        expect(
+          [...root.querySelectorAll('.chat-suggestion')].map((b) => b.textContent?.trim()),
+        ).toEqual([
+          'chatbot.suggestions.today',
+          'chatbot.suggestions.debts',
+          'chatbot.suggestions.payments',
+          'chatbot.suggestions.clinicCollectedMonth',
+          'chatbot.suggestions.schedule',
+          'chatbot.suggestions.charge',
+          'chatbot.suggestions.record',
+        ]);
+      });
+
+      it('ese atajo se envía tal cual', async () => {
+        const { openPanel, root, chatbot, render } = setup(DOCTOR, false, withAccess(false));
+        TestBed.inject(TranslateService).use('es');
+        await openPanel();
+
+        [...root.querySelectorAll<HTMLButtonElement>('.chat-suggestion')]
+          .find((b) => b.textContent?.trim() === 'chatbot.suggestions.clinicCollectedMonth')!
+          .click();
+        await render();
+
+        expect(chatbot.send).toHaveBeenCalledWith(
+          'chatbot.suggestions.clinicCollectedMonth',
+          'es',
+          'account',
+        );
+      });
+
+      it('sin el permiso no hay línea ni atajo', async () => {
+        const { openPanel, bubbles, root } = setup(DOCTOR, false, enabled());
+        await openPanel();
+
+        expect(bubbles()[0].textContent).not.toContain('chatbot.welcome.clinicAccess');
+        expect(root.textContent).not.toContain('chatbot.suggestions.clinicCollectedMonth');
+      });
+    });
+
     it('si no se pudo preguntar, el chat sigue sirviendo para consultar', async () => {
       const { openPanel, bubbles, sendMessage, q } = setup(DOCTOR, false, () =>
         throwError(() => new HttpErrorResponse({ status: 500 })),

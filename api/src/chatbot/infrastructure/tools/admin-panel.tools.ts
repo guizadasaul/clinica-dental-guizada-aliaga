@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { ADMIN_SCREENS, adminInPanel } from '../../application/admin-texts.js';
+import {
+  ADMIN_SCREENS,
+  adminDelegateInPanel,
+  adminInPanel,
+  isDelegateOwnScreen,
+} from '../../application/admin-texts.js';
 import type { AdminScreen } from '../../application/admin-texts.js';
+import { isAdminDelegate } from '../../domain/ChatActor.js';
 import type { ChatActor } from '../../domain/ChatActor.js';
 import { ToolOutputWithLinks } from '../../domain/ChatLink.js';
 import type { ChatLink } from '../../domain/ChatLink.js';
@@ -9,9 +15,9 @@ import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
 import { ChatChannel } from '../../domain/ChatChannel.js';
 import { assuranceAtLeast } from '../../domain/ToolContext.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
-import { isAdmin, NOT_ADMIN } from './admin-common.js';
+import { NOT_ADMIN, seesClinic } from './admin-common.js';
 import { AdminPanelLinkArgsDto } from './dto/admin-tool-args.dto.js';
-import { adminPanelLinks } from './panel-links.js';
+import { adminPanelLinks, panelLinks } from './panel-links.js';
 
 const SCREEN_LINK: Record<AdminScreen, (locale: ChatLocale) => ChatLink> = {
   reports: (locale) => adminPanelLinks.reports(locale),
@@ -43,11 +49,44 @@ const NEEDS_LINKED_NUMBER: ReadonlySet<AdminScreen> = new Set([
  * `profile`.
  */
 function mustLinkNumber(screen: AdminScreen, context: ToolContext): boolean {
+  return byProfileNumberOnly(context) && NEEDS_LINKED_NUMBER.has(screen);
+}
+
+/** WhatsApp con solo el número del perfil: ahí no se ve lo de la clínica entera. */
+function byProfileNumberOnly(context: ToolContext): boolean {
   return (
     context.channel === ChatChannel.WHATSAPP &&
-    !assuranceAtLeast(context.assurance, 'linked') &&
-    NEEDS_LINKED_NUMBER.has(screen)
+    !assuranceAtLeast(context.assurance, 'linked')
   );
+}
+
+/**
+ * Lo mismo para un doctor con el permiso de administrador. Su guía lo manda
+ * acá con `profile` cuando pregunta por lo de la clínica sin el número
+ * vinculado, así que esa pantalla también explica cómo vincularlo.
+ */
+function delegateMustLinkNumber(
+  screen: AdminScreen,
+  context: ToolContext,
+): boolean {
+  return (
+    byProfileNumberOnly(context) &&
+    (NEEDS_LINKED_NUMBER.has(screen) || screen === 'profile')
+  );
+}
+
+/**
+ * Los links para un doctor con el permiso de administrador: solo a las
+ * pantallas que su cuenta abre (su agenda y su perfil). Las del administrador
+ * no llevan link: la respuesta le dice dónde están y con qué cuenta se entra.
+ */
+function delegateLinks(
+  screen: AdminScreen,
+  locale: ChatLocale,
+  linkNumber: boolean,
+): ChatLink[] {
+  if (linkNumber || screen === 'profile') return [panelLinks.profile(locale)];
+  return isDelegateOwnScreen(screen) ? [panelLinks.agenda(locale)] : [];
 }
 
 /**
@@ -55,7 +94,8 @@ function mustLinkNumber(screen: AdminScreen, context: ToolContext): boolean {
  * comentarios y la numeración de recibos se cambian en su panel. Esta
  * herramienta no lee ni guarda nada: deja el link a esa pantalla y la
  * respuesta ya escrita, así el modelo no dice que hizo el cambio ni pide
- * los datos para hacerlo.
+ * los datos para hacerlo. A un doctor con el permiso de administrador le
+ * responde lo mismo sin el link: esas pantallas no son de su panel.
  */
 @Injectable()
 export class AdminPanelLinkTool implements ChatTool<AdminPanelLinkArgsDto> {
@@ -77,7 +117,18 @@ export class AdminPanelLinkTool implements ChatTool<AdminPanelLinkArgsDto> {
     args: AdminPanelLinkArgsDto,
     context: ToolContext,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return Promise.resolve(NOT_ADMIN);
+    if (!seesClinic(actor)) return Promise.resolve(NOT_ADMIN);
+    if (isAdminDelegate(actor)) {
+      const linkIt = delegateMustLinkNumber(args.screen, context);
+      return Promise.resolve(
+        new ToolOutputWithLinks(
+          { answered: true },
+          delegateLinks(args.screen, context.locale, linkIt),
+          [],
+          adminDelegateInPanel(args.screen, context.locale, linkIt),
+        ),
+      );
+    }
     const linkNumber = mustLinkNumber(args.screen, context);
     const links = [SCREEN_LINK[args.screen](context.locale)];
     if (linkNumber) links.push(adminPanelLinks.profile(context.locale));

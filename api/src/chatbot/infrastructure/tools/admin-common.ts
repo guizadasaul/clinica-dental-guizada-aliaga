@@ -10,7 +10,9 @@ import { withButtons } from './panel-links.js';
 
 /**
  * Lo que comparten las herramientas del administrador. Además de la matriz de
- * permisos, cada una comprueba el rol al ejecutarse (defensa en profundidad).
+ * permisos, cada una comprueba al ejecutarse quién la pide (defensa en
+ * profundidad): `seesClinic` las que también recibe un doctor con el permiso
+ * de administrador, `isAdmin` las que son solo de él.
  */
 export const MAX_REPORT_DAYS = 366;
 
@@ -18,6 +20,17 @@ export const NOT_ADMIN = { error: 'not_admin' };
 export const INVALID_RANGE = {
   error: 'invalid_range',
   note: 'Rango de hasta 366 días, con from <= to.',
+};
+
+/**
+ * El filtro opcional por doctor. Admite `null`: para decir «todos», el modelo
+ * a veces manda `doctorId: null` en vez de omitirlo, y el proveedor rechaza
+ * la llamada entera si el esquema no lo acepta (quien preguntaba recibía «no
+ * puedo responderte»). El DTO lo trata como si no viniera.
+ */
+export const OPTIONAL_DOCTOR_ID: JsonSchema = {
+  type: ['string', 'null'],
+  format: 'uuid',
 };
 
 export const REPORT_PARAMETERS: JsonSchema = {
@@ -29,14 +42,15 @@ export const REPORT_PARAMETERS: JsonSchema = {
       description: 'YYYY-MM-DD inclusive',
     },
     doctorId: {
-      type: 'string',
-      format: 'uuid',
+      ...OPTIONAL_DOCTOR_ID,
       description: 'Opcional (ver list_doctors)',
     },
   },
   required: ['from', 'to'],
   additionalProperties: false,
 };
+
+export { seesClinic } from '../../domain/ChatActor.js';
 
 export function isAdmin(actor: ChatActor): boolean {
   return actor.kind === 'user' && actor.role === UserRole.ADMIN;
@@ -57,14 +71,17 @@ export function round2(amount: number): number {
 
 /**
  * En la web, los datos van con el botón a la pantalla donde está eso. Por
- * WhatsApp el botón sería un link más en el mensaje: van solos.
+ * WhatsApp el botón sería un link más en el mensaje: van solos. Tampoco los
+ * recibe un doctor con el permiso de administrador: son pantallas del panel
+ * del administrador, y su cuenta no las abre.
  */
 export function withPanelButtons(
   data: object,
+  actor: ChatActor,
   context: ToolContext | undefined,
   links: (locale: ChatLocale) => ChatLink[],
 ): unknown {
-  return context?.channel === ChatChannel.WEB
+  return isAdmin(actor) && context?.channel === ChatChannel.WEB
     ? withButtons(data, links(context.locale))
     : data;
 }

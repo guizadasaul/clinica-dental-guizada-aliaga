@@ -474,6 +474,8 @@ describe('PrismaAdminDoctorRepository', () => {
         data: {
           is_active: false,
           phone_shared: false,
+          // Dado de baja pierde el permiso de administrador en el asistente.
+          chat_admin_access: false,
           updated_at: expect.any(Date) as Date,
         },
       });

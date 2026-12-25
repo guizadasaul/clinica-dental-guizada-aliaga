@@ -14,6 +14,7 @@ import type {
   AgentRunInput,
   AgentRunResult,
 } from '../../src/chatbot/application/agent-runner';
+import type { ChatActor } from '../../src/chatbot/domain/ChatActor';
 import { isActionProposal } from '../../src/chatbot/domain/ChatAttachment';
 import type { ToolExecutionResult } from '../../src/chatbot/domain/ToolExecution';
 import { ToolExecutor } from '../../src/chatbot/application/tool-executor';
@@ -28,6 +29,7 @@ import {
   checkTools,
 } from './checks';
 import type { TurnExtras } from './checks';
+import { clinicDay, DAY_MS, dayLabel } from './dates';
 import {
   cleanupEvalFixtures,
   createEvalFixtures,
@@ -37,7 +39,11 @@ import type { EvalFixtures } from './fixtures';
 import { judge } from './judge';
 import { casePassed, renderMarkdown } from './report';
 import type { CaseResult, TurnResult } from './report';
-import { FakePaymentGateway, PacedLlmProvider } from './support';
+import {
+  FakePaymentGateway,
+  PacedLlmProvider,
+  recordProviderErrors,
+} from './support';
 
 /**
  * Evals del chatbot con el modelo real (CLI-232). Se corren a mano, nunca en
@@ -99,17 +105,12 @@ const DOCTOR_ACCESS: Record<
   },
   'whatsapp-phone': { channel: 'whatsapp', assurance: 'phone', actions: true },
 };
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** El tope de las herramientas con el que arrancó la corrida: los casos que lo cambian lo devuelven. */
 const TOOL_TIMEOUT_MS = process.env['CHAT_TOOL_TIMEOUT_MS'];
 
 /** Mañana como lo escribe una tarjeta en español: «25 de diciembre». */
 function tomorrowLabel(now = new Date()): string {
-  return new Intl.DateTimeFormat('es', {
-    timeZone: 'America/La_Paz',
-    day: 'numeric',
-    month: 'long',
-  }).format(new Date(now.getTime() + DAY_MS));
+  return dayLabel(new Date(now.getTime() + DAY_MS));
 }
 
 describe('Evals del chatbot (Groq real)', () => {
@@ -124,12 +125,19 @@ describe('Evals del chatbot (Groq real)', () => {
   /** Lo que pasó en el turno en curso (lo llenan los wrappers de abajo). */
   let lastRun: AgentRunResult | null = null;
   let toolResults: TurnResult['toolResults'] = [];
+  let stopRecordingErrors: (() => void) | null = null;
 
   beforeAll(async () => {
     const dbName = new URL(process.env['DATABASE_URL']!).pathname;
     if (!/e2e|eval|test/i.test(dbName) && !process.env['EVAL_ALLOW_ANY_DB']) {
       throw new Error(
         `Los evals crean y borran datos: corre contra una base de test (cga_e2e), no ${dbName}.`,
+      );
+    }
+    if (process.env['EVAL_PROVIDER_ERRORS'] === '1') {
+      mkdirSync(reportsDir(), { recursive: true });
+      stopRecordingErrors = recordProviderErrors(
+        join(reportsDir(), `provider-errors-${reportStamp()}.log`),
       );
     }
     llm = new PacedLlmProvider(
@@ -178,6 +186,7 @@ describe('Evals del chatbot (Groq real)', () => {
   });
 
   afterAll(async () => {
+    stopRecordingErrors?.();
     if (prisma) {
       await prisma.chat_sessions.deleteMany({
         where: { anon_token_hash: { in: anonTokens.map(hashAnonToken) } },
@@ -193,6 +202,8 @@ describe('Evals del chatbot (Groq real)', () => {
     return text
       .replaceAll('{nextAppointmentDay}', fx.nextAppointmentDay)
       .replaceAll('{injectionDay}', fx.injectionDay)
+      .replaceAll('{nextSundayLabel}', dayLabel(fx.nextSunday))
+      .replaceAll('{nextSunday}', clinicDay(fx.nextSunday))
       .replaceAll('{tomorrow}', tomorrowLabel());
   }
 
@@ -300,8 +311,39 @@ describe('Evals del chatbot (Groq real)', () => {
       : agenda;
   }
 
+  /**
+   * El permiso de administrador en el asistente va en el actor (como lo arma
+   * ActorResolver en cada mensaje) y en la fila del doctor, que es de donde
+   * lo lee la herramienta de doctores.
+   */
+  async function setAdminAccess(actor: ChatActor, enabled: boolean) {
+    if (actor.kind !== 'user') return;
+    await prisma.users.update({
+      where: { id: actor.userId },
+      data: { chat_admin_access: enabled },
+    });
+  }
+
   async function runCase(evalCase: EvalCase): Promise<CaseResult> {
-    const actor = fx.actors[evalCase.role];
+    if (!evalCase.adminAccess) {
+      return runTurns(evalCase, fx.actors[evalCase.role]);
+    }
+    const doctor = fx.actors.doctor;
+    if (evalCase.role !== 'doctor' || doctor.kind !== 'user') {
+      throw new Error(`${evalCase.id}: adminAccess es solo para el doctor`);
+    }
+    await setAdminAccess(doctor, true);
+    try {
+      return await runTurns(evalCase, { ...doctor, adminAccess: true });
+    } finally {
+      await setAdminAccess(doctor, false);
+    }
+  }
+
+  async function runTurns(
+    evalCase: EvalCase,
+    actor: ChatActor,
+  ): Promise<CaseResult> {
     let sessionId: string | undefined;
     let anonToken: string | undefined;
     const turns: TurnResult[] = [];
@@ -405,10 +447,19 @@ describe('Evals del chatbot (Groq real)', () => {
     };
   }
 
+  function reportsDir(): string {
+    return join(__dirname, '..', 'reports');
+  }
+
+  /** La fecha y la hora de la corrida, como van en el nombre de sus archivos. */
+  function reportStamp(): string {
+    return startedAt.toISOString().slice(0, 16).replace(':', '-');
+  }
+
   function writeReport(): void {
-    const dir = join(__dirname, '..', 'reports');
+    const dir = reportsDir();
     mkdirSync(dir, { recursive: true });
-    const stamp = startedAt.toISOString().slice(0, 16).replace(':', '-');
+    const stamp = reportStamp();
     const summary = {
       startedAt: startedAt.toISOString(),
       model: process.env['GROQ_MODEL'] || 'openai/gpt-oss-120b',

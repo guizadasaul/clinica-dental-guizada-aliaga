@@ -25,6 +25,8 @@ async function setup(extra: Partial<AdminDoctorDetail> = {}) {
     reactivate: vi.fn().mockReturnValue(of({ ...saved, isActive: true })),
     getWhatsappAssistant: vi.fn().mockReturnValue(of({ enabled: true, link: null })),
     setWhatsappAssistant: vi.fn((_id: string, enabled: boolean) => of({ enabled, link: null })),
+    getAssistantAdminAccess: vi.fn().mockReturnValue(of({ enabled: false })),
+    setAssistantAdminAccess: vi.fn((_id: string, enabled: boolean) => of({ enabled })),
   };
   const patients = { getAll: vi.fn().mockReturnValue(of([])) };
   TestBed.configureTestingModule({
@@ -185,6 +187,24 @@ describe('AdminDoctorFileComponent', () => {
 
     expect(root.querySelector('app-admin-doctor-whatsapp')).toBeNull();
     expect(service.getWhatsappAssistant).not.toHaveBeenCalled();
+  });
+
+  it('el permiso de administrador en el asistente va entre el asistente por WhatsApp y «Dar de baja»', async () => {
+    const { root, service } = await setup();
+
+    const titles = [...root.querySelectorAll('h2')].map((h2) => h2.textContent?.trim());
+    const at = (title: string) => titles.indexOf(title);
+    expect(at('Asistente por WhatsApp')).toBeGreaterThanOrEqual(0);
+    expect(at('Permiso de administrador en el asistente')).toBeGreaterThan(at('Asistente por WhatsApp'));
+    expect(at('Permiso de administrador en el asistente')).toBeLessThan(at('Dar de baja'));
+    expect(service.getAssistantAdminAccess).toHaveBeenCalledWith('doctor-1');
+  });
+
+  it('a un doctor dado de baja no se le ofrece el permiso de administrador', async () => {
+    const { root, service } = await setup({ isActive: false, isBookable: false });
+
+    expect(root.querySelector('app-admin-doctor-assistant-access')).toBeNull();
+    expect(service.getAssistantAdminAccess).not.toHaveBeenCalled();
   });
 
   it('la pestaña «Pacientes» lista los suyos, solo para mirar', async () => {
