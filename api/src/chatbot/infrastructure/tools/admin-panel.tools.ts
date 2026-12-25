@@ -6,6 +6,8 @@ import { ToolOutputWithLinks } from '../../domain/ChatLink.js';
 import type { ChatLink } from '../../domain/ChatLink.js';
 import type { ChatLocale } from '../../domain/ChatLocale.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
+import { ChatChannel } from '../../domain/ChatChannel.js';
+import { assuranceAtLeast } from '../../domain/ToolContext.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
 import { isAdmin, NOT_ADMIN } from './admin-common.js';
 import { AdminPanelLinkArgsDto } from './dto/admin-tool-args.dto.js';
@@ -20,6 +22,33 @@ const SCREEN_LINK: Record<AdminScreen, (locale: ChatLocale) => ChatLink> = {
   receipts: (locale) => adminPanelLinks.receipts(locale),
   profile: (locale) => adminPanelLinks.profile(locale),
 };
+
+/**
+ * Pantallas cuyos datos el asistente responde solo con la sesión o con el
+ * número de WhatsApp vinculado (reportes y cobros, doctores, comentarios,
+ * recibos). La agenda y los precios se responden igual sin vincular.
+ */
+const NEEDS_LINKED_NUMBER: ReadonlySet<AdminScreen> = new Set([
+  'reports',
+  'doctors',
+  'comments',
+  'receipts',
+]);
+
+/**
+ * Por WhatsApp con solo el número de su perfil el administrador no ve esos
+ * datos. Si pregunta por ellos, el modelo llega acá con la pantalla que le
+ * pareció: la respuesta suma cómo consultarlo por WhatsApp y el link a «Mi
+ * perfil», donde se vincula el número. No depende de que el modelo elija
+ * `profile`.
+ */
+function mustLinkNumber(screen: AdminScreen, context: ToolContext): boolean {
+  return (
+    context.channel === ChatChannel.WHATSAPP &&
+    !assuranceAtLeast(context.assurance, 'linked') &&
+    NEEDS_LINKED_NUMBER.has(screen)
+  );
+}
 
 /**
  * El administrador no cambia nada desde el asistente: precios, doctores,
@@ -49,12 +78,15 @@ export class AdminPanelLinkTool implements ChatTool<AdminPanelLinkArgsDto> {
     context: ToolContext,
   ): Promise<unknown> {
     if (!isAdmin(actor)) return Promise.resolve(NOT_ADMIN);
+    const linkNumber = mustLinkNumber(args.screen, context);
+    const links = [SCREEN_LINK[args.screen](context.locale)];
+    if (linkNumber) links.push(adminPanelLinks.profile(context.locale));
     return Promise.resolve(
       new ToolOutputWithLinks(
         { answered: true },
-        [SCREEN_LINK[args.screen](context.locale)],
+        links,
         [],
-        adminInPanel(args.screen, context.locale),
+        adminInPanel(args.screen, context.locale, linkNumber),
       ),
     );
   }

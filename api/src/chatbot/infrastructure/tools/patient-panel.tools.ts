@@ -32,7 +32,7 @@ const SCREEN_SHOWS: Record<MyPanelScreen, string> = {
 export class GetMyPanelLinkTool implements ChatTool<MyPanelLinkArgsDto> {
   readonly name = 'get_my_panel_link';
   readonly description =
-    'Botón a una pantalla de su panel, para "¿dónde veo...?": citas (appointments), tratamientos (treatments), pagos y recibos (payments), sus datos, historia clínica y vincular WhatsApp (profile), guía (guide).';
+    'Llámala apenas pregunte dónde ve algo de su panel, o por algo que no tienes herramienta para leer (su historia clínica o su diagnóstico: profile): deja el botón a esa pantalla, sin ofrecerlo para después. screen: citas (appointments), tratamientos (treatments), pagos y recibos (payments), sus datos, historia clínica y vincular WhatsApp (profile), guía (guide).';
   readonly parameters: JsonSchema = {
     type: 'object',
     properties: {

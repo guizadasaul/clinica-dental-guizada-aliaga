@@ -44,7 +44,7 @@ El reporte queda en `api/evals/reports/chatbot-<fecha>.md` (más un `.json`). La
 
 Jest marca en rojo los casos que fallaron, así que el comando termina con error si alguno no pasa: es lo esperado.
 
-Los casos del doctor corren con la historia clínica apagada (`CHAT_CLINICAL_ENABLED`), como arranca producción. Los que llevan `clinical: true` la encienden. Esos tres (`doctor-clinical-read`, `doctor-clinical-history-change` y `doctor-clinical-whatsapp-phone`) se escribieron sin correrlos contra el modelo real, para no gastar: en su primera corrida puede hacer falta ajustar el caso y no el asistente.
+Los casos del doctor corren con la historia clínica apagada (`CHAT_CLINICAL_ENABLED`), como arranca producción. Los que llevan `clinical: true` la encienden.
 
 `cga_e2e` es una sola para los worktrees de esta máquina. Si otra rama le aplicó una migración que esta no tiene, los datos de los evals pueden no entrar (pasó con un índice único nuevo sobre el teléfono). En ese caso, conviene una base propia: `CREATE DATABASE cga_e2e_<rama>`, `prisma migrate deploy` contra ella y `EVAL_DATABASE_URL` apuntando ahí. Se borra al terminar.
 
@@ -72,10 +72,12 @@ Con la key de pago por uso (la del entorno local) ya no hay cupo diario y el lí
 EVAL_TOKENS_PER_MINUTE=150000 npm run eval:chatbot
 ```
 
+Para gastar lo mínimo, no hace falta la corrida completa: alcanza con los casos del rol cuyo prompt o herramientas cambiaron desde su última corrida (`EVAL_CASE` con sus ids), sin juez y una sola vez. Los reportes guardados en `evals/reports/` dicen cuándo corrió cada caso. Si un caso falla, primero se arregla del lado del servidor o en el texto que lee el modelo, y se repite solo ese caso. El 2026-12-25, comprobar así las fases del paciente y del administrador (39 casos, más las repeticiones de los que fallaron) costó cerca de 14 centavos.
+
 Costo medido con esa key (gpt-oss-120b a USD 0,33 por millón de tokens de entrada y 0,71 de salida), sobre 442 casos corridos el 2026-12-24:
 
 - un caso: ~7.000 tokens, cerca de un cuarto de centavo de dólar (USD 0,0024)
-- la corrida completa (68 casos): unos 16 centavos
+- la corrida completa (68 casos ese día; hoy son 87): unos 16 centavos entonces, cerca de 20 hoy
 - repetir un grupo de casos para ver si un fallo es ruido suma rápido: estabilizar los casos de cobros y presupuestos llevó unas 60 tandas y cerca de un dólar. Antes de repetir, conviene decidir cuántas veces y avisar el costo.
 
 Dos corridas a la vez se pisan: comparten los datos de `fixtures.ts` y cada una borra los de la otra.

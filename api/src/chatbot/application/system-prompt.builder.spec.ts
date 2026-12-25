@@ -326,7 +326,10 @@ describe('SystemPromptBuilder', () => {
     const patient = userActor(UserRole.PATIENT);
     const CONTACT = 'contact_my_doctor';
     const READS = 'get_my_clinical_record';
-    const IN_PANEL = 'Su historia clínica no la ves aquí: está en "Mis datos"';
+    // Pide llamar a la herramienta en ese turno: en la corrida con el modelo
+    // real, sin eso ofrecía «te envío el enlace» y no dejaba el botón.
+    const IN_PANEL =
+      'Su historia clínica no la ves aquí: si pregunta por ella, llama en ese mismo turno a get_my_panel_link, screen profile (no ofrezcas el link para después): está en "Mis datos"';
     const LINK_HINT = 'Si vincula este número ahí';
     const places = [
       ['su panel', WEB_SESSION],
@@ -340,10 +343,11 @@ describe('SystemPromptBuilder', () => {
         const prompt = builder.build(patient, NOW, context);
 
         expect(prompt).toContain('No agendas, cambias ni cancelas citas');
+        // Con el modelo real, sin el «y nada más» preguntaba el día y la
+        // hora o se ponía a buscar horarios libres en vez de dejar el botón.
         expect(prompt).toContain(
-          `llama en ese mismo turno a ${CONTACT} (con date y time si los dijo)`,
+          `llama en ese mismo turno a ${CONTACT} y nada más: no le preguntes el día ni la hora, no busques horarios y no des teléfonos`,
         );
-        expect(prompt).toContain('no des teléfonos ni busques horarios antes');
       },
     );
 
@@ -359,9 +363,9 @@ describe('SystemPromptBuilder', () => {
       expect(build(doctor)).not.toContain(CONTACT);
     });
 
-    it('sigue sabiendo de quién son los horarios cuando pregunta por "su" doctor', () => {
+    it('sigue sabiendo de quién son los horarios cuando pregunta por "su" doctor, y solo los busca si no pide cita', () => {
       expect(build(patient)).toContain(
-        'ese doctor sale de su próxima cita o su última visita',
+        'Los horarios libres de "su" doctor (el de su próxima cita o su última visita) solo si los pregunta sin pedir cita.',
       );
     });
 
@@ -633,7 +637,11 @@ describe('SystemPromptBuilder', () => {
         'Por este medio solo ves la agenda de toda la clínica.',
       );
       expect(prompt).toContain(LINK_HINT);
-      expect(prompt).toContain('admin_panel_link (screen profile)');
+      // La respuesta la da la herramienta: con el modelo real, sin esto
+      // contestaba «no tengo ese dato» y no decía cómo vincular el número.
+      expect(prompt).toContain(
+        'llama en ese mismo turno a admin_panel_link (screen profile), sin responder tú',
+      );
       // No le promete lo que por ahí no tiene.
       expect(prompt).not.toContain(NEW_TOPICS);
     });
