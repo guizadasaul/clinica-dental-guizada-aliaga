@@ -653,9 +653,17 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
       expect(chatbot.actionsState).toHaveBeenCalledTimes(1);
     });
 
+    it('el administrador no lo pregunta ni recibe tarjetas: él no cambia nada desde el chat', async () => {
+      const { chatbot, openPanel, q } = setup(user('admin'), false, enabled([proposal()]));
+      await openPanel();
+
+      expect(chatbot.actionsState).not.toHaveBeenCalled();
+      expect(q('app-chat-action-card')).toBeNull();
+    });
+
     it.each<[string, AuthenticatedUser | null, boolean]>([
-      ['el administrador', user('admin'), false],
       ['un visitante', null, false],
+      ['el administrador en la landing (modo invitado)', user('admin'), true],
       ['un doctor en la landing (modo invitado)', DOCTOR, true],
       ['un paciente en la landing (modo invitado)', user('patient'), true],
     ])('%s no lo pregunta ni ve atajos', async (_who, currentUser, guest) => {
@@ -751,6 +759,37 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
         'chatbot.suggestions.changeAppointment',
       ]);
       expect(q('.chat-suggestions')?.getAttribute('aria-label')).toBe('chatbot.suggestions.label');
+    });
+
+    it('el administrador tiene los suyos: solo consultas, ninguno que cambie algo', async () => {
+      const { openPanel, root, q } = setup(user('admin'), false, enabled());
+      await openPanel();
+
+      expect(labels(root)).toEqual([
+        'chatbot.suggestions.clinicToday',
+        'chatbot.suggestions.clinicCollected',
+        'chatbot.suggestions.clinicDoctors',
+        'chatbot.suggestions.assistantCost',
+      ]);
+      expect(q('.chat-suggestions')?.getAttribute('aria-label')).toBe('chatbot.suggestions.label');
+    });
+
+    it('un atajo del administrador se envía con un toque, sin dejar nada a medio escribir', async () => {
+      const { chatbot, openPanel, root, render, q } = setup(user('admin'));
+      TestBed.inject(TranslateService).use('es');
+      await openPanel();
+
+      [...root.querySelectorAll<HTMLButtonElement>('.chat-suggestion')]
+        .find((b) => b.textContent?.trim() === 'chatbot.suggestions.clinicCollected')!
+        .click();
+      await render();
+
+      expect(chatbot.send).toHaveBeenCalledWith(
+        'chatbot.suggestions.clinicCollected',
+        'es',
+        'account',
+      );
+      expect(q('.chat-suggestions')).toBeNull();
     });
 
     it('un atajo del paciente se envía con un toque, sin dejar nada a medio escribir', async () => {

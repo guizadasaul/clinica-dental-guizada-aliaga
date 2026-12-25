@@ -1,5 +1,5 @@
 import { ToolOutputWithLinks } from '../../domain/ChatLink';
-import { panelLinks, withButtons } from './panel-links';
+import { adminPanelLinks, panelLinks, withButtons } from './panel-links';
 
 describe('panelLinks', () => {
   const originalEnv = process.env;
@@ -126,6 +126,105 @@ describe('panelLinks', () => {
     expect(new URL(url).pathname).toBe('/dashboard/finanzas');
     expect(new URL(url).searchParams.get('paciente')).toBe('x&admin=1#/../..');
     expect(new URL(url).searchParams.has('admin')).toBe(false);
+  });
+});
+
+describe('adminPanelLinks', () => {
+  const DOCTOR_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env['FRONTEND_URL'];
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
+  it.each([
+    [
+      'los reportes',
+      adminPanelLinks.reports('es'),
+      'Ver reportes',
+      '/dashboard',
+    ],
+    [
+      'la agenda',
+      adminPanelLinks.agenda('es'),
+      'Abrir la agenda',
+      '/dashboard/agenda',
+    ],
+    [
+      'la agenda en un día',
+      adminPanelLinks.agenda('es', '2026-12-29'),
+      'Abrir la agenda',
+      '/dashboard/agenda?dia=2026-12-29',
+    ],
+    [
+      'la agenda de un doctor en un día',
+      adminPanelLinks.agenda('es', '2026-12-29', DOCTOR_ID),
+      'Abrir la agenda',
+      `/dashboard/agenda?dia=2026-12-29&doctor=${DOCTOR_ID}`,
+    ],
+    [
+      'los doctores',
+      adminPanelLinks.doctors('es'),
+      'Ver doctores',
+      '/dashboard/doctores',
+    ],
+    [
+      'la ficha de un doctor',
+      adminPanelLinks.doctorFile('es', DOCTOR_ID),
+      'Abrir su ficha',
+      `/dashboard/doctores?vista=editar&doctor=${DOCTOR_ID}`,
+    ],
+    [
+      'los precios',
+      adminPanelLinks.prices('es'),
+      'Cambiar precios',
+      '/dashboard/precios',
+    ],
+    [
+      'los comentarios',
+      adminPanelLinks.comments('es'),
+      'Revisar comentarios',
+      '/dashboard/comentarios',
+    ],
+    [
+      'la numeración de recibos',
+      adminPanelLinks.receipts('es'),
+      'Abrir Recibos',
+      '/dashboard/recibos',
+    ],
+    [
+      'su perfil',
+      adminPanelLinks.profile('es'),
+      'Abrir mi perfil',
+      '/dashboard/perfil',
+    ],
+  ])('%s', (_name, link, label, path) => {
+    expect(link).toEqual({ label, url: `http://localhost:4200${path}` });
+  });
+
+  it('usa FRONTEND_URL y traduce la etiqueta', () => {
+    process.env['FRONTEND_URL'] = 'https://guizadaaliaga.com';
+
+    expect(adminPanelLinks.prices('en')).toEqual({
+      label: 'Change prices',
+      url: 'https://guizadaaliaga.com/dashboard/precios',
+    });
+    expect(adminPanelLinks.doctors('pt').label).toBe('Ver doutores');
+  });
+
+  it('un id raro no puede sacar el enlace de la pantalla de doctores', () => {
+    const { url } = adminPanelLinks.doctorFile('es', 'x&vista=nuevo#/../..');
+
+    expect(new URL(url).pathname).toBe('/dashboard/doctores');
+    expect(new URL(url).searchParams.get('vista')).toBe('editar');
+    expect(new URL(url).searchParams.get('doctor')).toBe(
+      'x&vista=nuevo#/../..',
+    );
   });
 });
 

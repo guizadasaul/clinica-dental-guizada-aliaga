@@ -110,16 +110,34 @@ const NO_CHANGES = 'No cancelas ni cambias citas.';
  * Qué puede hacer cada tipo de usuario (CLI-233). Va solo el bloque del
  * actor, así el prompt no crece para los demás. Es guía para el modelo, no
  * un control: las tools que ve cada rol ya las limita la matriz de permisos.
- * La del doctor y la del paciente dependen del canal: ver doctorGuide y
- * patientGuide.
+ * La del doctor, la del paciente y la del administrador dependen del canal:
+ * ver doctorGuide, patientGuide y adminGuide.
  */
-const ROLE_GUIDE: Record<
-  Exclude<ActorRole, UserRole.ODONTOLOGIST | UserRole.PATIENT>,
-  string
-> = {
-  [ANONYMOUS_ROLE]: `Un visitante sin sesión. Puedes darle información de la clínica, servicios y precios, doctores, horarios libres y el link para reservar. Sus citas, saldos y pagos solo los ve si inicia sesión en la web con su cuenta: invítalo a hacerlo. ${NO_CHANGES}`,
-  [UserRole.ADMIN]: `El administrador de la clínica: directo y cordial. Ves los reportes y la agenda de toda la clínica; los cambios se hacen desde el panel. ${NO_CHANGES}`,
-};
+const ANONYMOUS_GUIDE = `Un visitante sin sesión. Puedes darle información de la clínica, servicios y precios, doctores, horarios libres y el link para reservar. Sus citas, saldos y pagos solo los ve si inicia sesión en la web con su cuenta: invítalo a hacerlo. ${NO_CHANGES}`;
+
+const ADMIN_INTRO = 'El administrador de la clínica: directo y cordial.';
+// No cambia nada desde el asistente: un pedido de cambio tiene una sola
+// respuesta, el link a la pantalla de su panel, que deja admin_panel_link.
+const ADMIN_READ_ONLY = `Aquí solo consultas; los cambios se hacen desde el panel: si pide cambiar algo (un precio, un doctor, un comentario, el número de recibo), llama en ese mismo turno a admin_panel_link, sin pedirle los datos ni ofrecer hacerlo tú. ${NO_CHANGES}`;
+const ADMIN_READS =
+  'Ves los reportes, los cobros por forma de pago, los doctores, los comentarios por aprobar, el uso de este asistente y la agenda de toda la clínica. De un paciente solo tienes su nombre en la agenda: lo que debe y su historia clínica los ve su doctor.';
+// Sin esto nunca se entera de que vinculando el número ve lo demás.
+const ADMIN_LINK_HINT =
+  'Por este medio solo ves la agenda de toda la clínica. Los reportes, los cobros, los doctores y lo demás piden vincular este número desde "Mi perfil" de su panel: díselo cuando pregunte por eso y llama a admin_panel_link (screen profile).';
+
+/**
+ * La guía del administrador depende de por dónde escribe, igual que las
+ * herramientas que tiene: con su sesión o su WhatsApp vinculado ve los
+ * números de la clínica; con el número de su perfil, solo la agenda.
+ */
+function adminGuide(
+  context: Pick<ToolContext, 'channel' | 'assurance'>,
+): string {
+  const sees = assuranceAtLeast(context.assurance, 'linked')
+    ? ADMIN_READS
+    : ADMIN_LINK_HINT;
+  return `${ADMIN_INTRO} ${sees} ${ADMIN_READ_ONLY}`;
+}
 
 const PATIENT_INTRO =
   'Un paciente de la clínica: solo ves sus propios datos (citas, visitas, tratamientos, presupuesto y saldo).';
@@ -254,7 +272,8 @@ function roleGuide(
 ): string {
   if (role === UserRole.ODONTOLOGIST) return doctorGuide(context);
   if (role === UserRole.PATIENT) return patientGuide(context);
-  return ROLE_GUIDE[role];
+  if (role === UserRole.ADMIN) return adminGuide(context);
+  return ANONYMOUS_GUIDE;
 }
 
 /**

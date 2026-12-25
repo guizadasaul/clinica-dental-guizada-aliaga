@@ -52,6 +52,26 @@ export class PrismaAdminDoctorRepository implements IAdminDoctorRepository {
     return AdminDoctorMapper.toDetail(record, scheduleBlocks);
   }
 
+  async countAssignedPatients(): Promise<Record<string, number>> {
+    const groups = await this.prisma.patients.groupBy({
+      by: ['assigned_doctor_id'],
+      where: {
+        assigned_doctor_id: { not: null },
+        // La ficha eliminada (baja lógica) deja a su persona inactiva.
+        deleted_at: null,
+        users: { is_active: true },
+      },
+      _count: { _all: true },
+    });
+    return Object.fromEntries(
+      groups.flatMap((group) =>
+        group.assigned_doctor_id
+          ? [[group.assigned_doctor_id, group._count._all]]
+          : [],
+      ),
+    );
+  }
+
   async create(data: CreateAdminDoctorData): Promise<AdminDoctorDetail> {
     try {
       return await this.prisma.transaction(async (tx) => {

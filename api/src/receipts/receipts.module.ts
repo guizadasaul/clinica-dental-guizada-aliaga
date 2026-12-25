@@ -32,6 +32,7 @@ import { PrismaReceiptsRepository } from './infrastructure/persistence/prisma-re
     },
   ],
   // El asistente del doctor consulta los cobros del día (get_payments_received).
-  exports: [ReceiptsService],
+  // El asistente del administrador dice el próximo número de recibo.
+  exports: [ReceiptsService, ReceiptNumberingService],
 })
 export class ReceiptsModule {}

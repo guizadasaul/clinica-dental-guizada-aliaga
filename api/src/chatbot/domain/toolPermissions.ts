@@ -77,6 +77,13 @@ export const TOOL_PERMISSIONS = {
   get_clinic_financial_report: ADMIN_ONLY,
   get_clinic_agenda: ADMIN_ONLY,
   get_top_treatments: ADMIN_ONLY,
+  // Solo consulta: doctores, cobros, comentarios por aprobar y uso del
+  // asistente. Para cambiar algo, el link a la pantalla de su panel.
+  get_clinic_doctors: ADMIN_ONLY,
+  get_clinic_collections: ADMIN_ONLY,
+  get_pending_comments: ADMIN_ONLY,
+  get_assistant_usage: ADMIN_ONLY,
+  admin_panel_link: ADMIN_ONLY,
 } as const satisfies Record<string, readonly ActorRole[]>;
 
 export type ToolName = keyof typeof TOOL_PERMISSIONS;
@@ -212,10 +219,18 @@ export const TOOL_REQUIREMENTS: Record<ToolName, ToolRequirement> = {
   propose_patient_update: CLINICAL_PROPOSAL,
   propose_patient_invite: CLINICAL_PROPOSAL,
 
-  get_clinic_operational_report: BY_ROLE,
-  get_clinic_financial_report: BY_ROLE,
+  // Los números de la clínica entera piden sesión o un WhatsApp vinculado:
+  // el número del perfil del administrador tampoco lo verificó nadie. Con
+  // ese número le queda la agenda, y el link a su panel, que no lee nada.
+  get_clinic_operational_report: VERIFIED,
+  get_clinic_financial_report: VERIFIED,
   get_clinic_agenda: BY_ROLE,
-  get_top_treatments: BY_ROLE,
+  get_top_treatments: VERIFIED,
+  get_clinic_doctors: VERIFIED,
+  get_clinic_collections: VERIFIED,
+  get_pending_comments: VERIFIED,
+  get_assistant_usage: VERIFIED,
+  admin_panel_link: BY_ROLE,
 };
 
 /** Las funciones de entorno que la herramienta necesita encendidas. */

@@ -109,12 +109,24 @@ const DOCTOR_TOOLS = [
   ...DOCTOR_PROPOSAL_TOOLS,
   ...DOCTOR_STAND_IN_TOOLS,
 ];
-const ADMIN_TOOLS = [
+/** Lo que el administrador ve aunque solo se lo reconozca por el número de su perfil. */
+const ADMIN_BASIC_TOOLS = [
+  'get_clinic_agenda',
+  // No lee nada: deja el link a una pantalla de su panel.
+  'admin_panel_link',
+];
+/** Los números de la clínica entera: sesión o número vinculado. */
+const ADMIN_VERIFIED_TOOLS = [
   'get_clinic_operational_report',
   'get_clinic_financial_report',
-  'get_clinic_agenda',
   'get_top_treatments',
+  'get_clinic_doctors',
+  'get_clinic_collections',
+  'get_pending_comments',
+  'get_assistant_usage',
 ];
+const ADMIN_TOOLS = [...ADMIN_BASIC_TOOLS, ...ADMIN_VERIFIED_TOOLS];
+const admin = userActor(UserRole.ADMIN);
 
 const sorted = (names: string[]) =>
   [...names].sort((a, b) => a.localeCompare(b));
@@ -188,12 +200,21 @@ describe('toolPermissions', () => {
       }
     });
 
-    it('does not give admin tools to odontologists or patients', () => {
+    it('does not give admin tools to odontologists, patients or visitors, wherever the message comes from', () => {
       for (const name of ADMIN_TOOLS) {
-        expect(isToolAllowed(doctor, name, WEB)).toBe(false);
-        expect(isToolAllowed(userActor(UserRole.PATIENT), name, WEB)).toBe(
-          false,
-        );
+        for (const place of EVERY_PLACE) {
+          expect(isToolAllowed(doctor, name, place)).toBe(false);
+          expect(isToolAllowed(patient, name, place)).toBe(false);
+          expect(isToolAllowed(anonymous, name, place)).toBe(false);
+        }
+      }
+    });
+
+    it('never lets the admin propose a change, wherever the message comes from', () => {
+      for (const place of EVERY_PLACE) {
+        expect(
+          toolsAllowedFor(admin, place).filter((name) => isProposalTool(name)),
+        ).toEqual([]);
       }
     });
 
@@ -284,6 +305,32 @@ describe('toolPermissions', () => {
         expect(isToolAllowed(doctor, name, WEB)).toBe(true);
       },
     );
+
+    it.each(ADMIN_VERIFIED_TOOLS)(
+      'asks the admin for a session or a linked number for %s',
+      (name) => {
+        for (const place of EVERY_PLACE) {
+          expect(isToolAllowed(admin, name, place)).toBe(
+            assuranceAtLeast(place.assurance, 'linked'),
+          );
+        }
+      },
+    );
+
+    it('keeps an admin known only by the profile number to the agenda and the link to the panel', () => {
+      expect(sorted(toolsAllowedFor(admin, WA_PHONE))).toEqual(
+        sorted([...PUBLIC_TOOLS, ...ADMIN_BASIC_TOOLS]),
+      );
+    });
+
+    it('gives the admin the same on WhatsApp with a linked number as in the panel', () => {
+      expect(sorted(toolsAllowedFor(admin, WA_LINKED))).toEqual(
+        sorted([...PUBLIC_TOOLS, ...ADMIN_TOOLS]),
+      );
+      expect(sorted(toolsAllowedFor(admin, WA_LINKED))).toEqual(
+        sorted(toolsAllowedFor(admin, WEB)),
+      );
+    });
 
     it('keeps a patient known only by the number of their file without the clinical record', () => {
       expect(sorted(toolsAllowedFor(patient, WA_PHONE))).toEqual(

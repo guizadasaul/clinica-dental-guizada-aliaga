@@ -527,6 +527,13 @@ export const LINK = {
   myProfile: l('Ver mis datos', 'See my details', 'Ver meus dados'),
   guide: l('Abrir la guía', 'Open the guide', 'Abrir o guia'),
   openWhatsapp: l('Abrir WhatsApp', 'Open WhatsApp', 'Abrir WhatsApp'),
+  // Las pantallas del panel del administrador.
+  reports: l('Ver reportes', 'See the reports', 'Ver relatórios'),
+  doctors: l('Ver doctores', 'See the doctors', 'Ver doutores'),
+  doctorFile: l('Abrir su ficha', 'Open their file', 'Abrir a ficha'),
+  prices: l('Cambiar precios', 'Change prices', 'Alterar preços'),
+  comments: l('Revisar comentarios', 'Review comments', 'Revisar comentários'),
+  receiptNumbering: l('Abrir Recibos', 'Open Receipts', 'Abrir Recibos'),
 };
 
 /** Lo que dice la tarjeta según cómo terminó. */

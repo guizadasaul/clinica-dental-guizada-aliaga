@@ -21,7 +21,7 @@ export interface WhatsappAssistantStatus {
 }
 
 /** A quién le habla «Asistente por WhatsApp»: cambia solo los textos. */
-export type WhatsappAssistantAudience = 'doctor' | 'patient';
+export type WhatsappAssistantAudience = 'doctor' | 'patient' | 'admin';
 
 /** POST /chat/channel-links/whatsapp: el código para enviar desde el WhatsApp a vincular. */
 export interface WhatsappLinkCode {

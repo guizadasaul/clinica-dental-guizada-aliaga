@@ -585,13 +585,101 @@ describe('SystemPromptBuilder', () => {
   // CLI-270 (el paciente que pide otra cita con "su" doctor: en los evals no
   // consultaba nada e inventaba la doctora) → 1150 con el calendario de los
   // próximos 8 días (unos 50 tokens: el modelo calculaba mal «el martes»).
-  it.each([anonymous, userActor(UserRole.ADMIN)] as ChatActor[])(
-    'se mantiene compacto (~1150 tokens como máximo)',
-    (actor) => {
-      // Aproximación de 4 caracteres por token.
-      expect(build(actor).length / 4).toBeLessThanOrEqual(1150);
-    },
-  );
+  it('se mantiene compacto para un visitante (~1150 tokens como máximo)', () => {
+    // Aproximación de 4 caracteres por token.
+    expect(build(anonymous).length / 4).toBeLessThanOrEqual(1150);
+  });
+
+  // Asistente del administrador: su guía nombra lo que ahora consulta, que
+  // de un paciente solo tiene el nombre en la agenda, y que un pedido de
+  // cambio se responde con admin_panel_link. Medido: 1168 tokens (antes
+  // 1053), y 1165 con el número de su perfil, donde le dice que vincule el
+  // número. Sube a propósito: tope 1200.
+  it('la guía del administrador se mantiene compacta en cada canal', () => {
+    const admin = userActor(UserRole.ADMIN);
+    const tokens = (context: typeof WEB_SESSION) =>
+      builder.build(admin, NOW, context).length / 4;
+
+    expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1200);
+    expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1200);
+    expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1200);
+  });
+
+  describe('la guía del administrador', () => {
+    const admin = userActor(UserRole.ADMIN);
+    const NEW_TOPICS =
+      'los cobros por forma de pago, los doctores, los comentarios por aprobar, el uso de este asistente';
+    const PANEL_LINK = 'admin_panel_link';
+    const LINK_HINT = 'vincular este número desde "Mi perfil"';
+
+    it.each([
+      ['en su panel', WEB_SESSION],
+      ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+    ])(
+      '%s nombra lo que consulta y no le pide vincular nada',
+      (_where, context) => {
+        const prompt = builder.build(admin, NOW, context);
+
+        expect(prompt).toContain(NEW_TOPICS);
+        expect(prompt).toContain('agenda de toda la clínica');
+        expect(prompt).not.toContain(LINK_HINT);
+      },
+    );
+
+    it('con el número de su perfil le dice que solo ve la agenda y cómo ver lo demás', () => {
+      const prompt = builder.build(admin, NOW, WHATSAPP_PHONE);
+
+      expect(prompt).toContain(
+        'Por este medio solo ves la agenda de toda la clínica.',
+      );
+      expect(prompt).toContain(LINK_HINT);
+      expect(prompt).toContain('admin_panel_link (screen profile)');
+      // No le promete lo que por ahí no tiene.
+      expect(prompt).not.toContain(NEW_TOPICS);
+    });
+
+    it.each([
+      ['en su panel', WEB_SESSION],
+      ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+      ['por WhatsApp con el número de su perfil', WHATSAPP_PHONE],
+    ])(
+      '%s un pedido de cambio va al link de su panel, sin ofrecer hacerlo',
+      (_where, context) => {
+        const prompt = builder.build(admin, NOW, context);
+
+        expect(prompt).toContain(
+          `llama en ese mismo turno a ${PANEL_LINK}, sin pedirle los datos ni ofrecer hacerlo tú`,
+        );
+        expect(prompt).toContain('los cambios se hacen desde el panel');
+      },
+    );
+
+    it('le dice que lo que debe un paciente y su historia clínica no los ve él', () => {
+      expect(build(admin)).toContain(
+        'De un paciente solo tienes su nombre en la agenda: lo que debe y su historia clínica los ve su doctor.',
+      );
+    });
+
+    it('los interruptores no cambian su guía', () => {
+      const before = build(admin);
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      expect(build(admin)).toBe(before);
+    });
+
+    it.each([anonymous, userActor(UserRole.PATIENT), doctor] as ChatActor[])(
+      'a los demás nunca les nombra su herramienta',
+      (actor) => {
+        process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+        process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+        for (const context of [WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE]) {
+          expect(builder.build(actor, NOW, context)).not.toContain(PANEL_LINK);
+        }
+      },
+    );
+  });
 
   // Asistente del paciente: su guía ya no lo manda a dos teléfonos fijos sino
   // a la herramienta que deja el botón a su doctor, y dice dónde ve su

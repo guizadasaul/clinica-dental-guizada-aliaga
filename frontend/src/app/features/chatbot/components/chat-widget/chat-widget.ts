@@ -156,6 +156,17 @@ const PATIENT_SUGGESTIONS: readonly Suggestion[] = [
   { key: 'chatbot.suggestions.changeAppointment' },
 ];
 
+/**
+ * Lo que más mira el administrador. Se envían tal cual: son consultas, y él
+ * no cambia nada desde el chat.
+ */
+const ADMIN_SUGGESTIONS: readonly Suggestion[] = [
+  { key: 'chatbot.suggestions.clinicToday' },
+  { key: 'chatbot.suggestions.clinicCollected' },
+  { key: 'chatbot.suggestions.clinicDoctors' },
+  { key: 'chatbot.suggestions.assistantCost' },
+];
+
 type ActionPatch = Partial<Omit<ChatActionCardState, 'proposal'>>;
 
 /** Solo es clicable lo que apunta al propio frontend (ej. /reservar?...). */
@@ -294,6 +305,11 @@ export class ChatWidgetComponent {
     () => !this.guest() && this.auth.currentUser()?.role === 'patient',
   );
 
+  /** El administrador en su panel: tiene atajos de consulta, y nunca tarjetas. */
+  private readonly isAdmin = computed(
+    () => !this.guest() && this.auth.currentUser()?.role === 'admin',
+  );
+
   /** Atajos mientras no escribió nada: lo que más pide, a un toque. */
   protected readonly suggestions = computed<readonly Suggestion[]>(() => {
     if (this.messages().some((entry) => entry.role === 'user')) {
@@ -301,6 +317,9 @@ export class ChatWidgetComponent {
     }
     if (this.isPatient()) {
       return PATIENT_SUGGESTIONS;
+    }
+    if (this.isAdmin()) {
+      return ADMIN_SUGGESTIONS;
     }
     if (!this.isDoctor()) {
       return [];

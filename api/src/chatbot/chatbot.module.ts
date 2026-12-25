@@ -30,6 +30,8 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
 import { DiagnosesModule } from '../diagnoses/diagnoses.module';
 import { MedicalConditionsModule } from '../medical-conditions/medical-conditions.module';
 import { XraysModule } from '../xrays/xrays.module';
+import { AdminModule } from '../admin/admin.module';
+import { TestimonialsModule } from '../testimonials/testimonials.module';
 import { ActorResolver } from './application/actor-resolver';
 import { ChatController } from './infrastructure/http/chat.controller';
 import { PublicChatController } from './infrastructure/http/public-chat.controller';
@@ -108,6 +110,8 @@ const ACTION_HANDLER_CLASSES = [
     DiagnosesModule,
     MedicalConditionsModule,
     XraysModule,
+    AdminModule,
+    TestimonialsModule,
   ],
   controllers: [
     ChatController,

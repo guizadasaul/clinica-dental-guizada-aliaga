@@ -420,6 +420,53 @@ describe('WhatsappAssistantSectionComponent', () => {
     });
   });
 
+  describe('en «Mi perfil» del administrador', () => {
+    it('sin vincular: dice qué consulta por ahí, que no cambia nada y para qué sirve vincularlo', async () => {
+      const { text, action } = await setup(of(UNLINKED), 'admin');
+
+      expect(text('.wa__lead')).toBe(
+        'Pregúntale por la agenda, los cobros y los reportes de la clínica desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.',
+      );
+      expect(text('[data-state="unlinked"]')).toContain(
+        'Vincúlalo una vez para consultar los cobros y los reportes.',
+      );
+      expect(text()).not.toContain('paciente');
+      expect(text()).not.toContain('historia clínica');
+      expect(action('link')?.textContent?.trim()).toBe('Vincular mi WhatsApp');
+    });
+
+    it('la historia clínica no es suya: no la nombra aunque esté encendida', async () => {
+      const { text } = await setup(of({ ...LINKED, clinicalRecord: true }), 'admin');
+
+      expect(text()).not.toContain('historia clínica');
+      expect(text('.wa__lead')).toContain('los cobros y los reportes de la clínica');
+    });
+
+    it('vincular y desvincular funcionan igual que para el doctor', async () => {
+      const { root, service, action, click, tick, text, notice } = await setup(
+        of(UNLINKED),
+        'admin',
+      );
+
+      await click(action('link'));
+
+      expect(text('.wa__code')).toBe('VINCULAR 123456');
+      expect(root.querySelector<HTMLAnchorElement>('.wa__primary')?.href).toBe(
+        'https://wa.me/59157744250?text=VINCULAR%20123456',
+      );
+      service.getStatus.mockReturnValue(of(LINKED));
+      await tick();
+
+      expect(text('[data-state="linked"]')).toContain('Vinculado: •••• 4567');
+      expect(notice()).toBe('Listo: tu WhatsApp quedó vinculado.');
+
+      await click(action('unlink'));
+
+      expect(service.unlink).toHaveBeenCalledWith('link-1');
+      expect(text('[data-state="unlinked"]')).toContain('Sin vincular');
+    });
+  });
+
   it('al salir de la pantalla deja de preguntar y de escuchar la pestaña', async () => {
     const { fixture, click, action, service } = await setup();
     await click(action('link'));

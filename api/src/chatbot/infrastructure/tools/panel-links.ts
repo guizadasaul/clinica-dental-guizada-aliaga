@@ -98,6 +98,33 @@ export const patientPanelLinks = {
     link(LINK.guide, locale, '/dashboard/guia'),
 };
 
+/** Las pantallas del panel del administrador: las mismas de su menú. */
+export const adminPanelLinks = {
+  reports: (locale: ChatLocale): ChatLink =>
+    link(LINK.reports, locale, '/dashboard'),
+  /** La agenda de la clínica en un día, de un doctor si se indica. */
+  agenda: (locale: ChatLocale, date?: string, doctorId?: string): ChatLink =>
+    link(LINK.openAgenda, locale, '/dashboard/agenda', {
+      dia: date,
+      doctor: doctorId,
+    }),
+  doctors: (locale: ChatLocale): ChatLink =>
+    link(LINK.doctors, locale, '/dashboard/doctores'),
+  doctorFile: (locale: ChatLocale, doctorId: string): ChatLink =>
+    link(LINK.doctorFile, locale, '/dashboard/doctores', {
+      vista: 'editar',
+      doctor: doctorId,
+    }),
+  prices: (locale: ChatLocale): ChatLink =>
+    link(LINK.prices, locale, '/dashboard/precios'),
+  comments: (locale: ChatLocale): ChatLink =>
+    link(LINK.comments, locale, '/dashboard/comentarios'),
+  receipts: (locale: ChatLocale): ChatLink =>
+    link(LINK.receiptNumbering, locale, '/dashboard/recibos'),
+  profile: (locale: ChatLocale): ChatLink =>
+    link(LINK.profile, locale, '/dashboard/perfil'),
+};
+
 const BUTTONS_NOTE =
   'El sistema ya puso esos botones debajo de este mensaje: nómbralos entre comillas dentro de la frase, no ofrezcas enviarlos ni escribas direcciones. Tú no abres pantallas ni registras nada ahí: lo hace él.';
 

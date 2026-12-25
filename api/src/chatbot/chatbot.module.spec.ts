@@ -94,6 +94,18 @@ const DOCTOR_CLINICAL_PROPOSALS = [
 const DOCTOR_CLINICAL = [...DOCTOR_CLINICAL_READ, ...DOCTOR_CLINICAL_PROPOSALS];
 const ACTIONS = 'CHAT_ACTIONS_ENABLED';
 const CLINICAL = 'CHAT_CLINICAL_ENABLED';
+/** Lo que el administrador tiene aunque solo se lo reconozca por el número de su perfil. */
+const ADMIN_BASIC = ['get_clinic_agenda', 'admin_panel_link'];
+/** Los números de la clínica entera: sesión en el panel o número vinculado. */
+const ADMIN_VERIFIED = [
+  'get_clinic_operational_report',
+  'get_clinic_financial_report',
+  'get_top_treatments',
+  'get_clinic_doctors',
+  'get_clinic_collections',
+  'get_pending_comments',
+  'get_assistant_usage',
+];
 /** Donde no puede proponer: en su lugar, el link a la agenda. */
 const DOCTOR_STAND_IN = ['agenda_change_link'];
 
@@ -186,6 +198,12 @@ describe('ChatbotModule', () => {
   // CHAT_CLINICAL_ENABLED y la identidad comprobada suma leer su propia
   // historia clínica: 5989, tope 6300. Con el número de su ficha no la
   // recibe y queda en 5558. Los demás roles no cambian.
+  //
+  // Asistente del administrador: suma doctores, cobros por forma de pago,
+  // comentarios por aprobar, uso del asistente y el link a su panel. Medido:
+  // 3355 → 5490 con sesión o con el número vinculado, tope 5800. Con el
+  // número de su perfil baja a 2428 (tope 2550): ahí ya no recibe los
+  // reportes ni las finanzas, solo la agenda y el link.
   it.each<[string, ChatActor, ToolContext, string[], number]>([
     ['un visitante', ANONYMOUS, WEB_PUBLIC, [], 2100],
     ['un paciente', PATIENT, WEB_SESSION, [ACTIONS], 5850],
@@ -203,7 +221,21 @@ describe('ChatbotModule', () => {
       [ACTIONS, CLINICAL],
       5850,
     ],
-    ['el administrador', ADMIN, WEB_SESSION, [ACTIONS, CLINICAL], 3550],
+    ['el administrador', ADMIN, WEB_SESSION, [ACTIONS, CLINICAL], 5800],
+    [
+      'el administrador por WhatsApp vinculado',
+      ADMIN,
+      WHATSAPP_LINKED,
+      [ACTIONS, CLINICAL],
+      5800,
+    ],
+    [
+      'el administrador por WhatsApp con el número del perfil',
+      ADMIN,
+      WHATSAPP_PHONE,
+      [ACTIONS, CLINICAL],
+      2550,
+    ],
     [
       'el doctor por WhatsApp con el número del perfil',
       DOCTOR,
@@ -553,24 +585,62 @@ describe('ChatbotModule', () => {
     });
   });
 
-  it('registra las tools del admin, visibles solo para el administrador', () => {
-    process.env[ACTIONS] = 'true';
-    const adminTools = toolNames(ADMIN, WEB_SESSION);
+  describe('tools del administrador', () => {
+    it.each([
+      ['en su panel', WEB_SESSION],
+      ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+    ])('%s consulta los números de la clínica entera', (_where, context) => {
+      expect(toolNames(ADMIN, context)).toEqual(
+        sorted([...PUBLIC_FOR_STAFF, ...ADMIN_BASIC, ...ADMIN_VERIFIED]),
+      );
+    });
 
-    expect(adminTools).toEqual(
-      expect.arrayContaining([
-        'get_clinic_operational_report',
-        'get_clinic_financial_report',
-        'get_clinic_agenda',
-        'get_top_treatments',
-      ]),
-    );
-    for (const tool of [
-      ...DOCTOR_BASIC,
-      ...DOCTOR_VERIFIED,
-      ...DOCTOR_PROPOSALS,
-    ]) {
-      expect(adminTools).not.toContain(tool);
-    }
+    it('por WhatsApp con el número de su perfil le queda la agenda y el link a su panel', () => {
+      expect(toolNames(ADMIN, WHATSAPP_PHONE)).toEqual(
+        sorted([...PUBLIC_FOR_STAFF, ...ADMIN_BASIC]),
+      );
+    });
+
+    it('los interruptores no le suman nada: no propone cambios ni lee historias clínicas', () => {
+      process.env[ACTIONS] = 'true';
+      process.env[CLINICAL] = 'true';
+
+      for (const context of [WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE]) {
+        const names = toolNames(ADMIN, context);
+
+        expect(names.filter((name) => name.startsWith('propose_'))).toEqual([]);
+        for (const tool of [
+          ...DOCTOR_BASIC,
+          ...DOCTOR_VERIFIED,
+          ...DOCTOR_PROPOSALS,
+          ...DOCTOR_CLINICAL,
+        ]) {
+          expect(names).not.toContain(tool);
+        }
+      }
+      expect(toolNames(ADMIN, WEB_SESSION)).toEqual(
+        sorted([...PUBLIC_FOR_STAFF, ...ADMIN_BASIC, ...ADMIN_VERIFIED]),
+      );
+    });
+
+    it('nadie más recibe ninguna, por ningún medio', () => {
+      process.env[ACTIONS] = 'true';
+      process.env[CLINICAL] = 'true';
+
+      for (const [actor, context] of [
+        [ANONYMOUS, WEB_PUBLIC],
+        [PATIENT, WEB_SESSION],
+        [PATIENT, WHATSAPP_LINKED],
+        [PATIENT, WHATSAPP_PHONE],
+        [DOCTOR, WEB_SESSION],
+        [DOCTOR, WHATSAPP_LINKED],
+        [DOCTOR, WHATSAPP_PHONE],
+      ] as [ChatActor, ToolContext][]) {
+        const names = toolNames(actor, context);
+        for (const tool of [...ADMIN_BASIC, ...ADMIN_VERIFIED]) {
+          expect(names).not.toContain(tool);
+        }
+      }
+    });
   });
 });

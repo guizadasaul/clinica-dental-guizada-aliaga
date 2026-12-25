@@ -1,7 +1,20 @@
 import { UserRole } from '../../../auth/domain/value-objects/UserRole';
 import type { AppointmentsService } from '../../../appointments/application/appointments.service';
 import type { ReportsService } from '../../../reports/application/reports.service';
+import {
+  toolContext,
+  WEB_SESSION,
+  WHATSAPP_LINKED,
+} from '../../application/testing/tool-contexts';
 import type { ChatActor } from '../../domain/ChatActor';
+import { ToolOutputWithLinks } from '../../domain/ChatLink';
+import { AdminPanelLinkTool } from './admin-panel.tools';
+import { GetClinicCollectionsTool } from './admin-collections.tools';
+import { GetClinicDoctorsTool } from './admin-doctors.tools';
+import {
+  GetAssistantUsageTool,
+  GetPendingCommentsTool,
+} from './admin-insights.tools';
 import {
   ADMIN_TOOLS,
   GetClinicAgendaTool,
@@ -39,8 +52,131 @@ describe('admin tools (CLI-93)', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('exporta las 4 tools de admin', () => {
-    expect(ADMIN_TOOLS).toHaveLength(4);
+  it('exporta las 9 tools de admin: las 4 de siempre y las de doctores, cobros, comentarios, uso y el link al panel', () => {
+    expect(ADMIN_TOOLS).toEqual([
+      GetClinicOperationalReportTool,
+      GetClinicFinancialReportTool,
+      GetClinicAgendaTool,
+      GetTopTreatmentsTool,
+      GetClinicDoctorsTool,
+      GetClinicCollectionsTool,
+      GetPendingCommentsTool,
+      GetAssistantUsageTool,
+      AdminPanelLinkTool,
+    ]);
+  });
+
+  // En la web cada respuesta lleva el botón a la pantalla donde está eso;
+  // por WhatsApp sería un link más en el mensaje, y van los datos solos.
+  describe('botones', () => {
+    beforeEach(() => {
+      reportsService.getOperationalReport.mockResolvedValue({
+        from: '2026-09-01',
+        to: '2026-09-30',
+        doctors: [],
+      });
+      reportsService.getFinancialReport.mockResolvedValue({
+        from: '2026-09-01',
+        to: '2026-09-30',
+        doctors: [],
+      });
+      reportsService.getTopTreatments.mockResolvedValue({
+        from: '2026-09-01',
+        to: '2026-09-30',
+        treatments: [],
+      });
+      appointmentsService.getAgenda.mockResolvedValue([]);
+    });
+
+    const REPORTS = {
+      label: 'Ver reportes',
+      url: 'http://localhost:4200/dashboard',
+    };
+
+    it.each([
+      [
+        'get_clinic_operational_report',
+        (context?: typeof WEB_SESSION) =>
+          new GetClinicOperationalReportTool(reports).execute(
+            admin,
+            SEPTEMBER,
+            context,
+          ),
+      ],
+      [
+        'get_clinic_financial_report',
+        (context?: typeof WEB_SESSION) =>
+          new GetClinicFinancialReportTool(reports).execute(
+            admin,
+            SEPTEMBER,
+            context,
+          ),
+      ],
+      [
+        'get_top_treatments',
+        (context?: typeof WEB_SESSION) =>
+          new GetTopTreatmentsTool(reports).execute(admin, SEPTEMBER, context),
+      ],
+    ])(
+      '%s: en la web lleva «Ver reportes»; por WhatsApp o sin contexto, no',
+      async (_name, run) => {
+        const onWeb = (await run(WEB_SESSION)) as ToolOutputWithLinks;
+
+        expect(onWeb).toBeInstanceOf(ToolOutputWithLinks);
+        expect(onWeb.links).toEqual([REPORTS]);
+        expect(onWeb.finalReply).toBeNull();
+        expect(onWeb.data).toMatchObject({
+          from: '2026-09-01',
+          buttons: ['Ver reportes'],
+        });
+        expect(await run(WHATSAPP_LINKED)).not.toBeInstanceOf(
+          ToolOutputWithLinks,
+        );
+        expect(await run()).not.toBeInstanceOf(ToolOutputWithLinks);
+      },
+    );
+
+    it('get_clinic_agenda: el botón abre la agenda en ese día y con ese doctor', async () => {
+      const result = (await new GetClinicAgendaTool(appointments).execute(
+        admin,
+        { date: '2026-09-15', doctorId: DOCTOR_ID },
+        toolContext({ locale: 'pt' }),
+      )) as ToolOutputWithLinks;
+
+      expect(result.links).toEqual([
+        {
+          label: 'Abrir a agenda',
+          url: `http://localhost:4200/dashboard/agenda?dia=2026-09-15&doctor=${DOCTOR_ID}`,
+        },
+      ]);
+      expect(result.data).toMatchObject({ date: '2026-09-15', total: 0 });
+    });
+
+    it('get_clinic_agenda: sin fecha ni doctor abre la de hoy, de la clínica entera', async () => {
+      const result = (await new GetClinicAgendaTool(appointments).execute(
+        admin,
+        {},
+        WEB_SESSION,
+      )) as ToolOutputWithLinks;
+
+      expect(result.links).toEqual([
+        {
+          label: 'Abrir la agenda',
+          url: `http://localhost:4200/dashboard/agenda?dia=${clinicDate(new Date())}`,
+        },
+      ]);
+    });
+
+    it('get_clinic_agenda: por WhatsApp van los datos solos', async () => {
+      const result = await new GetClinicAgendaTool(appointments).execute(
+        admin,
+        {},
+        WHATSAPP_LINKED,
+      );
+
+      expect(result).not.toBeInstanceOf(ToolOutputWithLinks);
+      expect(result).not.toHaveProperty('buttons');
+    });
   });
 
   describe.each([

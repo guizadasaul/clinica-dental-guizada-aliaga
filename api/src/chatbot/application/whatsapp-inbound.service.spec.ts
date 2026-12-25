@@ -472,9 +472,18 @@ describe('WhatsappInboundService (CLI-101)', () => {
       expect(WHATSAPP_REPLIES.linked).not.toContain('historia clínica');
     });
 
-    it('a un número compartido le dice dónde pedir el código: en "Mis datos", o en "Mi perfil" si es doctor', () => {
+    it('a un número compartido le dice dónde pedir el código: en "Mis datos", o en "Mi perfil" si es doctor o administrador', () => {
       expect(WHATSAPP_REPLIES.ambiguousHint).toContain(
-        'pide un código en "Mis datos" (en "Mi perfil" si eres doctor)',
+        'pide un código en "Mis datos" (en "Mi perfil" si eres doctor o administrador)',
+      );
+    });
+
+    it('al administrador le nombra lo que consulta desde ahora y que por WhatsApp no cambia nada', () => {
+      expect(WHATSAPP_REPLIES.linkedAdmin).toContain(
+        'los reportes, los cobros, los doctores y la agenda de la clínica',
+      );
+      expect(WHATSAPP_REPLIES.linkedAdmin).toContain(
+        'Los cambios se hacen desde tu panel.',
       );
     });
 
