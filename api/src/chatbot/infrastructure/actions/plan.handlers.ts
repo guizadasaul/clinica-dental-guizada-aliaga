@@ -19,14 +19,10 @@ import {
 } from '../../../quotes/domain/QuotePlanMatching.js';
 import type { PricedTreatment } from '../../../treatments/application/PricedTreatment.js';
 import { TreatmentsService } from '../../../treatments/application/treatments.service.js';
-import type { ChatActionKind } from '../../domain/ChatAction.js';
 import type {
   ChatActionExecution,
-  ChatActionHandler,
   ChatActionResult,
 } from '../../domain/ChatActionHandler.js';
-import type { ChatLink } from '../../domain/ChatLink.js';
-import type { ChatLocale } from '../../domain/ChatLocale.js';
 import { round2 } from '../tools/doctor-common.js';
 import { panelLinks } from '../tools/panel-links.js';
 import {
@@ -35,6 +31,7 @@ import {
   sameAmount,
 } from '../tools/plan-helpers.js';
 import { qrAttachment } from '../tools/qr-attachment.js';
+import { AGAIN, PatientActionHandler } from './patient-action.handler.js';
 import { PayloadReader } from './payload-reader.js';
 
 /**
@@ -46,15 +43,10 @@ import { PayloadReader } from './payload-reader.js';
  * presupuesto, el tipo de cambio): si algo cambió entre la propuesta y la
  * confirmación, no se ejecuta. Lo que el doctor vio es lo que se guarda.
  */
-const AGAIN = 'Pídemelo otra vez para ver los datos de ahora';
 const QUOTE_CHANGED = `El presupuesto cambió mientras tanto. ${AGAIN}`;
 const BALANCE_CHANGED = `El saldo cambió mientras tanto. ${AGAIN}`;
 const RATE_CHANGED = `El tipo de cambio cambió mientras tanto. ${AGAIN}`;
 const TREATMENT_GONE = `Ese tratamiento ya no está en el catálogo. ${AGAIN}`;
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-type PatientScreen = (locale: ChatLocale, patientId: string) => ChatLink;
-
 /** El presupuesto de ESE paciente: uno de otro paciente es como si no existiera. */
 function quoteOf(detail: PatientFinanceDetail, quoteId: string): Quote {
   const quote = detail.quotes.find((candidate) => candidate.id === quoteId);
@@ -75,28 +67,6 @@ async function activeTreatment(
     throw new ConflictException(TREATMENT_GONE);
   }
   return treatment;
-}
-
-/** Acciones sobre un paciente: si no se pudo guardar, el botón lleva a su pantalla. */
-abstract class PatientActionHandler implements ChatActionHandler {
-  abstract readonly kind: ChatActionKind;
-  /** La pantalla del panel donde esto mismo se hace a mano. */
-  protected abstract readonly screen: PatientScreen;
-
-  abstract execute(
-    execution: ChatActionExecution,
-    payload: Record<string, unknown>,
-  ): Promise<ChatActionResult>;
-
-  manualLink(
-    locale: ChatLocale,
-    payload: Record<string, unknown> | null,
-  ): ChatLink {
-    const patientId = payload?.['patientId'];
-    return typeof patientId === 'string' && UUID.test(patientId)
-      ? this.screen(locale, patientId)
-      : panelLinks.patients(locale);
-  }
 }
 
 @Injectable()

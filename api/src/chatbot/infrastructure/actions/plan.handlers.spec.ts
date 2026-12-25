@@ -147,7 +147,9 @@ describe('manejadores de cobros, tratamientos y presupuestos', () => {
     expect(kinds.toSorted((a, b) => a.localeCompare(b))).toEqual(
       CHAT_ACTION_KINDS.filter(
         (kind) =>
-          !kind.startsWith('appointment_') && !kind.startsWith('time_block_'),
+          kind.startsWith('qr_charge_') ||
+          kind.startsWith('treatment_') ||
+          kind.startsWith('quote_'),
       ).toSorted((a, b) => a.localeCompare(b)),
     );
   });

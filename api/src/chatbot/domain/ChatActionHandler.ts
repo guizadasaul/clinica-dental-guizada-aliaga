@@ -2,6 +2,7 @@ import type { ChatActionKind } from './ChatAction';
 import type { ChatAttachment } from './ChatAttachment';
 import type { ChatLink } from './ChatLink';
 import type { ChatLocale } from './ChatLocale';
+import type { ToolFeature } from './toolPermissions';
 
 /** Quién confirma. Sale de la sesión de la petición, nunca de la propuesta. */
 export interface ChatActionExecution {
@@ -37,6 +38,13 @@ export class InvalidActionPayloadError extends Error {
  */
 export interface ChatActionHandler {
   readonly kind: ChatActionKind;
+  /**
+   * El interruptor que, además del de las acciones, tiene que estar encendido
+   * para proponer y para confirmar este tipo (la historia clínica tiene el
+   * suyo). Si se apaga con una tarjeta a la vista, esa tarjeta ya no se
+   * ejecuta.
+   */
+  readonly requires?: ToolFeature;
   execute(
     execution: ChatActionExecution,
     payload: Record<string, unknown>,

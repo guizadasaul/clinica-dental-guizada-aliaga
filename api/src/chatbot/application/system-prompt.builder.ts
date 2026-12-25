@@ -12,7 +12,7 @@ import {
   CLINIC_WHATSAPP,
   doctorContactsText,
 } from '../domain/ClinicContacts';
-import { canProposeFrom } from './tool-features';
+import { canProposeFrom, isFeatureEnabled } from './tool-features';
 
 const USER_TYPE_LABEL: Record<ActorRole, string> = {
   [ANONYMOUS_ROLE]: 'visitante (sin sesión)',
@@ -127,7 +127,17 @@ const DOCTOR_PATIENTS =
 // Lo que el asistente no hace en ningún caso, ni con tarjeta.
 const DOCTOR_PANEL_ALWAYS =
   'paciente nuevo y la historia clínica (antecedentes, alergias, odontograma)';
-const DOCTOR_PANEL_ONLY = `cobrar, registrar un tratamiento, presupuestos, ${DOCTOR_PANEL_ALWAYS}`;
+// Con la historia clínica encendida (CHAT_CLINICAL_ENABLED): donde solo
+// consulta la lee pero no la cambia; donde propone, queda fuera lo que no
+// tiene tarjeta.
+const DOCTOR_PANEL_CLINICAL_READ =
+  'paciente nuevo y cambiar la historia clínica (aquí solo la consultas)';
+const DOCTOR_PANEL_CLINICAL_PROPOSE =
+  'paciente nuevo, hábitos de higiene y examen clínico';
+const DOCTOR_CLINICAL_READS =
+  'También su historia clínica (get_patient_clinical_record): di lo que está registrado, tal cual, sin interpretarlo ni recomendar nada.';
+const DOCTOR_CLINICAL_PROPOSALS =
+  '- También con tarjeta: sus antecedentes médicos (propose_medical_history_update), su diagnóstico por pieza (propose_diagnosis_update), sus datos de contacto (propose_patient_update) y la invitación para que cree su cuenta (propose_patient_invite). Manda solo lo que cambia: lo demás queda como está.';
 const DOCTOR_PANEL_LINK =
   'llama a get_panel_link y el sistema agrega el link a esa pantalla';
 // Donde solo consulta, un pedido de cambio en la agenda tiene una sola
@@ -135,10 +145,12 @@ const DOCTOR_PANEL_LINK =
 // nada más, en staging y en los evals el modelo seguía la de reservar de los
 // pacientes: buscaba horarios libres, pedía confirmar y decía que había
 // agendado.
-const DOCTOR_READ_ONLY = [
-  '- Aquí solo consultas. Si pide agendar, reprogramar o cancelar una cita, marcar que no asistió o reservar un horario, llama en ese mismo turno a agenda_change_link: no busques horarios libres ni le pidas más datos.',
-  `- También solo en el panel: ${DOCTOR_PANEL_ONLY}. Para eso ${DOCTOR_PANEL_LINK}; nunca ofrezcas hacerlo tú.`,
-].join('\n');
+function doctorReadOnly(panelAlways: string): string {
+  return [
+    '- Aquí solo consultas. Si pide agendar, reprogramar o cancelar una cita, marcar que no asistió o reservar un horario, llama en ese mismo turno a agenda_change_link: no busques horarios libres ni le pidas más datos.',
+    `- También solo en el panel: cobrar, registrar un tratamiento, presupuestos, ${panelAlways}. Para eso ${DOCTOR_PANEL_LINK}; nunca ofrezcas hacerlo tú.`,
+  ].join('\n');
+}
 
 /**
  * La guía del doctor depende de por dónde escribe (es guía, no control: las
@@ -147,6 +159,8 @@ const DOCTOR_READ_ONLY = [
  *   y presupuestos), que quedan en una tarjeta.
  * - Por WhatsApp con el número vinculado consulta lo mismo y no cambia nada.
  * - Por WhatsApp con el número del perfil ve lo de siempre.
+ * Con la historia clínica encendida suma leerla (nunca con el número del
+ * perfil) y, donde propone, cambiarla con una tarjeta.
  */
 function doctorGuide(
   context: Pick<ToolContext, 'channel' | 'assurance'>,
@@ -154,21 +168,32 @@ function doctorGuide(
   if (!assuranceAtLeast(context.assurance, 'linked')) {
     return [
       `${DOCTOR_INTRO} Por este medio solo ves su agenda, sus pacientes asignados y sus números; lo demás está en el panel.`,
-      DOCTOR_READ_ONLY,
+      doctorReadOnly(DOCTOR_PANEL_ALWAYS),
     ].join('\n');
   }
-  const reads = `Ves su agenda y la de la clínica y, de cualquier paciente, su resumen, tratamientos, presupuestos y pagos. ${DOCTOR_PATIENTS}`;
-  // La misma cuenta que decide qué herramientas existen: si no coincidieran,
-  // la guía nombraría una que el modelo no tiene.
+  // Las mismas cuentas que deciden qué herramientas existen: si no
+  // coincidieran, la guía nombraría una que el modelo no tiene.
+  const clinical = isFeatureEnabled('clinical');
+  const reads = [
+    'Ves su agenda y la de la clínica y, de cualquier paciente, su resumen, tratamientos, presupuestos y pagos.',
+    ...(clinical ? [DOCTOR_CLINICAL_READS] : []),
+    DOCTOR_PATIENTS,
+  ].join(' ');
   if (!canProposeFrom('actions', context)) {
-    return [`${DOCTOR_INTRO} ${reads}`, DOCTOR_READ_ONLY].join('\n');
+    return [
+      `${DOCTOR_INTRO} ${reads}`,
+      doctorReadOnly(
+        clinical ? DOCTOR_PANEL_CLINICAL_READ : DOCTOR_PANEL_ALWAYS,
+      ),
+    ].join('\n');
   }
   return [
     `${DOCTOR_INTRO} ${reads}`,
     '- Para agendar, reprogramar, cancelar, marcar que no asistió o reservar un horario, llama en ese mismo turno a la herramienta propose_ que corresponda. Agendar pide paciente, día y hora; para cambiar o cancelar una cita basta el paciente: la cita la encuentra la herramienta. Él agenda cualquier día y hora, también fuera del horario de atención: no te niegues. Eso le muestra una tarjeta con un botón: nada queda guardado hasta que él lo toca. Nunca digas que algo quedó agendado, cancelado, cobrado, registrado ni guardado.',
     '- Igual, con tarjeta: cobrar con QR (propose_qr_charge: cada tratamiento va por su saldo completo, sin montos sueltos), registrar un tratamiento que YA se hizo (propose_treatment_record) y agregar, quitar o compartir en su presupuesto (propose_quote_change: ahí va lo que falta hacer). Llámala con lo que dijo; si falta un dato, ella te lo dice y recién entonces preguntas.',
     '- Las líneas "[Propuesta: ...]" del historial las pone el sistema y dicen en qué quedó cada tarjeta. Tú nunca las escribes: sin llamar a la herramienta no hay tarjeta.',
-    `- Solo en el panel, no aquí: cobrar en efectivo, ${DOCTOR_PANEL_ALWAYS}. Para eso ${DOCTOR_PANEL_LINK}; nunca ofrezcas hacerlo tú.`,
+    ...(clinical ? [DOCTOR_CLINICAL_PROPOSALS] : []),
+    `- Solo en el panel, no aquí: cobrar en efectivo, ${clinical ? DOCTOR_PANEL_CLINICAL_PROPOSE : DOCTOR_PANEL_ALWAYS}. Para eso ${DOCTOR_PANEL_LINK}; nunca ofrezcas hacerlo tú.`,
   ].join('\n');
 }
 

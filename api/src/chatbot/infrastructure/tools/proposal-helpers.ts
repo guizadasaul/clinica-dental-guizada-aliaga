@@ -136,6 +136,23 @@ export function nameMatches(name: string, query: string): boolean {
     .every((word) => normalized.includes(word));
 }
 
+/**
+ * Los que se llaman así: los que coinciden enteros o, si no hay ninguno, los
+ * que contienen cada palabra («caries» → los cuatro grados de caries).
+ */
+export function namedLike<T>(
+  items: readonly T[],
+  nameOf: (item: T) => string,
+  query: string,
+): T[] {
+  const wanted = normalizeText(query);
+  const matches = items.filter((item) => nameMatches(nameOf(item), query));
+  const exact = matches.filter(
+    (item) => normalizeText(nameOf(item)) === wanted,
+  );
+  return exact.length > 0 ? exact : matches;
+}
+
 /** Con estas palabras se dice sobre qué pieza va algo: «… de la pieza 48». */
 const TOOTH_WORDS: ReadonlySet<string> = new Set([
   'de',

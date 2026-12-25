@@ -17,5 +17,7 @@ import { R2XrayStorage } from './infrastructure/r2/r2-xray.storage';
     { provide: XrayRepository, useClass: PrismaXrayRepository },
     { provide: XrayStorage, useClass: R2XrayStorage },
   ],
+  // El asistente del doctor dice cuántas radiografías hay y de cuándo.
+  exports: [XraysService],
 })
 export class XraysModule {}

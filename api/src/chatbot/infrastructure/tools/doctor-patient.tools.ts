@@ -164,7 +164,7 @@ function paymentView(payment: Payment, quoteNumber: number) {
 }
 
 /** Los botones a sus pantallas solo en la web: por WhatsApp alargan el mensaje. */
-function withLinks(
+export function withLinks(
   data: object,
   context: ToolContext,
   links: ChatLink[],
@@ -176,7 +176,7 @@ const NOT_AMONG_MINE =
   'Ninguno entre sus pacientes asignados. Puede ser de otro doctor o no tener ninguno: él trabaja con cualquier paciente de la clínica, así que busca otra vez sin onlyMine.';
 
 /** Base de las consultas sobre UN paciente: resuelve el nombre y delega. */
-abstract class PatientQueryTool<TArgs extends PatientArgsDto> {
+export abstract class PatientQueryTool<TArgs extends PatientArgsDto> {
   protected constructor(protected readonly patientsService: PatientsService) {}
 
   async execute(

@@ -525,6 +525,153 @@ describe('StepOdontogramComponent', () => {
     });
   });
 
+  describe('otra versión guardada con la pantalla abierta (el asistente)', () => {
+    /** La versión 2: la del asistente, con una gingivitis más. */
+    const NEWER_EXAM: DentalExam = {
+      ...CURRENT_EXAM,
+      id: 'exam-2',
+      version: 2,
+      kind: 'correction',
+      changeReason: 'Desde el asistente: se agrega Gingivitis',
+      findings: [
+        ...CURRENT_EXAM.findings,
+        {
+          ...CURRENT_EXAM.findings[0],
+          id: 'finding-2',
+          diagnosisId: 'diag-gingivitis',
+          diagnosisCode: 'gingivitis',
+          diagnosisName: 'Gingivitis',
+          diagnosisScope: 'multiple_teeth',
+          diagnosisColor: '#0d9488',
+          categoryName: 'Alteraciones periodontales',
+          toothNumber: 31,
+          applicationGroupId: 'group-1',
+          modifierValue: null,
+        },
+      ],
+    };
+    const NEWER_VERSIONS: DentalExamVersionSummary[] = [
+      { ...VERSIONS[0], id: 'exam-2', version: 2, kind: 'correction', findingsCount: 2 },
+      ...VERSIONS,
+    ];
+
+    async function newerArrives(fixture: ReturnType<typeof setup>): Promise<void> {
+      fixture.componentRef.setInput('versions', NEWER_VERSIONS);
+      fixture.componentRef.setInput('currentExam', NEWER_EXAM);
+      await settle(fixture);
+    }
+    const entries = (fixture: ReturnType<typeof setup>) =>
+      [...(fixture.nativeElement as HTMLElement).querySelectorAll('.odontogram-step__entry')].map(
+        (entry) => entry.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      );
+    const notice = (fixture: ReturnType<typeof setup>) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('.odontogram-step__copy-confirm');
+    const noticeButton = (fixture: ReturnType<typeof setup>, label: string) =>
+      [...notice(fixture)!.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent?.trim() === label,
+      )!;
+
+    it('sin cambios propios, muestra la versión nueva y sigue sin nada para guardar', async () => {
+      const fixture = await setupWithExistingExam();
+
+      await newerArrives(fixture);
+
+      expect(entries(fixture)).toHaveLength(2);
+      expect(entries(fixture).join(' ')).toContain('Gingivitis');
+      expect(notice(fixture)).toBeNull();
+      expect(submitButton(fixture).disabled).toBe(true);
+      expect(el(fixture, '#changeReason')).toBeFalsy();
+    });
+
+    it('con cambios sin guardar no los pisa: avisa y deja elegir', async () => {
+      const fixture = await setupWithExistingExam();
+      addGeneralFinding(fixture);
+      await settle(fixture);
+
+      await newerArrives(fixture);
+
+      expect(notice(fixture)?.textContent).toContain('El diagnóstico guardado cambió mientras editabas');
+      expect(notice(fixture)?.textContent).toContain('Si guardas lo tuyo, lo reemplaza');
+      // Lo que tenía en pantalla sigue ahí, sin la gingivitis de la otra versión.
+      expect(entries(fixture).join(' ')).toContain('Lesión de lengua');
+      expect(entries(fixture).join(' ')).not.toContain('Gingivitis');
+    });
+
+    it('con el panel de un hallazgo abierto tampoco lo pisa', async () => {
+      const fixture = await setupWithExistingExam();
+      openAddPanel(fixture);
+      await settle(fixture);
+
+      await newerArrives(fixture);
+
+      expect(notice(fixture)).not.toBeNull();
+      expect(el(fixture, '.odontogram-step__panel')).toBeTruthy();
+    });
+
+    it('«Seguir con lo mío» quita el aviso y al guardar manda lo que él tenía', async () => {
+      const fixture = await setupWithExistingExam();
+      addGeneralFinding(fixture);
+      await settle(fixture);
+      await newerArrives(fixture);
+      const emitted: CreateDentalExamRequest[] = [];
+      fixture.componentInstance.submitStep.subscribe((value) => emitted.push(value));
+
+      noticeButton(fixture, 'Seguir con lo mío').click();
+      await settle(fixture);
+      const reason = el<HTMLTextAreaElement>(fixture, '#changeReason');
+      reason.value = 'Se agrega lesión de lengua';
+      reason.dispatchEvent(new Event('input'));
+      await settle(fixture);
+      submitButton(fixture).click();
+      await settle(fixture);
+
+      expect(notice(fixture)).toBeNull();
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0].findings.map((f) => f.diagnosisCode)).toEqual([
+        'caries_segundo_grado',
+        'lesion_lengua',
+      ]);
+    });
+
+    it('«Descartar lo mío y cargar el guardado» deja la versión nueva, sin cambios pendientes', async () => {
+      const fixture = await setupWithExistingExam();
+      addGeneralFinding(fixture);
+      await settle(fixture);
+      await newerArrives(fixture);
+
+      noticeButton(fixture, 'Descartar lo mío y cargar el guardado').click();
+      await settle(fixture);
+
+      expect(notice(fixture)).toBeNull();
+      expect(entries(fixture).join(' ')).toContain('Gingivitis');
+      expect(entries(fixture).join(' ')).not.toContain('Lesión de lengua');
+      expect(submitButton(fixture).disabled).toBe(true);
+    });
+
+    it('la misma versión otra vez no cambia nada', async () => {
+      const fixture = await setupWithExistingExam();
+      addGeneralFinding(fixture);
+      await settle(fixture);
+
+      fixture.componentRef.setInput('currentExam', { ...CURRENT_EXAM });
+      await settle(fixture);
+
+      expect(notice(fixture)).toBeNull();
+      expect(entries(fixture).join(' ')).toContain('Lesión de lengua');
+    });
+
+    it('en un diagnóstico nuevo el vigente es solo de consulta: no carga nada ni avisa', async () => {
+      const fixture = await setupWithExistingExam('new');
+      addGeneralFinding(fixture);
+      await settle(fixture);
+
+      await newerArrives(fixture);
+
+      expect(notice(fixture)).toBeNull();
+      expect(entries(fixture).join(' ')).not.toContain('Gingivitis');
+    });
+  });
+
   it('corregir el vigente no manda kind (lo decide el backend)', async () => {
     const fixture = await setupWithExistingExam();
     addGeneralFinding(fixture);

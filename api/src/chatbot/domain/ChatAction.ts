@@ -21,6 +21,10 @@ export const CHAT_ACTION_KINDS = [
   'quote_item_add',
   'quote_item_remove',
   'quote_share',
+  'medical_history_update',
+  'diagnosis_update',
+  'patient_contact_update',
+  'patient_invite_send',
 ] as const;
 export type ChatActionKind = (typeof CHAT_ACTION_KINDS)[number];
 

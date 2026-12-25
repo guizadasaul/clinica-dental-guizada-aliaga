@@ -75,6 +75,8 @@ export interface ChatActionsState {
 /** Códigos que una herramienta de propuesta le devuelve al modelo cuando no puede proponer. */
 export const PROPOSAL_UNAVAILABLE = { error: 'actions_unavailable' };
 
+const UNAVAILABLE =
+  'Las acciones del asistente no están disponibles en este momento';
 const REJECTION_STATUSES: ReadonlySet<number> = new Set([400, 409, 422]);
 const NOT_FOUND_STATUS = 404;
 
@@ -140,7 +142,7 @@ export class ChatActionsService {
       context.assurance !== 'session' ||
       !context.sessionId ||
       !isFeatureEnabled('actions') ||
-      !this.handlers.has(input.kind)
+      !this.isKindEnabled(input.kind)
     ) {
       return PROPOSAL_UNAVAILABLE;
     }
@@ -203,6 +205,9 @@ export class ChatActionsService {
     const action = await this.requireOwn(actionId, user.id);
     if (action.status !== 'pending') {
       return this.outcomeOf(action);
+    }
+    if (!this.isKindEnabled(action.kind)) {
+      throw new ServiceUnavailableException(UNAVAILABLE);
     }
     if (action.expiresAt.getTime() <= now.getTime()) {
       await this.repo.expireStale(now, user.id);
@@ -280,7 +285,9 @@ export class ChatActionsService {
       return [];
     }
     const pending = await this.repo.findPendingForUser(user.id, new Date());
-    return pending.map(toProposalAttachment);
+    return pending
+      .filter((action) => this.isKindEnabled(action.kind))
+      .map(toProposalAttachment);
   }
 
   /**
@@ -490,9 +497,16 @@ export class ChatActionsService {
 
   private ensureEnabled(): void {
     if (!isFeatureEnabled('actions')) {
-      throw new ServiceUnavailableException(
-        'Las acciones del asistente no están disponibles en este momento',
-      );
+      throw new ServiceUnavailableException(UNAVAILABLE);
     }
+  }
+
+  /** true si ese tipo tiene manejador y, si pide otro interruptor, está encendido. */
+  private isKindEnabled(kind: ChatActionKind): boolean {
+    const handler = this.handlers.get(kind);
+    return (
+      handler !== undefined &&
+      (handler.requires === undefined || isFeatureEnabled(handler.requires))
+    );
   }
 }

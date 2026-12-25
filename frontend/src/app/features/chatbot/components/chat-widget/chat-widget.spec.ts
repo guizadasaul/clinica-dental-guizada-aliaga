@@ -20,7 +20,13 @@ import type {
   ChatAttachment,
   ChatQrPayment,
 } from '../../models/chat.model';
-import { CHAT_MESSAGE_MAX_LENGTH, ChatWidgetComponent, isOwnUrl, toSegments } from './chat-widget';
+import {
+  CHAT_MESSAGE_MAX_LENGTH,
+  ChatWidgetComponent,
+  isOwnUrl,
+  isWhatsappUrl,
+  toSegments,
+} from './chat-widget';
 
 const ORIGIN = globalThis.location.origin;
 
@@ -114,6 +120,27 @@ function setup(
     bubbles,
   };
 }
+
+describe('isWhatsappUrl', () => {
+  it('solo https://wa.me, con el número y el mensaje que traiga', () => {
+    expect(isWhatsappUrl('https://wa.me/59170012345?text=Hola%20Ana')).toBe(true);
+    expect(isWhatsappUrl('https://wa.me/59170012345')).toBe(true);
+  });
+
+  it.each([
+    'http://wa.me/59170012345',
+    'https://wa.me.evil.example.com/59170012345',
+    'https://evil.example.com/wa.me/59170012345',
+    'https://evil.example.com/?next=https://wa.me/59170012345',
+    'https://api.whatsapp.com/send?phone=59170012345',
+    'javascript:alert(1)//wa.me',
+    'wa.me/59170012345',
+    'no es una url',
+    '',
+  ])('"%s" no pasa', (url) => {
+    expect(isWhatsappUrl(url)).toBe(false);
+  });
+});
 
 describe('isOwnUrl / toSegments', () => {
   it('solo acepta links del propio origen', () => {
@@ -846,6 +873,65 @@ describe('ChatWidgetComponent: el doctor y las propuestas del asistente', () => 
       expect(cardText('.action-card__title')).toBe('Cita nueva');
       expect(q('.chat-msg--card .chat-msg__link')?.textContent).toContain('Abrir la agenda');
       expect(settled).toEqual([{ kind: 'appointment_create' }]);
+    });
+
+    describe('la invitación por WhatsApp', () => {
+      const WHATSAPP = 'https://wa.me/59170012345?text=Hola%20Ana%2C%20crea%20tu%20cuenta';
+      const INVITE = proposal({
+        kind: 'patient_invite_send',
+        title: 'Invitación para crear su cuenta',
+        lines: [
+          { label: 'Paciente', value: 'Ana Rojas' },
+          { label: 'Por', value: 'WhatsApp' },
+        ],
+        confirmLabel: 'Preparar invitación',
+      });
+
+      it('al confirmar deja un botón que abre WhatsApp en otra pestaña, y el chat sigue abierto', async () => {
+        const { chatbot, confirm, q, status } = await withProposal(INVITE);
+        const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+        chatbot.confirmAction.mockReturnValue(
+          of({
+            status: 'done',
+            message: 'Invitación lista: Ana Rojas · ábrela en WhatsApp y envíala',
+            links: [{ label: 'Abrir WhatsApp', url: WHATSAPP }],
+          } satisfies ChatActionOutcome),
+        );
+
+        await confirm();
+
+        const link = q<HTMLAnchorElement>('.chat-msg--card .chat-msg__link')!;
+        expect(status()).toBe('done');
+        expect(link.getAttribute('href')).toBe(WHATSAPP);
+        expect(link.target).toBe('_blank');
+        expect(link.rel).toBe('noopener noreferrer');
+        expect(link.textContent?.trim()).toBe('Abrir WhatsApp');
+        expect(link.querySelector('app-whatsapp-icon')).not.toBeNull();
+        expect(link.querySelector('.material-symbols-outlined')).toBeNull();
+        // No es una pantalla del panel: ni navega adentro ni cierra el chat.
+        expect(navigate).not.toHaveBeenCalled();
+        expect(q('.chat-panel')).not.toBeNull();
+        expect(q('.chat-msg__link-text')).toBeNull();
+      });
+
+      it('cualquier otro link de fuera que llegue con el resultado queda como texto', async () => {
+        const { chatbot, confirm, q, root } = await withProposal(INVITE);
+        chatbot.confirmAction.mockReturnValue(
+          of({
+            status: 'done',
+            message: 'Invitación lista.',
+            links: [{ label: 'Abrir WhatsApp', url: 'https://wa.me.evil.example.com/59170012345' }],
+          } satisfies ChatActionOutcome),
+        );
+
+        await confirm();
+
+        expect(q('.chat-msg--card .chat-msg__link')).toBeNull();
+        expect(root.querySelector('a[href*="evil.example.com"]')).toBeNull();
+        expect(q('.chat-msg__link-text')?.textContent?.trim()).toBe(
+          'Abrir WhatsApp: https://wa.me.evil.example.com/59170012345',
+        );
+      });
     });
 
     it('«Descartar» la descarta en el servidor y no toca la agenda', async () => {

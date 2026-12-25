@@ -95,7 +95,65 @@ export class PayloadReader {
     return value as number[];
   }
 
+  optionalIntegers(key: string): number[] | undefined {
+    return this.payload[key] === undefined ? undefined : this.integers(key);
+  }
+
   flag(key: string): boolean {
     return this.payload[key] === true;
   }
+
+  /** Un objeto anidado, con su propio lector. */
+  object(key: string): PayloadReader {
+    const value = this.payload[key];
+    if (!isPlainObject(value)) {
+      throw new InvalidActionPayloadError(this.kind);
+    }
+    return new PayloadReader(this.kind, value);
+  }
+
+  /** Una lista de objetos, cada uno con su propio lector. */
+  objects(key: string): PayloadReader[] {
+    const value = this.payload[key];
+    if (!Array.isArray(value) || !value.every(isPlainObject)) {
+      throw new InvalidActionPayloadError(this.kind);
+    }
+    return value.map((item) => new PayloadReader(this.kind, item));
+  }
+
+  /** Los nombres de los campos que trae. */
+  keys(): string[] {
+    return Object.keys(this.payload);
+  }
+
+  /** Un dato de la ficha tal como está guardado: texto (aunque sea vacío) o null. */
+  nullableText(key: string): string | null {
+    const value = this.payload[key];
+    if (value !== null && typeof value !== 'string') {
+      throw new InvalidActionPayloadError(this.kind);
+    }
+    return value;
+  }
+
+  /** Uno de los valores permitidos. */
+  oneOf<T extends string>(key: string, allowed: readonly T[]): T {
+    const value = this.string(key);
+    if (!(allowed as readonly string[]).includes(value)) {
+      throw new InvalidActionPayloadError(this.kind);
+    }
+    return value as T;
+  }
+
+  optionalOneOf<T extends string>(
+    key: string,
+    allowed: readonly T[],
+  ): T | undefined {
+    return this.payload[key] === undefined
+      ? undefined
+      : this.oneOf(key, allowed);
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

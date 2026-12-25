@@ -16,6 +16,7 @@ describe('interruptores de las herramientas', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
     delete process.env['CHAT_ACTIONS_ENABLED'];
+    delete process.env['CHAT_CLINICAL_ENABLED'];
   });
 
   afterEach(() => {
@@ -53,6 +54,48 @@ describe('interruptores de las herramientas', () => {
     process.env['CHAT_ACTIONS_ENABLED'] = 'true';
 
     expect(isToolEnabled('propose_appointment', WEB_SESSION)).toBe(true);
+  });
+
+  describe('la historia clínica, con su propio interruptor', () => {
+    const READ = 'get_patient_clinical_record';
+    const CHANGES = [
+      'propose_medical_history_update',
+      'propose_diagnosis_update',
+      'propose_patient_update',
+      'propose_patient_invite',
+    ] as const;
+
+    it('apagada si la variable no existe: ni leerla ni cambiarla', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      expect(isFeatureEnabled('clinical')).toBe(false);
+      expect(isToolEnabled(READ, WEB_SESSION)).toBe(false);
+      for (const name of CHANGES) {
+        expect(isToolEnabled(name, WEB_SESSION)).toBe(false);
+      }
+    });
+
+    it('encendida sola deja leerla, y cambiarla pide además el de las acciones', () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      expect(isToolEnabled(READ, WEB_SESSION)).toBe(true);
+      for (const name of CHANGES) {
+        expect(isToolEnabled(name, WEB_SESSION)).toBe(false);
+      }
+
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      for (const name of CHANGES) {
+        expect(isToolEnabled(name, WEB_SESSION)).toBe(true);
+      }
+    });
+
+    it('no enciende ninguna otra herramienta', () => {
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+
+      expect(isToolEnabled('propose_appointment', WEB_SESSION)).toBe(false);
+      expect(isToolEnabled('get_my_agenda', WEB_SESSION)).toBe(true);
+    });
   });
 
   describe('desde dónde se puede proponer', () => {

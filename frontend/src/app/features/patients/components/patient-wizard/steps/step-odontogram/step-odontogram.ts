@@ -7,6 +7,7 @@ import {
   signal,
   computed,
   effect,
+  untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
@@ -184,6 +185,14 @@ export class StepOdontogramComponent {
 
   protected readonly findings = signal<FindingDraft[]>([]);
   private findingsInitialized = false;
+  /** El examen del que salieron los hallazgos que se están corrigiendo. */
+  private loadedExamId: string | null = null;
+  /**
+   * El diagnóstico vigente cambió con esta pantalla abierta (lo guardó el
+   * asistente) y aquí hay cambios sin guardar: se le pregunta al doctor con
+   * cuál sigue, en vez de pisarle lo que hizo.
+   */
+  protected readonly savedMeanwhile = signal<DentalExam | null>(null);
 
   protected readonly toothFindings = computed(() => this.findings().filter((f) => f.scope !== 'general'));
   protected readonly generalFindings = computed(() => this.findings().filter((f) => f.scope === 'general'));
@@ -260,12 +269,44 @@ export class StepOdontogramComponent {
     effect(() => {
       const exam = this.currentExam();
       // Un diagnóstico nuevo arranca en blanco: el vigente queda solo de consulta.
-      if (!exam || this.findingsInitialized || this.isNewDiagnosis()) { return; }
-      this.findingsInitialized = true;
-      const drafts = buildDraftsFromExam(exam);
-      this.findings.set(drafts);
-      this.initialSignature.set(findingsSignature(drafts));
+      if (!exam || this.isNewDiagnosis()) { return; }
+      if (!this.findingsInitialized) {
+        this.loadFrom(exam);
+        return;
+      }
+      if (exam.id === this.loadedExamId) { return; }
+      // Llegó otra versión con la pantalla ya cargada.
+      untracked(() => {
+        if (this.hasChanges() || this.panelOpen()) {
+          this.savedMeanwhile.set(exam);
+        } else {
+          this.loadFrom(exam);
+        }
+      });
     }, { allowSignalWrites: true });
+  }
+
+  private loadFrom(exam: DentalExam): void {
+    this.findingsInitialized = true;
+    this.loadedExamId = exam.id;
+    const drafts = buildDraftsFromExam(exam);
+    this.findings.set(drafts);
+    this.initialSignature.set(findingsSignature(drafts));
+    this.savedMeanwhile.set(null);
+  }
+
+  /** Sigue con lo que tiene en pantalla: al guardar, queda como la versión vigente. */
+  protected onKeepMine(): void {
+    this.savedMeanwhile.set(null);
+  }
+
+  /** Deja lo que no guardó y parte del diagnóstico que quedó guardado. */
+  protected onLoadSaved(): void {
+    const exam = this.savedMeanwhile();
+    if (!exam) { return; }
+    this.onPanelCancel();
+    this.changeReason.reset('');
+    this.loadFrom(exam);
   }
 
   protected modifierLabel(value: string): string {

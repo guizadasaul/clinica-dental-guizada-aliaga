@@ -19,6 +19,10 @@ import {
   paymentMethodLabel,
   round2,
 } from './doctor-common.js';
+import { DOCTOR_CLINICAL_TOOLS } from './doctor-clinical.tools.js';
+import { DOCTOR_DIAGNOSIS_TOOLS } from './doctor-diagnosis.tools.js';
+import { DOCTOR_MEDICAL_HISTORY_TOOLS } from './doctor-medical-history.tools.js';
+import { DOCTOR_CONTACT_TOOLS } from './doctor-patient-contact.tools.js';
 import { DOCTOR_PATIENT_TOOLS } from './doctor-patient.tools.js';
 import { DOCTOR_PROPOSAL_TOOLS } from './doctor-proposal.tools.js';
 import {
@@ -366,4 +370,9 @@ export const DOCTOR_TOOLS = [
   GetMyTopTreatmentsTool,
   GetPanelLinkTool,
   ...DOCTOR_PROPOSAL_TOOLS,
+  // Con CHAT_CLINICAL_ENABLED: la historia clínica y los datos del paciente.
+  ...DOCTOR_CLINICAL_TOOLS,
+  ...DOCTOR_CONTACT_TOOLS,
+  ...DOCTOR_MEDICAL_HISTORY_TOOLS,
+  ...DOCTOR_DIAGNOSIS_TOOLS,
 ];

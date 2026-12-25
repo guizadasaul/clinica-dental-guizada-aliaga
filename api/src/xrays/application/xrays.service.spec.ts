@@ -141,6 +141,52 @@ describe('XraysService', () => {
     });
   });
 
+  describe('findInventory', () => {
+    it('lista las radiografías y lo pendiente sin firmar ningún enlace', async () => {
+      repo.findByPatient.mockResolvedValue([xray({ toothNumbers: [11] })]);
+      repo.findExamRequests.mockResolvedValue([
+        {
+          kind: 'diagnosis',
+          recordedAt: new Date('2026-12-24T00:00:00Z'),
+          toothNumbers: [36],
+        },
+      ]);
+
+      const result = await service.findInventory('p1');
+
+      expect(result).toEqual({
+        enabled: true,
+        xrays: [xray({ toothNumbers: [11] })],
+        requests: [
+          {
+            requestedAt: new Date('2026-12-24T00:00:00Z'),
+            toothNumbers: [36],
+          },
+        ],
+      });
+      expect(storage.signDownload).not.toHaveBeenCalled();
+    });
+
+    it('sin R2 configurado avisa que está apagado y no consulta nada', async () => {
+      storage.isEnabled.mockReturnValue(false);
+
+      await expect(service.findInventory('p1')).resolves.toEqual({
+        enabled: false,
+        xrays: [],
+        requests: [],
+      });
+      expect(repo.findByPatient).not.toHaveBeenCalled();
+    });
+
+    it('404 si la ficha no existe', async () => {
+      repo.patientExists.mockResolvedValue(false);
+
+      await expect(service.findInventory('p1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('startUploads', () => {
     it('reserva las filas y firma original y miniatura', async () => {
       const files = [
