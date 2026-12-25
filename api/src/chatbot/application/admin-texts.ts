@@ -80,6 +80,84 @@ const IN_PANEL: Record<AdminScreen, Localized> = {
   },
 };
 
+/** Cómo se llama cada pantalla en el menú del administrador. */
+const SCREEN_NAME: Record<AdminScreen, Localized> = {
+  reports: { es: 'Inicio', en: 'Home', pt: 'Início' },
+  agenda: { es: 'Agenda', en: 'Schedule', pt: 'Agenda' },
+  doctors: { es: 'Doctores', en: 'Doctors', pt: 'Doutores' },
+  prices: { es: 'Precios', en: 'Prices', pt: 'Preços' },
+  comments: { es: 'Comentarios', en: 'Comments', pt: 'Comentários' },
+  receipts: { es: 'Recibos', en: 'Receipts', pt: 'Recibos' },
+  profile: { es: 'Mi perfil', en: 'My profile', pt: 'Meu perfil' },
+};
+
+/**
+ * Las pantallas que un doctor con el permiso de administrador abre con su
+ * propia cuenta: en su panel tienen la misma dirección.
+ */
+type DelegateOwnScreen = 'agenda' | 'profile';
+
+const DELEGATE_OWN: Record<DelegateOwnScreen, Localized> = {
+  agenda: {
+    es: 'La agenda está en "Agenda" de tu panel.',
+    en: 'The schedule is under "Schedule" in your panel.',
+    pt: 'A agenda está em "Agenda" do seu painel.',
+  },
+  profile: {
+    es: 'Tu cuenta y el asistente por WhatsApp están en "Mi perfil" de tu panel.',
+    en: 'Your account and the WhatsApp assistant are under "My profile" in your panel.',
+    pt: 'Sua conta e o assistente pelo WhatsApp estão em "Meu perfil" do seu painel.',
+  },
+};
+
+// Las demás son del panel del administrador: su cuenta de doctor no las abre,
+// así que no hay link. Se le dice dónde está y con qué cuenta se entra.
+const DELEGATE_ELSEWHERE: Record<ChatLocale, (screen: string) => string> = {
+  es: (screen) =>
+    `Eso se hace en "${screen}" del panel del administrador, al que se entra con la cuenta de la clínica. Desde aquí solo puedo consultarlo.`,
+  en: (screen) =>
+    `That is done under "${screen}" in the administrator's panel, which you open with the clinic's account. From here I can only look it up.`,
+  pt: (screen) =>
+    `Isso se faz em "${screen}" do painel do administrador, que se abre com a conta da clínica. Por aqui só posso consultar.`,
+};
+
+// Por WhatsApp con solo el número de su perfil no ve lo de la clínica entera.
+const DELEGATE_LINK_YOUR_NUMBER: Localized = {
+  es: 'Lo de la clínica entera (reportes, cobros, doctores) te lo respondo por WhatsApp solo con este número vinculado: vincúlalo desde "Mi perfil" de tu panel.',
+  en: 'I answer about the whole clinic (reports, payments, doctors) on WhatsApp only with this number linked: link it from "My profile" in your panel.',
+  pt: 'O que é da clínica inteira (relatórios, recebimentos, doutores) respondo pelo WhatsApp só com este número vinculado: vincule em "Meu perfil" do seu painel.',
+};
+
+/** true si esa pantalla la abre un doctor con el permiso desde su propio panel. */
+export function isDelegateOwnScreen(
+  screen: AdminScreen,
+): screen is DelegateOwnScreen {
+  return screen === 'agenda' || screen === 'profile';
+}
+
+/**
+ * La respuesta a un doctor con el permiso de administrador. Lo del
+ * administrador se cambia en el panel del administrador, que él no abre con
+ * su cuenta: se le dice dónde, sin link. El link va solo a sus propias
+ * pantallas, o a «Mi perfil» cuando le falta vincular el número
+ * (`linkYourNumber`).
+ */
+export function adminDelegateInPanel(
+  screen: AdminScreen,
+  locale: ChatLocale,
+  linkYourNumber = false,
+): string {
+  const pick = (text: Localized) => text[locale] ?? text.es;
+  if (linkYourNumber) {
+    return `${pick(DELEGATE_LINK_YOUR_NUMBER)} ${pick(LINK_BELOW)}`;
+  }
+  if (isDelegateOwnScreen(screen)) {
+    return `${pick(DELEGATE_OWN[screen])} ${pick(LINK_BELOW)}`;
+  }
+  const elsewhere = DELEGATE_ELSEWHERE[locale] ?? DELEGATE_ELSEWHERE.es;
+  return elsewhere(pick(SCREEN_NAME[screen]));
+}
+
 /**
  * Dónde se hace eso en el panel, con el aviso de que el link va debajo. Con
  * `linkYourNumber` suma cómo consultarlo por WhatsApp: vincular el número.

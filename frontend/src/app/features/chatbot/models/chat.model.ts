@@ -72,6 +72,11 @@ export interface ChatActionsState {
   enabled: boolean;
   /** Las propuestas que todavía puede confirmar. */
   pending: ChatActionProposal[];
+  /**
+   * El administrador le dio su permiso en el asistente: además de lo suyo le
+   * pregunta por lo de la clínica entera. Solo viene cuando es cierto.
+   */
+  adminAccess?: true;
 }
 
 /** POST /chat/messages (usuario autenticado). */

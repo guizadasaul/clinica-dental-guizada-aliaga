@@ -1,4 +1,4 @@
-import type { UserRole } from '../../auth/domain/value-objects/UserRole';
+import { UserRole } from '../../auth/domain/value-objects/UserRole';
 
 /** Visitante sin sesión (landing, o un número de WhatsApp sin vincular). */
 export interface AnonymousActor {
@@ -17,6 +17,13 @@ export interface UserActor {
   readonly role: UserRole;
   /** patients.id, solo si es un paciente con ficha; null en cualquier otro caso. */
   readonly patientId: string | null;
+  /**
+   * Permiso de administrador en el asistente (`users.chat_admin_access`). Lo
+   * da el administrador a un doctor desde su ficha. No cambia su rol: suma
+   * las consultas de la clínica entera que figuran en DELEGATED_TO_DOCTORS.
+   * En cualquier otro rol no vale nada (ver isAdminDelegate).
+   */
+  readonly adminAccess?: boolean;
 }
 
 export type ChatActor = AnonymousActor | UserActor;
@@ -28,4 +35,24 @@ export type ActorRole = UserRole | typeof ANONYMOUS_ROLE;
 
 export function actorRole(actor: ChatActor): ActorRole {
   return actor.kind === 'user' ? actor.role : ANONYMOUS_ROLE;
+}
+
+/**
+ * true si es un doctor al que el administrador le dio el permiso. Se mira el
+ * rol además de la marca: en un paciente o un visitante la marca no vale.
+ */
+export function isAdminDelegate(actor: ChatActor): boolean {
+  return (
+    actor.kind === 'user' &&
+    actor.role === UserRole.ODONTOLOGIST &&
+    actor.adminAccess === true
+  );
+}
+
+/** El administrador, o un doctor con su permiso: quien consulta la clínica entera. */
+export function seesClinic(actor: ChatActor): boolean {
+  return (
+    (actor.kind === 'user' && actor.role === UserRole.ADMIN) ||
+    isAdminDelegate(actor)
+  );
 }

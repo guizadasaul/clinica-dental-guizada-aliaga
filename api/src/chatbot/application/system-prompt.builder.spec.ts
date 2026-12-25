@@ -1,5 +1,5 @@
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
-import type { ChatActor } from '../domain/ChatActor';
+import type { ChatActor, UserActor } from '../domain/ChatActor';
 import { CLINIC_ADDRESS, DOCTOR_CONTACTS } from '../domain/ClinicContacts';
 import { SystemPromptBuilder } from './system-prompt.builder';
 import {
@@ -12,7 +12,7 @@ import {
 // 23:30 UTC = 19:30 del mismo día en La Paz (UTC-4, sin horario de verano).
 const NOW = new Date('2026-09-24T23:30:00Z');
 
-function userActor(role: UserRole): ChatActor {
+function userActor(role: UserRole): UserActor {
   return { kind: 'user', userId: 'user-123', role, patientId: 'patient-456' };
 }
 
@@ -189,8 +189,10 @@ describe('SystemPromptBuilder', () => {
       expect(prompt).toContain(
         'para cambiar o cancelar una cita basta el paciente',
       );
+      // Con «hoy más tres días» en domingo, el modelo buscaba horarios o
+      // decía que la clínica cierra: la regla nombra el domingo.
       expect(prompt).toContain(
-        'también fuera del horario de atención: no te niegues',
+        'Él agenda cualquier día y hora, también domingos y fuera del horario de atención: no te niegues ni le propongas otro día.',
       );
     });
 
@@ -607,6 +609,134 @@ describe('SystemPromptBuilder', () => {
     expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1200);
     expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1200);
     expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1200);
+  });
+
+  // Un doctor al que el administrador le dio su permiso en el asistente: su
+  // guía es la del doctor más un párrafo, que cambia según por dónde escribe.
+  describe('la guía del doctor con permiso de administrador', () => {
+    const delegate: ChatActor = { ...doctor, adminAccess: true };
+    const SEES =
+      '- Además tiene permiso de administrador: también ves, de la clínica entera, los reportes, las finanzas y los cobros por doctor y por forma de pago, los doctores, los comentarios por aprobar y el uso de este asistente.';
+    const NOT_HERE =
+      '- Además tiene permiso de administrador, pero por este medio no ves lo de la clínica entera';
+
+    it.each([
+      ['en su panel', WEB_SESSION],
+      ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+    ])(
+      '%s dice qué ve además, de quién es «mi» y que lo del administrador solo se consulta',
+      (_where, context) => {
+        const prompt = builder.build(delegate, NOW, context);
+
+        expect(prompt).toContain(SEES);
+        expect(prompt).toContain(
+          '"Mi", "mis" o "me" son lo suyo: usa sus herramientas de siempre; "la clínica", "todos" u otro doctor, las de la clínica.',
+        );
+        expect(prompt).toContain(
+          'Lo del administrador solo se consulta: si pide cambiar un precio, un doctor, un comentario o el número de recibo, llama en ese mismo turno a admin_panel_link, sin pedirle datos ni ofrecer hacerlo tú.',
+        );
+        expect(prompt).not.toContain(NOT_HERE);
+      },
+    );
+
+    it('con solo el número de su perfil no le nombra lo que ahí no ve: lo manda a la herramienta que explica cómo vincularlo', () => {
+      const prompt = builder.build(delegate, NOW, WHATSAPP_PHONE);
+
+      expect(prompt).toContain(NOT_HERE);
+      expect(prompt).toContain(
+        'llama en ese mismo turno a admin_panel_link (screen profile), sin responder tú',
+      );
+      expect(prompt).not.toContain(SEES);
+    });
+
+    it.each([WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE])(
+      'su tipo de usuario lo dice, y sigue siendo la guía de un doctor (%#)',
+      (context) => {
+        const prompt = builder.build(delegate, NOW, context);
+
+        expect(prompt).toContain(
+          'Tipo de usuario: odontólogo con permiso de administrador.',
+        );
+        expect(prompt).toContain('Un odontólogo de la clínica');
+        expect(prompt).not.toContain('administrador de la clínica:');
+      },
+    );
+
+    it.each([WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE])(
+      'es la guía del doctor más un párrafo: lo demás no cambia (%#)',
+      (context) => {
+        const plain = builder.build(doctor, NOW, context).split('\n');
+        const withAccess = builder.build(delegate, NOW, context).split('\n');
+        const added = withAccess.filter((line) => !plain.includes(line));
+
+        expect(added).toHaveLength(2);
+        expect(added[0]).toMatch(/^- Además tiene permiso de administrador/);
+        expect(added[1]).toMatch(/^Tipo de usuario: odontólogo con permiso/);
+        expect(withAccess).toHaveLength(plain.length + 1);
+      },
+    );
+
+    it('sigue proponiendo lo suyo con tarjeta donde un doctor propone', () => {
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+
+      const prompt = build(delegate);
+
+      expect(prompt).toContain('propose_');
+      expect(prompt).toContain('nada queda guardado hasta que él lo toca');
+    });
+
+    it.each<[string, ChatActor]>([
+      ['un doctor sin el permiso', doctor],
+      ['un doctor con la marca en false', { ...doctor, adminAccess: false }],
+      [
+        'un paciente con la marca',
+        { ...userActor(UserRole.PATIENT), adminAccess: true },
+      ],
+      [
+        'el administrador con la marca',
+        { ...userActor(UserRole.ADMIN), adminAccess: true },
+      ],
+    ])('a %s no le suma nada', (_who, actor) => {
+      for (const context of [WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE]) {
+        const prompt = builder.build(actor, NOW, context);
+        const plain: ChatActor = { ...actor };
+        delete (plain as { adminAccess?: boolean }).adminAccess;
+
+        expect(prompt).not.toContain('permiso de administrador');
+        expect(prompt).toBe(builder.build(plain, NOW, context));
+      }
+    });
+
+    it('la guía es la misma en cada turno del mismo canal: el prefijo se sigue sirviendo desde la caché', () => {
+      const later = new Date(NOW.getTime() + 60_000);
+      const cut = (prompt: string) =>
+        prompt.slice(0, prompt.indexOf('# Contexto'));
+
+      expect(cut(builder.build(delegate, later, WEB_SESSION))).toBe(
+        cut(builder.build(delegate, NOW, WEB_SESSION)),
+      );
+    });
+
+    // El párrafo suma 142 tokens donde ve lo de la clínica y 75 con el número
+    // del perfil. Medido 1394 / 1340 → topes 1425 / 1375; con acciones 1609 →
+    // 1650; con la historia clínica 1426 → 1475; con las dos 1712 → 1750.
+    it('se mantiene compacta en cada canal', () => {
+      const tokens = (context: typeof WEB_SESSION) =>
+        builder.build(delegate, NOW, context).length / 4;
+
+      expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1425);
+      expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1425);
+      expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1375);
+
+      process.env['CHAT_ACTIONS_ENABLED'] = 'true';
+      expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1650);
+      expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1425);
+
+      process.env['CHAT_CLINICAL_ENABLED'] = 'true';
+      expect(tokens(WEB_SESSION)).toBeLessThanOrEqual(1750);
+      expect(tokens(WHATSAPP_LINKED)).toBeLessThanOrEqual(1475);
+      expect(tokens(WHATSAPP_PHONE)).toBeLessThanOrEqual(1375);
+    });
   });
 
   describe('la guía del administrador', () => {

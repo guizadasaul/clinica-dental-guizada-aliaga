@@ -62,23 +62,23 @@ describe('AdminDoctorWhatsappComponent', () => {
   ])('dice el estado en palabras (%o)', async (status, expected) => {
     const { text } = await setup(status);
 
-    expect(text('.wa__state')).toBe(expected);
+    expect(text('.switch__state')).toBe(expected);
   });
 
   it('activado: avisa qué pasa al desactivar y el botón nombra la acción', async () => {
     const { text, toggle } = await setup(ON_LINKED);
 
-    expect(text('.wa__text')).toContain(
+    expect(text('.switch__text')).toContain(
       'deja de responderle por WhatsApp y pierde el número vinculado',
     );
-    expect(text('.wa__text')).toContain('En su panel lo sigue usando');
+    expect(text('.switch__text')).toContain('En su panel lo sigue usando');
     expect(toggle().textContent?.trim()).toBe('Desactivar el asistente por WhatsApp');
   });
 
   it('desactivado: avisa que tendrá que vincular de nuevo y el botón es «Activar…»', async () => {
     const { text, toggle } = await setup(OFF);
 
-    expect(text('.wa__text')).toContain(
+    expect(text('.switch__text')).toContain(
       'tendrá que vincular su WhatsApp de nuevo desde «Mi perfil»',
     );
     expect(toggle().textContent?.trim()).toBe('Activar el asistente por WhatsApp');
@@ -90,7 +90,7 @@ describe('AdminDoctorWhatsappComponent', () => {
     await click(toggle());
 
     expect(service.setWhatsappAssistant).toHaveBeenCalledWith('doctor-1', false);
-    expect(text('.wa__state')).toContain('Desactivado.');
+    expect(text('.switch__state')).toContain('Desactivado.');
     expect(toggle().textContent?.trim()).toBe('Activar el asistente por WhatsApp');
     expect(TestBed.inject(ToastService).current()?.message).toBe(
       'Asistente por WhatsApp desactivado.',
@@ -103,7 +103,7 @@ describe('AdminDoctorWhatsappComponent', () => {
     await click(toggle());
 
     expect(service.setWhatsappAssistant).toHaveBeenCalledWith('doctor-1', true);
-    expect(text('.wa__state')).toBe('Activado. Todavía no vinculó su WhatsApp.');
+    expect(text('.switch__state')).toBe('Activado. Todavía no vinculó su WhatsApp.');
     expect(TestBed.inject(ToastService).current()?.message).toBe(
       'Asistente por WhatsApp activado.',
     );
@@ -135,13 +135,13 @@ describe('AdminDoctorWhatsappComponent', () => {
     'si falla, lo dice, no cambia el estado y se puede reintentar (%o)',
     async (status, message) => {
       const { click, toggle, service, root, text } = await setup(status);
-      const before = text('.wa__state');
+      const before = text('.switch__state');
       service.setWhatsappAssistant.mockReturnValueOnce(throwError(() => new Error('500')));
 
       await click(toggle());
 
       expect(root.querySelector('[role="alert"]')?.textContent).toContain(message);
-      expect(text('.wa__state')).toBe(before);
+      expect(text('.switch__state')).toBe(before);
       expect(toggle().disabled).toBe(false);
       expect(TestBed.inject(ToastService).current()).toBeNull();
 
@@ -206,7 +206,7 @@ describe('AdminDoctorWhatsappComponent', () => {
     fixture.detectChanges();
 
     expect(service.getWhatsappAssistant).toHaveBeenLastCalledWith('doctor-2');
-    expect(root.querySelector('.wa__state')?.textContent).toContain('Desactivado.');
+    expect(root.querySelector('.switch__state')?.textContent).toContain('Desactivado.');
     expect(root.querySelector('[role="alert"]')).toBeNull();
   });
 });

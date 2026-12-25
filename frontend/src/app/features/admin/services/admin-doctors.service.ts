@@ -2,7 +2,12 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import type { Observable } from 'rxjs';
 import { environment } from '../../../../environments/environment';
-import type { AdminDoctorDetail, AdminDoctorSummary, CreateDoctorResult } from '../models/admin-doctor.model';
+import type {
+  AdminDoctorDetail,
+  AdminDoctorSummary,
+  AssistantAdminAccessStatus,
+  CreateDoctorResult,
+} from '../models/admin-doctor.model';
 import type { CreateDoctorRequest, UpdateDoctorRequest } from '../models/admin-doctor.request';
 import type { InviteChannel } from '../../patient-invites/services/patient-invites.service';
 import type { CreateInviteResponse } from '../../patient-invites/models/invite.model';
@@ -51,5 +56,17 @@ export class AdminDoctorsService {
   /** Al desactivarlo el doctor pierde el número vinculado. */
   setWhatsappAssistant(id: string, enabled: boolean): Observable<WhatsappAssistantStatus> {
     return this.http.patch<WhatsappAssistantStatus>(`${this.base}/${id}/whatsapp-assistant`, { enabled });
+  }
+
+  /** Si ese doctor tiene el permiso de administrador en el asistente. */
+  getAssistantAdminAccess(id: string): Observable<AssistantAdminAccessStatus> {
+    return this.http.get<AssistantAdminAccessStatus>(`${this.base}/${id}/assistant-admin-access`);
+  }
+
+  /** Solo cambia lo que el asistente le responde: su cuenta y su panel quedan igual. */
+  setAssistantAdminAccess(id: string, enabled: boolean): Observable<AssistantAdminAccessStatus> {
+    return this.http.patch<AssistantAdminAccessStatus>(`${this.base}/${id}/assistant-admin-access`, {
+      enabled,
+    });
   }
 }

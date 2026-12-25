@@ -41,6 +41,14 @@ describe('admin_panel_link: el link a la pantalla donde el administrador hace el
       patientId: null,
     },
     { kind: 'user', userId: 'p1', role: UserRole.PATIENT, patientId: 'p1' },
+    // La marca del permiso solo vale en un doctor.
+    {
+      kind: 'user',
+      userId: 'p2',
+      role: UserRole.PATIENT,
+      patientId: 'p2',
+      adminAccess: true,
+    },
   ])(
     'a quien no es el administrador (%p) no le deja ningún link',
     async (actor) => {
@@ -224,6 +232,166 @@ describe('admin_panel_link: el link a la pantalla donde el administrador hace el
       ]);
       expect(pt.finalReply).toContain(
         'Para consultar pelo WhatsApp, vincule este número em "Meu perfil" do seu painel. Deixo os links abaixo.',
+      );
+    });
+  });
+
+  // Un doctor al que el administrador le dio su permiso en el asistente: lo
+  // del administrador está en un panel que su cuenta no abre.
+  describe('para un doctor con el permiso de administrador', () => {
+    const delegate: ChatActor = {
+      kind: 'user',
+      userId: 'doctor-1',
+      role: UserRole.ODONTOLOGIST,
+      patientId: null,
+      adminAccess: true,
+    };
+    const asDelegate = (
+      screen: AdminScreen,
+      context = WEB_SESSION,
+    ): Promise<ToolOutputWithLinks> =>
+      tool().execute(
+        delegate,
+        { screen },
+        context,
+      ) as Promise<ToolOutputWithLinks>;
+
+    it.each<[AdminScreen, string]>([
+      ['reports', 'Inicio'],
+      ['doctors', 'Doctores'],
+      ['prices', 'Precios'],
+      ['comments', 'Comentarios'],
+      ['receipts', 'Recibos'],
+    ])(
+      '%s: le dice dónde se hace y con qué cuenta, sin link',
+      async (screen, name) => {
+        const result = await asDelegate(screen);
+
+        expect(result).toBeInstanceOf(ToolOutputWithLinks);
+        expect(result.links).toEqual([]);
+        expect(result.finalReply).toBe(
+          `Eso se hace en "${name}" del panel del administrador, al que se entra con la cuenta de la clínica. Desde aquí solo puedo consultarlo.`,
+        );
+        expect(result.data).toEqual({ answered: true });
+      },
+    );
+
+    it.each<[AdminScreen, string, string, string]>([
+      [
+        'agenda',
+        'Abrir la agenda',
+        '/dashboard/agenda',
+        'La agenda está en "Agenda" de tu panel. Te dejo el link abajo.',
+      ],
+      [
+        'profile',
+        'Abrir mi perfil',
+        '/dashboard/perfil',
+        'Tu cuenta y el asistente por WhatsApp están en "Mi perfil" de tu panel. Te dejo el link abajo.',
+      ],
+    ])(
+      '%s: es una pantalla de su propio panel, y lleva el link',
+      async (screen, label, path, reply) => {
+        const result = await asDelegate(screen);
+
+        expect(result.links).toEqual([
+          { label, url: `http://localhost:4200${path}` },
+        ]);
+        expect(result.finalReply).toBe(reply);
+      },
+    );
+
+    it('nunca le deja un link a una pantalla del administrador', async () => {
+      const own = ['/dashboard/agenda', '/dashboard/perfil'];
+      for (const context of [WEB_SESSION, WHATSAPP_LINKED, WHATSAPP_PHONE]) {
+        for (const screen of ADMIN_SCREENS) {
+          const { links } = await asDelegate(screen, context);
+
+          for (const link of links) {
+            expect(own).toContain(new URL(link.url).pathname);
+          }
+        }
+      }
+    });
+
+    it('nunca dice que hizo el cambio', async () => {
+      for (const screen of ADMIN_SCREENS) {
+        const reply = (await asDelegate(screen)).finalReply ?? '';
+
+        expect(reply).not.toMatch(/ya (lo |la )?(cambi|actualic|guard|aprob)/i);
+        expect(reply).not.toMatch(/\b(listo|hecho)\b/i);
+      }
+    });
+
+    // `profile` también: su guía lo manda ahí cuando pregunta por lo de la
+    // clínica sin el número vinculado.
+    it.each<AdminScreen>([
+      'reports',
+      'doctors',
+      'comments',
+      'receipts',
+      'profile',
+    ])(
+      'por WhatsApp con solo el número de su perfil, %s: le dice que lo vincule y deja el link a «Mi perfil»',
+      async (screen) => {
+        const result = await asDelegate(screen, WHATSAPP_PHONE);
+
+        expect(result.links).toEqual([
+          {
+            label: 'Abrir mi perfil',
+            url: 'http://localhost:4200/dashboard/perfil',
+          },
+        ]);
+        expect(result.finalReply).toBe(
+          'Lo de la clínica entera (reportes, cobros, doctores) te lo respondo por WhatsApp solo con este número vinculado: vincúlalo desde "Mi perfil" de tu panel. Te dejo el link abajo.',
+        );
+      },
+    );
+
+    it('con solo el número de su perfil, la agenda y los precios responden lo de siempre', async () => {
+      const agenda = await asDelegate('agenda', WHATSAPP_PHONE);
+      const prices = await asDelegate('prices', WHATSAPP_PHONE);
+
+      expect(agenda.finalReply).toBe(
+        'La agenda está en "Agenda" de tu panel. Te dejo el link abajo.',
+      );
+      expect(agenda.links.map((link) => link.url)).toEqual([
+        'http://localhost:4200/dashboard/agenda',
+      ]);
+      expect(prices.finalReply).toContain(
+        '"Precios" del panel del administrador',
+      );
+      expect(prices.links).toEqual([]);
+    });
+
+    it('por WhatsApp con el número vinculado no se lo pide', async () => {
+      for (const screen of ADMIN_SCREENS) {
+        const result = await asDelegate(screen, WHATSAPP_LINKED);
+
+        expect(result.finalReply).not.toContain('vincúlalo');
+      }
+    });
+
+    it('responde en el idioma de la interfaz', async () => {
+      const en = await asDelegate('prices', toolContext({ locale: 'en' }));
+      const pt = await asDelegate('doctors', toolContext({ locale: 'pt' }));
+      const enLink = await asDelegate('reports', {
+        ...WHATSAPP_PHONE,
+        locale: 'en',
+      });
+      const ptOwn = await asDelegate('agenda', toolContext({ locale: 'pt' }));
+
+      expect(en.finalReply).toBe(
+        'That is done under "Prices" in the administrator\'s panel, which you open with the clinic\'s account. From here I can only look it up.',
+      );
+      expect(pt.finalReply).toBe(
+        'Isso se faz em "Doutores" do painel do administrador, que se abre com a conta da clínica. Por aqui só posso consultar.',
+      );
+      expect(enLink.finalReply).toBe(
+        'I answer about the whole clinic (reports, payments, doctors) on WhatsApp only with this number linked: link it from "My profile" in your panel. Here is the link below.',
+      );
+      expect(ptOwn.finalReply).toBe(
+        'A agenda está em "Agenda" do seu painel. Deixo o link abaixo.',
       );
     });
   });

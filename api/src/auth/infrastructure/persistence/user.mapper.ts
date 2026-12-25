@@ -20,6 +20,7 @@ export class UserMapper {
       record.phone_shared,
       record.guide_seen_at,
       record.chat_whatsapp_enabled,
+      record.chat_admin_access,
     );
   }
 

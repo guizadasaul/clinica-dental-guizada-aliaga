@@ -32,6 +32,15 @@ import {
 import { PANEL_SCREENS } from './dto/doctor-tool-args.dto';
 import type { PanelScreen } from './dto/doctor-tool-args.dto';
 
+/**
+ * Lo que recibe un doctor con permiso de administrador sin el número
+ * vinculado: la explicación va en el texto del link, que la pone el sistema.
+ */
+const LINK_NUMBER_NOTE =
+  'No se responde por este medio. El sistema agrega debajo de tu mensaje cómo verlo: no lo expliques tú ni des estos números como si fueran de la clínica.';
+const LINK_NUMBER_LABEL =
+  'Lo de la clínica entera te lo respondo con este número vinculado. Vincúlalo en "Mi perfil"';
+
 const NOT_DOCTORS: [string, ChatActor][] = [
   ['un visitante', { kind: 'anonymous' }],
   [
@@ -169,6 +178,41 @@ describe('números, cobros y botones del doctor en el asistente', () => {
           lastTreatmentAt: new Date('2026-10-03T12:00:00Z'),
         },
       ]);
+    });
+
+    it('al doctor con permiso de administrador, sin el número vinculado, le separa lo suyo y le dice dónde se responde lo de la clínica', async () => {
+      const delegate: ChatActor = { ...doctorActor, adminAccess: true };
+
+      const result = (await tool().execute(
+        delegate,
+        {},
+        WHATSAPP_PHONE,
+      )) as ToolOutputWithLinks;
+
+      expect(result).toBeInstanceOf(ToolOutputWithLinks);
+      expect(Object.keys(result.data as object)).toEqual([
+        'wholeClinic',
+        'onlyThisDoctor',
+      ]);
+      expect(result.data).toMatchObject({
+        wholeClinic: LINK_NUMBER_NOTE,
+        onlyThisDoctor: { scope: 'sus pacientes asignados', total: 2 },
+      });
+      expect(result.links).toEqual([
+        {
+          label: LINK_NUMBER_LABEL,
+          url: expect.stringContaining('/dashboard/perfil') as string,
+        },
+      ]);
+      // Con el número vinculado o en su panel, los datos de siempre.
+      for (const context of [WEB_SESSION, WHATSAPP_LINKED]) {
+        expect(
+          JSON.stringify(await tool().execute(delegate, {}, context)),
+        ).not.toContain('wholeClinic');
+      }
+      expect(
+        JSON.stringify(await tool().execute(doctorActor, {}, WHATSAPP_PHONE)),
+      ).not.toContain('wholeClinic');
     });
 
     it('por defecto solo SUS pacientes con saldo, de mayor a menor', async () => {
@@ -443,11 +487,112 @@ describe('números, cobros y botones del doctor en el asistente', () => {
         collectedBob: 100,
         pendingBob: 130,
       });
-      expect((result as { scope: string }).scope).toContain(
-        'NO son números de toda la clínica',
+      expect((result as { scope: string }).scope).toBe(
+        'Solo este doctor (sus citas y sus pacientes asignados). NO son números de toda la clínica: esos solo los ve el administrador.',
       );
       // Desde no_show (CLI-208) el sistema sí registra las faltas.
       expect(JSON.stringify(result)).not.toContain('no registra asistencia');
+    });
+
+    describe('al doctor con permiso de administrador en el asistente', () => {
+      const delegate: ChatActor = { ...doctorActor, adminAccess: true };
+      const run = (actor: ChatActor, context?: typeof WEB_SESSION) =>
+        new GetMyMonthlyStatsTool(reports).execute(
+          actor,
+          { month: '2026-02' },
+          context,
+        );
+
+      it.each([
+        ['en su panel', WEB_SESSION],
+        ['por WhatsApp con el número vinculado', WHATSAPP_LINKED],
+      ])(
+        '%s los números van como siempre, y la nota no dice que solo los ve el administrador',
+        async (_where, context) => {
+          const result = await run(delegate, context);
+
+          expect(result).not.toBeInstanceOf(ToolOutputWithLinks);
+          expect(result).toMatchObject({
+            scope:
+              'Solo este doctor (sus citas y sus pacientes asignados). NO son números de toda la clínica: esos salen de las herramientas de la clínica.',
+            collectedBob: 100,
+            pendingBob: 130,
+          });
+        },
+      );
+
+      // Con el modelo real, a «¿cuánto se cobró en la clínica?» respondía con
+      // estos números como si fueran los de la clínica.
+      it('con solo el número de su perfil separa lo suyo y dice dónde se responde lo de la clínica, con el link a «Mi perfil»', async () => {
+        const result = (await run(
+          delegate,
+          WHATSAPP_PHONE,
+        )) as ToolOutputWithLinks;
+
+        expect(result).toBeInstanceOf(ToolOutputWithLinks);
+        expect(Object.keys(result.data as object)).toEqual([
+          'wholeClinic',
+          'onlyThisDoctor',
+        ]);
+        expect(result.data).toMatchObject({
+          wholeClinic: LINK_NUMBER_NOTE,
+          onlyThisDoctor: {
+            month: '2026-02',
+            collectedBob: 100,
+            pendingBob: 130,
+          },
+        });
+        expect(result.links).toEqual([
+          {
+            label: LINK_NUMBER_LABEL,
+            url: expect.stringContaining('/dashboard/perfil') as string,
+          },
+        ]);
+        // La respuesta la escribe el modelo: la herramienta no la fija.
+        expect(result.finalReply).toBeNull();
+        expect(reportsService.getFinancialReport).toHaveBeenCalledWith(
+          expect.objectContaining({ doctorId: DOCTOR_ID }),
+        );
+      });
+
+      it.each([
+        [
+          'en',
+          'I answer about the whole clinic with this number linked. Link it in "My profile"',
+        ],
+        [
+          'pt',
+          'O que é da clínica inteira respondo com este número vinculado. Vincule em "Meu perfil"',
+        ],
+      ] as const)(
+        'el texto del link va en su idioma (%s)',
+        async (locale, label) => {
+          const result = (await run(delegate, {
+            ...WHATSAPP_PHONE,
+            locale,
+          })) as ToolOutputWithLinks;
+
+          expect(result.links.map((link) => link.label)).toEqual([label]);
+        },
+      );
+
+      it('un doctor sin el permiso recibe por ahí los números de siempre, sin nota ni link', async () => {
+        const result = await run(doctorActor, WHATSAPP_PHONE);
+
+        expect(result).not.toBeInstanceOf(ToolOutputWithLinks);
+        expect(JSON.stringify(result)).not.toContain('wholeClinic');
+      });
+
+      it.each([
+        ['un paciente', UserRole.PATIENT],
+        ['el administrador', UserRole.ADMIN],
+      ])('la marca en %s no le abre nada', async (_who, role) => {
+        const forged: ChatActor = { ...doctorActor, role, adminAccess: true };
+
+        expect(await run(forged, WHATSAPP_PHONE)).toEqual({
+          error: 'not_a_doctor',
+        });
+      });
     });
 
     it.each([
@@ -511,6 +656,41 @@ describe('números, cobros y botones del doctor en el asistente', () => {
           { treatment: 'Resina simple', count: 2 },
         ],
       });
+    });
+
+    it('al doctor con permiso de administrador, sin el número vinculado, le separa lo suyo y le dice dónde se responde lo de la clínica', async () => {
+      reportsService.getTopTreatments.mockResolvedValue({
+        treatments: [{ treatmentId: 't1', name: 'Limpieza dental', count: 4 }],
+      });
+      const delegate: ChatActor = { ...doctorActor, adminAccess: true };
+      const tool = new GetMyTopTreatmentsTool(reports);
+
+      const result = (await tool.execute(
+        delegate,
+        { month: '2026-10' },
+        WHATSAPP_PHONE,
+      )) as ToolOutputWithLinks;
+
+      expect(result).toBeInstanceOf(ToolOutputWithLinks);
+      expect(result.data).toEqual({
+        wholeClinic: LINK_NUMBER_NOTE,
+        onlyThisDoctor: {
+          month: '2026-10',
+          treatments: [{ treatment: 'Limpieza dental', count: 4 }],
+        },
+      });
+      expect(result.links).toEqual([
+        {
+          label: LINK_NUMBER_LABEL,
+          url: expect.stringContaining('/dashboard/perfil') as string,
+        },
+      ]);
+      expect(
+        JSON.stringify(await tool.execute(delegate, {}, WHATSAPP_LINKED)),
+      ).not.toContain('wholeClinic');
+      expect(
+        JSON.stringify(await tool.execute(doctorActor, {}, WHATSAPP_PHONE)),
+      ).not.toContain('wholeClinic');
     });
   });
 

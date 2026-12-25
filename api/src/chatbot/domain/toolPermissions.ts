@@ -1,5 +1,5 @@
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
-import { actorRole, ANONYMOUS_ROLE } from './ChatActor';
+import { actorRole, ANONYMOUS_ROLE, isAdminDelegate } from './ChatActor';
 import type { ActorRole, ChatActor } from './ChatActor';
 import { ChatChannel } from './ChatChannel';
 import { assuranceAtLeast } from './ToolContext';
@@ -93,6 +93,42 @@ export const TOOL_NAMES = Object.keys(TOOL_PERMISSIONS) as ToolName[];
 /** true si `name` es una tool de la matriz. Usa hasOwn para no aceptar `constructor`, `__proto__`, etc. */
 export function isKnownToolName(name: string): name is ToolName {
   return Object.hasOwn(TOOL_PERMISSIONS, name);
+}
+
+/** Las herramientas que la matriz deja solo al administrador. */
+type AdminToolName = {
+  [K in ToolName]: (typeof TOOL_PERMISSIONS)[K] extends typeof ADMIN_ONLY
+    ? K
+    : never;
+}[ToolName];
+
+/**
+ * Permiso de administrador en el asistente: cuáles de las herramientas del
+ * administrador recibe también un doctor al que él se lo dio. La lista es
+ * explícita a propósito: el permiso no lo vuelve administrador, y una
+ * herramienta nueva del administrador no compila hasta que se decide acá si
+ * se comparte. Son todas de solo lectura, y piden el mismo canal y la misma
+ * certeza que al administrador (TOOL_REQUIREMENTS).
+ */
+export const DELEGATED_TO_DOCTORS: Record<AdminToolName, boolean> = {
+  get_clinic_operational_report: true,
+  get_clinic_financial_report: true,
+  // El doctor ya ve la agenda de la clínica entera con get_my_agenda (scope
+  // "all"): dos herramientas para lo mismo confunden al modelo.
+  get_clinic_agenda: false,
+  get_top_treatments: true,
+  get_clinic_doctors: true,
+  get_clinic_collections: true,
+  get_pending_comments: true,
+  get_assistant_usage: true,
+  admin_panel_link: true,
+};
+
+function isDelegated(toolName: ToolName): boolean {
+  return (
+    Object.hasOwn(DELEGATED_TO_DOCTORS, toolName) &&
+    DELEGATED_TO_DOCTORS[toolName as AdminToolName]
+  );
 }
 
 /**
@@ -276,7 +312,10 @@ export function isToolAllowed(
     return false;
   }
   const allowed: readonly ActorRole[] = TOOL_PERMISSIONS[toolName];
-  if (!allowed.includes(actorRole(actor))) {
+  const byRole = allowed.includes(actorRole(actor));
+  // Un doctor con el permiso del administrador suma solo las delegadas.
+  const byPermission = isAdminDelegate(actor) && isDelegated(toolName);
+  if (!byRole && !byPermission) {
     return false;
   }
   const requirement = TOOL_REQUIREMENTS[toolName];

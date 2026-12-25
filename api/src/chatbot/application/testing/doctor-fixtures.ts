@@ -21,7 +21,9 @@ export const doctorActor: UserActor = {
 
 /** El usuario de la sesión que confirma una propuesta (lo pone RolesGuard). */
 export function appUser(
-  overrides: Partial<Pick<User, 'id' | 'role' | 'isActive'>> = {},
+  overrides: Partial<
+    Pick<User, 'id' | 'role' | 'isActive' | 'chatAdminAccess'>
+  > = {},
 ): User {
   const at = new Date('2026-01-01T12:00:00Z');
   return new User(
@@ -35,6 +37,10 @@ export function appUser(
     overrides.isActive ?? true,
     at,
     at,
+    false,
+    null,
+    true,
+    overrides.chatAdminAccess ?? false,
   );
 }
 

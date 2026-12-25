@@ -30,7 +30,12 @@
     </header>
 
     <ol #messageList class="chat-panel__messages" aria-live="polite" aria-relevant="additions">
-      <li class="chat-msg chat-msg--assistant">{{ welcomeKey() | translate }}</li>
+      <li class="chat-msg chat-msg--assistant">
+        {{ welcomeKey() | translate }}
+        @if (welcomeExtraKey(); as extra) {
+          {{ extra | translate }}
+        }
+      </li>
       @for (entry of messages(); track entry.id) {
         <li
           class="chat-msg"

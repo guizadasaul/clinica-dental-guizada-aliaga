@@ -18,6 +18,12 @@ export interface WhatsappAssistantStatus {
    * que no lo trae cuenta como que no.
    */
   clinicalRecord?: boolean;
+  /**
+   * El doctor tiene el permiso de administrador en el asistente: con el
+   * número vinculado, por WhatsApp también pregunta por lo de la clínica
+   * entera. Solo viene cuando es cierto.
+   */
+  adminAccess?: true;
 }
 
 /** A quién le habla «Asistente por WhatsApp»: cambia solo los textos. */

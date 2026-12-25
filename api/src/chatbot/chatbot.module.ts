@@ -37,6 +37,7 @@ import { ChatController } from './infrastructure/http/chat.controller';
 import { PublicChatController } from './infrastructure/http/public-chat.controller';
 import { AdminChatbotUsageController } from './infrastructure/http/admin-chatbot-usage.controller';
 import { ChannelLinkingController } from './infrastructure/http/channel-linking.controller';
+import { AdminAssistantAccessController } from './infrastructure/http/admin-assistant-access.controller';
 import { AdminWhatsappAssistantController } from './infrastructure/http/admin-whatsapp-assistant.controller';
 import { WhatsappWebhookController } from './infrastructure/whatsapp/whatsapp-webhook.controller';
 import { WhatsappSignatureGuard } from './infrastructure/whatsapp/whatsapp-signature.guard';
@@ -44,6 +45,7 @@ import { WhatsappInboundService } from './application/whatsapp-inbound.service';
 import { WhatsappSender } from './domain/WhatsappSender';
 import { WhatsappCloudClient } from './infrastructure/whatsapp/whatsapp-cloud.client';
 import { ChannelLinkingService } from './application/channel-linking.service';
+import { AssistantAdminAccessService } from './application/assistant-admin-access.service';
 import { WhatsappAccessService } from './application/whatsapp-access.service';
 import { ChannelIdentityRepository } from './domain/ChannelIdentity';
 import { PrismaChannelIdentityRepository } from './infrastructure/persistence/prisma-channel-identity.repository';
@@ -118,6 +120,7 @@ const ACTION_HANDLER_CLASSES = [
     PublicChatController,
     AdminChatbotUsageController,
     ChannelLinkingController,
+    AdminAssistantAccessController,
     AdminWhatsappAssistantController,
     ChatActionsController,
     WhatsappWebhookController,
@@ -151,6 +154,7 @@ const ACTION_HANDLER_CLASSES = [
     ChatAuditLogger,
     ChatUsageService,
     ChannelLinkingService,
+    AssistantAdminAccessService,
     WhatsappAccessService,
     WhatsappInboundService,
     WhatsappSignatureGuard,

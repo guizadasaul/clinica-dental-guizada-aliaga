@@ -40,6 +40,7 @@ async function setup(url = LIST_URL, doctors: AdminDoctorSummary[] = [ACTIVE, PE
     update: vi.fn((id: string, changes: object) => of(doctorDetail({ id, ...changes }))),
     createInvite: vi.fn().mockReturnValue(of({})),
     getWhatsappAssistant: vi.fn().mockReturnValue(of({ enabled: true, link: null })),
+    getAssistantAdminAccess: vi.fn().mockReturnValue(of({ enabled: false })),
   };
   TestBed.configureTestingModule({
     providers: [

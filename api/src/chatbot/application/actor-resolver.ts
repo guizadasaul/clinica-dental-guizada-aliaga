@@ -5,7 +5,7 @@ import { UserRepository } from '../../auth/domain/UserRepository';
 import type { UserRepository as IUserRepository } from '../../auth/domain/UserRepository';
 import { PatientRepository } from '../../patients/domain/PatientRepository';
 import type { IPatientRepository } from '../../patients/domain/PatientRepository';
-import type { ChatActor } from '../domain/ChatActor';
+import type { ChatActor, UserActor } from '../domain/ChatActor';
 import type { LinkableChannel } from '../domain/ChannelIdentity';
 import type { ChannelAssurance } from '../domain/ToolContext';
 import { ChannelLinkingService } from './channel-linking.service';
@@ -61,7 +61,17 @@ export class ActorResolver {
       user.role === UserRole.PATIENT
         ? ((await this.patientRepo.findByUserId(user.id))?.id ?? null)
         : null;
-    return { kind: 'user', userId: user.id, role: user.role, patientId };
+    const actor: UserActor = {
+      kind: 'user',
+      userId: user.id,
+      role: user.role,
+      patientId,
+    };
+    // El permiso de administrador solo vale en un doctor: la base no lo deja
+    // en otra fila, y acá se vuelve a mirar el rol.
+    return user.role === UserRole.ODONTOLOGIST && user.chatAdminAccess
+      ? { ...actor, adminAccess: true }
+      : actor;
   }
 
   /**

@@ -578,6 +578,19 @@ function cases(s: ReturnType<typeof services>): Case[] {
       body: { enabled: false },
     },
     {
+      name: 'admin: permiso de administrador en el asistente de un doctor',
+      call: () => s.admin.getAssistantAdminAccess('d1'),
+      method: 'GET',
+      url: `${API}/admin/doctors/d1/assistant-admin-access`,
+    },
+    {
+      name: 'admin: dar el permiso de administrador en el asistente a un doctor',
+      call: () => s.admin.setAssistantAdminAccess('d1', true),
+      method: 'PATCH',
+      url: `${API}/admin/doctors/d1/assistant-admin-access`,
+      body: { enabled: true },
+    },
+    {
       name: 'asistente por WhatsApp: mi estado',
       call: () => s.whatsapp.getStatus(),
       method: 'GET',

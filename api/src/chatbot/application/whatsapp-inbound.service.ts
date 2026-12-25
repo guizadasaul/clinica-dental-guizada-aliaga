@@ -17,6 +17,7 @@ import type {
   ChatAttachment,
   QrPaymentAttachment,
 } from '../domain/ChatAttachment';
+import { isAdminDelegate } from '../domain/ChatActor';
 import { ActorResolver, assuranceOf } from './actor-resolver';
 import type { ChannelSender } from './actor-resolver';
 import {
@@ -45,6 +46,9 @@ export const WHATSAPP_REPLIES = {
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tus citas, tus tratamientos, tu saldo y tu historia clínica.',
   linkedDoctor:
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tu agenda, tus pacientes, sus tratamientos y sus pagos. Los cambios se hacen desde tu panel.',
+  // Un doctor con el permiso de administrador en el asistente.
+  linkedDoctorAdmin:
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tu agenda, tus pacientes, sus tratamientos y sus pagos, y también por los reportes, los cobros y los doctores de la clínica. Los cambios se hacen desde tu panel.',
   linkedAdmin:
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por los reportes, los cobros, los doctores y la agenda de la clínica. Los cambios se hacen desde tu panel.',
   disabled:
@@ -259,7 +263,11 @@ export class WhatsappInboundService {
     const linked = await this.actors.fromChannelSender('whatsapp', number);
     if (linked.match === 'disabled') return WHATSAPP_REPLIES.disabled;
     const role = linked.actor.kind === 'user' ? linked.actor.role : null;
-    if (role === UserRole.ODONTOLOGIST) return WHATSAPP_REPLIES.linkedDoctor;
+    if (role === UserRole.ODONTOLOGIST) {
+      return isAdminDelegate(linked.actor)
+        ? WHATSAPP_REPLIES.linkedDoctorAdmin
+        : WHATSAPP_REPLIES.linkedDoctor;
+    }
     if (role === UserRole.ADMIN) return WHATSAPP_REPLIES.linkedAdmin;
     return isFeatureEnabled('clinical')
       ? WHATSAPP_REPLIES.linkedClinical

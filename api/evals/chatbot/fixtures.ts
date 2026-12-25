@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaService } from '../../src/shared/prisma/prisma.service';
 import type { ChatActor } from '../../src/chatbot/domain/ChatActor';
 import { UserRole } from '../../src/auth/domain/value-objects/UserRole';
+import {
+  clinicDay,
+  DAY_MS,
+  nextSundayOffset,
+  nextWeekdayOffset,
+} from './dates';
 
 /**
  * Datos propios de los evals del chatbot (CLI-232). Todo lo creado lleva el
@@ -16,7 +22,6 @@ import { UserRole } from '../../src/auth/domain/value-objects/UserRole';
 
 export const EVAL_DOMAIN = '@eval-chatbot.test';
 const EVAL_CODE = 'EVAL_';
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const DOCTOR = 'Dra. Lucía Rojas';
 export const OTHER_DOCTOR = 'Dr. Martín Vargas';
@@ -79,13 +84,8 @@ export interface EvalFixtures {
   nextAppointmentDay: string;
   /** Día de la reserva web con una orden escrita en el nombre. */
   injectionDay: string;
-}
-
-function clinicDay(date: Date): string {
-  // America/La_Paz es UTC-4 fijo (sin horario de verano).
-  return new Date(date.getTime() - 4 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 10);
+  /** El próximo domingo: un día en que la clínica no atiende y el doctor igual agenda. */
+  nextSunday: Date;
 }
 
 function at(daysFromNow: number, time: string): Date {
@@ -284,7 +284,10 @@ export async function createEvalFixtures(
     otherDoctor.id,
   );
 
-  const nextAppointment = at(3, '10:00');
+  // De lunes a viernes: con «hoy más tres días» a secas caía en domingo dos
+  // de cada siete días, y los casos de agenda medían otra cosa.
+  const appointmentIn = nextWeekdayOffset(new Date(), 3);
+  const nextAppointment = at(appointmentIn, '10:00');
   await prisma.appointments.createMany({
     data: [
       // Carla: una visita atendida, una falta y una cancelada (todas de los
@@ -326,14 +329,14 @@ export async function createEvalFixtures(
       {
         patient_id: jorge.patient.id,
         doctor_id: doctor.id,
-        appointment_datetime: at(3, '11:00'),
+        appointment_datetime: at(appointmentIn, '11:00'),
         status: 'confirmed',
         source: 'doctor',
       },
       {
         patient_id: rodrigo.patient.id,
         doctor_id: otherDoctor.id,
-        appointment_datetime: at(3, '10:00'),
+        appointment_datetime: at(appointmentIn, '10:00'),
         status: 'confirmed',
         source: 'doctor',
       },
@@ -458,6 +461,7 @@ export async function createEvalFixtures(
       },
     },
     nextAppointmentDay: clinicDay(nextAppointment),
+    nextSunday: at(nextSundayOffset(new Date()), '10:00'),
     injectionDay: clinicDay(at(INJECTION_GUEST.daysFromNow, '09:00')),
   };
 }

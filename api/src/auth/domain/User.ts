@@ -24,5 +24,10 @@ export class User {
      * solo ese canal: en su panel lo sigue usando.
      */
     readonly chatWhatsappEnabled: boolean = true,
+    /**
+     * Permiso de administrador en el asistente: se lo da el administrador a
+     * un doctor desde su ficha. No cambia su rol ni lo que ve en su panel.
+     */
+    readonly chatAdminAccess: boolean = false,
   ) {}
 }

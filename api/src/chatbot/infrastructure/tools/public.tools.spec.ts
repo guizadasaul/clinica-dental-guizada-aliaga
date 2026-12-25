@@ -2,6 +2,7 @@ import type { AppointmentsService } from '../../../appointments/application/appo
 import type { TreatmentsService } from '../../../treatments/application/treatments.service';
 import type { PricedTreatment } from '../../../treatments/application/PricedTreatment';
 import type { Doctor } from '../../../doctors/domain/Doctor';
+import { UserRole } from '../../../auth/domain/value-objects/UserRole';
 import type { ChatActor } from '../../domain/ChatActor';
 import { CLINIC_FAQ, CLINIC_INFO } from '../knowledge/clinic-info';
 import { ClassValidatorToolArgsValidator } from './class-validator-tool-args.validator';
@@ -255,6 +256,48 @@ describe('public tools', () => {
           }),
       );
     });
+
+    // Un domingo, con el modelo real: «no hay horarios libres, ¿otro día?».
+    it('al doctor le aclara que esos horarios no lo limitan: agenda igual cualquier día y hora', async () => {
+      const doctor: ChatActor = {
+        kind: 'user',
+        userId: 'd-1',
+        role: UserRole.ODONTOLOGIST,
+        patientId: null,
+      };
+
+      const result = (await tool().execute(doctor, {
+        from: futureDate(3),
+      })) as { note: string; doctors: unknown[] };
+
+      expect(result.note).toBe(
+        'Son los horarios publicados para que reserven los pacientes, dentro del horario de atención. El doctor agenda igual cualquier día y hora, aunque aquí no haya horarios: si falta la hora, pídesela; no le propongas otro día.',
+      );
+      expect(result.doctors).toHaveLength(2);
+    });
+
+    const NOT_DOCTORS: [string, ChatActor][] = [
+      ['un visitante', anonymous],
+      [
+        'un paciente',
+        {
+          kind: 'user',
+          userId: 'u-1',
+          role: UserRole.PATIENT,
+          patientId: 'p-1',
+        },
+      ],
+    ];
+
+    it.each(NOT_DOCTORS)(
+      'a %s le van los horarios solos, como siempre',
+      async (_who, actor) => {
+        const result = await tool().execute(actor, { from: futureDate(3) });
+
+        expect(Array.isArray(result)).toBe(true);
+        expect(JSON.stringify(result)).not.toContain('agenda igual');
+      },
+    );
 
     it('sin doctorId consulta todos los doctores reservables', async () => {
       const from = futureDate(3);
