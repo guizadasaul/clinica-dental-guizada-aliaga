@@ -11,6 +11,7 @@ import { SupabaseAdminService } from '../../auth/infrastructure/SupabaseAdminSer
 const mockAdminDoctorRepo = {
   findAll: jest.fn(),
   findById: jest.fn(),
+  countAssignedPatients: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
   deactivate: jest.fn(),
@@ -173,6 +174,18 @@ describe('AdminDoctorsService', () => {
       const result = await service.findAll();
 
       expect(result).toEqual([DOCTOR]);
+    });
+  });
+
+  describe('countAssignedPatients', () => {
+    it('devuelve el conteo del repositorio tal cual', async () => {
+      mockAdminDoctorRepo.countAssignedPatients.mockResolvedValue({
+        'doctor-1': 7,
+      });
+
+      await expect(service.countAssignedPatients()).resolves.toEqual({
+        'doctor-1': 7,
+      });
     });
   });
 

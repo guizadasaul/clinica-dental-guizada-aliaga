@@ -106,6 +106,8 @@ describe('ChatUsageService', () => {
     ]);
     expect(report.totals).toEqual({
       turns: 5,
+      // Cuatro personas distintas en el mes, aunque las filas sumen 4 por día.
+      users: 4,
       promptTokens: 5000,
       completionTokens: 500,
       errors: 1,

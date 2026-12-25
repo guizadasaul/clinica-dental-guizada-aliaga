@@ -32,8 +32,13 @@ const CODE_LIMIT = 'Pediste muchos códigos seguidos. Espera unos minutos e int�
 const UNLINK_FAILED = 'No pudimos desvincular el número. Inténtalo de nuevo.';
 const LINKED_NOW = 'Listo: tu WhatsApp quedó vinculado.';
 
-const DOCTOR_LEAD =
-  'Pregúntale por tu agenda, tus pacientes y sus pagos desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.';
+/** El doctor y el administrador consultan por ahí; ninguno cambia nada. */
+const STAFF_LEAD = {
+  doctor:
+    'Pregúntale por tu agenda, tus pacientes y sus pagos desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.',
+  admin:
+    'Pregúntale por la agenda, los cobros y los reportes de la clínica desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.',
+} as const;
 /**
  * Al paciente el asistente ya le responde con el número de su ficha. Vincular
  * le sirve si lo comparte con su familia o escribe desde otro y, donde está
@@ -50,6 +55,8 @@ const PATIENT_LEAD = {
 } as const;
 const UNLINKED_NOTE: Record<WhatsappAssistantAudience, string> = {
   doctor: 'Vincúlalo una vez para consultar a cualquier paciente.',
+  // Sin vincular, por WhatsApp solo se le responde la agenda.
+  admin: 'Vincúlalo una vez para consultar los cobros y los reportes.',
   patient: 'Son dos toques: pedir el código y enviar un mensaje que ya va escrito.',
 };
 
@@ -61,10 +68,11 @@ function statusOf(error: unknown): number | null {
 }
 
 /**
- * «Asistente por WhatsApp» en «Mi perfil» del doctor y en «Mis datos» del
- * paciente. Con el número vinculado el asistente responde por WhatsApp
- * sabiendo quién escribe: al doctor, sobre cualquier paciente; al paciente,
- * sobre lo suyo. Por ahí nadie cambia nada. Vincular son dos toques: pedir el
+ * «Asistente por WhatsApp» en «Mi perfil» del doctor y del administrador, y
+ * en «Mis datos» del paciente. Con el número vinculado el asistente responde
+ * por WhatsApp sabiendo quién escribe: al doctor, sobre cualquier paciente;
+ * al administrador, sobre los cobros y los reportes de la clínica; al
+ * paciente, sobre lo suyo. Por ahí nadie cambia nada. Vincular son dos toques: pedir el
  * código y enviar el mensaje que ya va escrito; la sección pasa sola a
  * «Vinculado» cuando el mensaje llega. Si el administrador se lo desactivó,
  * lo dice y no ofrece nada.
@@ -115,8 +123,9 @@ export class WhatsappAssistantSectionComponent implements OnInit {
   protected readonly link = computed<WhatsappLink | null>(() => this.status()?.link ?? null);
   /** Para qué sirve, según quién lo lee y si ya lo vinculó. */
   protected readonly lead = computed(() => {
-    if (this.audience() === 'doctor') {
-      return DOCTOR_LEAD;
+    const audience = this.audience();
+    if (audience !== 'patient') {
+      return STAFF_LEAD[audience];
     }
     const clinical = this.status()?.clinicalRecord === true;
     if (this.link()) {

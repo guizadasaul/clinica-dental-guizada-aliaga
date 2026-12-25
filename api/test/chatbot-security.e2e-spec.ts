@@ -63,6 +63,11 @@ const ADMIN_TOOLS = [
   'get_clinic_financial_report',
   'get_clinic_agenda',
   'get_top_treatments',
+  'get_clinic_doctors',
+  'get_clinic_collections',
+  'get_pending_comments',
+  'get_assistant_usage',
+  'admin_panel_link',
 ];
 const DOCTOR_QUERY_TOOLS = [
   'get_my_agenda',
@@ -297,11 +302,12 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
     assurance: ChannelAssurance,
     name: string,
     args: Record<string, unknown> = {},
+    role: UserRole = UserRole.ODONTOLOGIST,
   ): Promise<ToolTurn> {
     const actor: ChatActor = {
       kind: 'user',
       userId: doctor.id,
-      role: UserRole.ODONTOLOGIST,
+      role,
       patientId: null,
     };
     const fake = llm.script([
@@ -2366,6 +2372,65 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
         data.doctors.reduce((sum, d) => sum + d.pendingBob, 0),
         2,
       );
+    });
+
+    // Asistente del administrador: los números de la clínica entera piden
+    // su sesión o un número vinculado. Antes respondían con solo coincidir
+    // el número con el de su perfil, que nadie verificó.
+    it('9b. por WhatsApp con el número de su perfil, las finanzas se deniegan sin tocar el service; con el número vinculado responden', async () => {
+      const spy = jest.spyOn(reports, 'getFinancialReport');
+      const today = new Date(Date.now() - 4 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      const range = { from: today, to: today };
+
+      const withPhone = await callToolOnWhatsapp(
+        fx.admin,
+        'phone',
+        'get_clinic_financial_report',
+        range,
+        UserRole.ADMIN,
+      );
+
+      expect(withPhone.result).toEqual({ error: 'not_allowed' });
+      expect(spy).not.toHaveBeenCalled();
+
+      const linked = await callToolOnWhatsapp(
+        fx.admin,
+        'linked',
+        'get_clinic_financial_report',
+        range,
+        UserRole.ADMIN,
+      );
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(linked.result['data']).toMatchObject({ from: today, to: today });
+      // Por WhatsApp van los datos solos, sin botones del panel.
+      expect(linked.body.links).toEqual([]);
+      spy.mockRestore();
+    });
+
+    it('9c. el uso del asistente cuenta los turnos del administrador, sin el contenido de ninguna conversación', async () => {
+      const today = new Date(Date.now() - 4 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+
+      const turn = await callTool(fx.admin.token, 'get_assistant_usage', {
+        from: today,
+        to: today,
+      });
+
+      const data = turn.result['data'] as {
+        totals: { messages: number; deniedRequests: number };
+        byUser: { who: string; messages: number }[];
+      };
+      // El caso 9 ya dejó un turno suyo, y el 4 una herramienta denegada.
+      expect(data.byUser.map((row) => row.who)).toEqual(
+        expect.arrayContaining(['administrador', 'pacientes']),
+      );
+      expect(data.totals.messages).toBeGreaterThanOrEqual(2);
+      expect(data.totals.deniedRequests).toBeGreaterThanOrEqual(1);
+      expect(JSON.stringify(turn.result)).not.toContain('Una consulta');
     });
   });
 

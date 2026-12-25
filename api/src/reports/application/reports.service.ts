@@ -5,6 +5,7 @@ import type { OperationalReport } from '../domain/OperationalReport';
 import type { FinancialReport } from '../domain/FinancialReport';
 import type { TopTreatmentsReport } from '../domain/TopTreatmentsReport';
 import type { TrendsReport } from '../domain/TrendsReport';
+import type { CollectionsReport } from '../domain/CollectionsReport';
 import { CLINIC_UTC_OFFSET } from '../../appointments/domain/ClinicSchedule';
 
 export interface ReportQuery {
@@ -62,6 +63,11 @@ export class ReportsService {
       );
     }
     return this.reportsRepo.getTrends(params);
+  }
+
+  async getCollectionsReport(query: ReportQuery): Promise<CollectionsReport> {
+    const params = this.parseRange(query);
+    return this.reportsRepo.getCollectionsReport(params);
   }
 
   /**

@@ -29,6 +29,7 @@ describe('PrismaReportsRepository', () => {
     doctor_schedule_blocks: { findMany: jest.Mock };
     payments: { findMany: jest.Mock };
     quotes: { findMany: jest.Mock };
+    quote_qr_charges: { findMany: jest.Mock };
     tooth_procedures: { groupBy: jest.Mock };
     treatments: { findMany: jest.Mock };
   };
@@ -42,6 +43,7 @@ describe('PrismaReportsRepository', () => {
       doctor_schedule_blocks: { findMany: jest.fn() },
       payments: { findMany: jest.fn() },
       quotes: { findMany: jest.fn() },
+      quote_qr_charges: { findMany: jest.fn().mockResolvedValue([]) },
       tooth_procedures: { groupBy: jest.fn() },
       treatments: { findMany: jest.fn() },
     };
@@ -567,6 +569,179 @@ describe('PrismaReportsRepository', () => {
       };
       expect(args.where).toMatchObject({ doctor_id: 'doctor-1' });
       expect(result.days[0].collected).toBe(100);
+    });
+  });
+
+  describe('getCollectionsReport', () => {
+    // 2026-09-07 al 2026-09-09 en La Paz (UTC-4).
+    const THREE_DAYS: ReportParams = {
+      from: new Date('2026-09-07T04:00:00.000Z'),
+      to: new Date('2026-09-10T04:00:00.000Z'),
+    };
+    const ofDoctor = (doctorId: string | null) => ({
+      quotes: { patients: { assigned_doctor_id: doctorId } },
+    });
+
+    function payment(
+      at: string,
+      amount: string,
+      method: string | null,
+      receipt: string,
+      doctorId: string | null = 'doctor-1',
+    ) {
+      return {
+        payment_date: new Date(at),
+        amount,
+        payment_method: method,
+        receipt_number: receipt,
+        ...ofDoctor(doctorId),
+      };
+    }
+
+    /** Los QR se piden dos veces: los que siguen pendientes y los anulados del rango. */
+    function mockCharges(pending: unknown[], cancelled: unknown[]) {
+      prismaMock.quote_qr_charges.findMany.mockImplementation(
+        (args: { where: { status: string } }) =>
+          Promise.resolve(
+            args.where.status === 'pending' ? pending : cancelled,
+          ),
+      );
+    }
+
+    it('suma los pagos del rango por forma de pago y por día, en el huso de la clínica', async () => {
+      prismaMock.payments.findMany.mockResolvedValue([
+        payment('2026-09-07T14:00:00.000Z', '100.10', 'cash', 'REC-000010'),
+        payment('2026-09-07T18:00:00.000Z', '0.20', 'cash', 'REC-000011'),
+        // 23:30 del 8 en La Paz = 03:30Z del 9: cuenta para el 8.
+        payment(
+          '2026-09-09T03:30:00.000Z',
+          '250',
+          'qr_baneco',
+          'REC-000012',
+          'doctor-2',
+        ),
+        payment('2026-09-09T20:00:00.000Z', '50', null, 'REC-000013', null),
+      ]);
+      mockCharges(
+        [
+          { amount: '80.50', ...ofDoctor('doctor-1') },
+          { amount: '19.50', ...ofDoctor('doctor-2') },
+        ],
+        [ofDoctor('doctor-1'), ofDoctor('doctor-1'), ofDoctor(null)],
+      );
+
+      const result = await repo.getCollectionsReport(THREE_DAYS);
+
+      expect(result).toEqual({
+        from: '2026-09-07',
+        to: '2026-09-09',
+        payments: 4,
+        amount: 400.3,
+        byMethod: [
+          { method: 'qr_baneco', payments: 1, amount: 250 },
+          { method: 'cash', payments: 2, amount: 100.3 },
+          { method: null, payments: 1, amount: 50 },
+        ],
+        byDay: [
+          { date: '2026-09-07', payments: 2, amount: 100.3 },
+          { date: '2026-09-08', payments: 1, amount: 250 },
+          { date: '2026-09-09', payments: 1, amount: 50 },
+        ],
+        firstReceipt: 'REC-000010',
+        lastReceipt: 'REC-000013',
+        pendingQr: { count: 2, amount: 100 },
+        unpaidQr: 3,
+      });
+    });
+
+    it('pide los pagos y los QR anulados del rango, y los QR pendientes sin rango', async () => {
+      prismaMock.payments.findMany.mockResolvedValue([]);
+
+      await repo.getCollectionsReport(THREE_DAYS);
+
+      const range = { gte: THREE_DAYS.from, lt: THREE_DAYS.to };
+      const [paymentsArgs] = prismaMock.payments.findMany.mock.calls[0] as [
+        { where: unknown; orderBy: unknown },
+      ];
+      expect(paymentsArgs.where).toEqual({ payment_date: range });
+      expect(paymentsArgs.orderBy).toEqual({ payment_date: 'asc' });
+      const chargeWheres = (
+        prismaMock.quote_qr_charges.findMany.mock.calls as [
+          { where: unknown },
+        ][]
+      ).map(([args]) => args.where);
+      expect(chargeWheres).toEqual([
+        { status: 'pending' },
+        { status: 'cancelled', created_at: range },
+      ]);
+    });
+
+    it('con doctorId cuenta solo lo de los pacientes asignados a ese doctor', async () => {
+      prismaMock.payments.findMany.mockResolvedValue([
+        payment('2026-09-07T14:00:00.000Z', '100', 'cash', 'REC-000010'),
+        payment(
+          '2026-09-08T14:00:00.000Z',
+          '70',
+          'cash',
+          'REC-000011',
+          'doctor-2',
+        ),
+        payment('2026-09-09T14:00:00.000Z', '30', 'cash', 'REC-000012', null),
+      ]);
+      mockCharges(
+        [
+          { amount: '80', ...ofDoctor('doctor-1') },
+          { amount: '20', ...ofDoctor('doctor-2') },
+        ],
+        [ofDoctor('doctor-2'), ofDoctor('doctor-1')],
+      );
+
+      const result = await repo.getCollectionsReport({
+        ...THREE_DAYS,
+        doctorId: 'doctor-2',
+      });
+
+      expect(result).toMatchObject({
+        payments: 1,
+        amount: 70,
+        byMethod: [{ method: 'cash', payments: 1, amount: 70 }],
+        byDay: [{ date: '2026-09-08', payments: 1, amount: 70 }],
+        firstReceipt: 'REC-000011',
+        lastReceipt: 'REC-000011',
+        pendingQr: { count: 1, amount: 20 },
+        unpaidQr: 1,
+      });
+    });
+
+    it('sin pagos ni QR devuelve ceros y ningún recibo', async () => {
+      prismaMock.payments.findMany.mockResolvedValue([]);
+
+      const result = await repo.getCollectionsReport(THREE_DAYS);
+
+      expect(result).toEqual({
+        from: '2026-09-07',
+        to: '2026-09-09',
+        payments: 0,
+        amount: 0,
+        byMethod: [],
+        byDay: [],
+        firstReceipt: null,
+        lastReceipt: null,
+        pendingQr: { count: 0, amount: 0 },
+        unpaidQr: 0,
+      });
+    });
+
+    it('no lee ningún dato del paciente', async () => {
+      prismaMock.payments.findMany.mockResolvedValue([]);
+
+      await repo.getCollectionsReport(THREE_DAYS);
+
+      const selects = JSON.stringify({
+        payments: prismaMock.payments.findMany.mock.calls,
+        qrCharges: prismaMock.quote_qr_charges.findMany.mock.calls,
+      });
+      expect(selects).not.toMatch(/first_name|last_name|display_name|phone/);
     });
   });
 });

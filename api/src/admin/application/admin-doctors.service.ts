@@ -51,6 +51,11 @@ export class AdminDoctorsService {
     return doctor;
   }
 
+  /** Cuántos pacientes tiene asignados cada doctor, por su id. */
+  countAssignedPatients(): Promise<Record<string, number>> {
+    return this.adminDoctorRepo.countAssignedPatients();
+  }
+
   /**
    * Solo crea el doctor (users + doctor_profiles + doctor_schedule_blocks) y
    * lo deja pendiente y no reservable: la invitación se manda aparte

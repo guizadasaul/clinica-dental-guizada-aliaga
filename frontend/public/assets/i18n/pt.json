@@ -357,7 +357,7 @@
       "patient": "Olá! Você pode me perguntar sobre suas consultas, seus tratamentos e seu saldo, e pagar com QR aqui mesmo.",
       "doctor": "Olá! Pergunte pela sua agenda, por um paciente (seus tratamentos e pagamentos), quem lhe deve ou os recebimentos do dia.",
       "doctorActions": "Olá! Pergunte pela sua agenda, por um paciente (seus tratamentos e pagamentos), quem lhe deve ou os recebimentos do dia. Também posso agendar ou alterar consultas, cobrar com QR, registrar tratamentos e alterar orçamentos: nada é salvo até você confirmar.",
-      "admin": "Olá! Posso passar os relatórios da clínica, a agenda do dia e os tratamentos mais realizados."
+      "admin": "Olá! Pergunte pela agenda, pelos relatórios e pelos recebimentos da clínica, pelos doutores ou pelo uso deste assistente. Aqui você só consulta: para alterar algo, deixo o botão para a tela."
     },
     "suggestions": {
       "label": "Atalhos",
@@ -373,7 +373,11 @@
       "myNextAppointment": "Minha próxima consulta",
       "myBalance": "Quanto devo?",
       "payQr": "Pagar com QR",
-      "changeAppointment": "Mudar uma consulta"
+      "changeAppointment": "Mudar uma consulta",
+      "clinicToday": "Consultas de hoje",
+      "clinicCollected": "Recebido este mês",
+      "clinicDoctors": "Doutores",
+      "assistantCost": "Gasto do assistente"
     },
     "errors": {
       "limit": "Você atingiu o limite de mensagens por enquanto. Tente novamente mais tarde.",

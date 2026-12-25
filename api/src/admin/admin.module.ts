@@ -20,5 +20,7 @@ import { PrismaAdminDoctorRepository } from './infrastructure/persistence/prisma
       useClass: PrismaAdminDoctorRepository,
     },
   ],
+  // El asistente del administrador lee de aquí la lista de doctores.
+  exports: [AdminDoctorsService],
 })
 export class AdminModule {}

@@ -46,7 +46,7 @@ export const WHATSAPP_REPLIES = {
   linkedDoctor:
     '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por tu agenda, tus pacientes, sus tratamientos y sus pagos. Los cambios se hacen desde tu panel.',
   linkedAdmin:
-    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por los reportes y la agenda de la clínica.',
+    '¡Listo! Este número quedó vinculado a tu cuenta. Ya puedes preguntarme por los reportes, los cobros, los doctores y la agenda de la clínica. Los cambios se hacen desde tu panel.',
   disabled:
     'El administrador de la clínica desactivó el asistente por WhatsApp para tu cuenta. Puedes seguir usándolo en la web de la clínica, con tu sesión iniciada.',
   linkFailed:
@@ -55,7 +55,7 @@ export const WHATSAPP_REPLIES = {
     'Por hoy alcanzaste el límite de mensajes. Escríbeme mañana y con gusto te ayudo.',
   busy: 'Todavía estoy respondiendo tu mensaje anterior. Escríbeme de nuevo cuando te llegue mi respuesta.',
   ambiguousHint:
-    'Este número está registrado en más de una cuenta, así que te atiendo como visitante. Para consultar tus datos, inicia sesión en la web de la clínica y pide un código en "Mis datos" (en "Mi perfil" si eres doctor).',
+    'Este número está registrado en más de una cuenta, así que te atiendo como visitante. Para consultar tus datos, inicia sesión en la web de la clínica y pide un código en "Mis datos" (en "Mi perfil" si eres doctor o administrador).',
 } as const;
 
 const TOO_MANY_REQUESTS: number = HttpStatus.TOO_MANY_REQUESTS;

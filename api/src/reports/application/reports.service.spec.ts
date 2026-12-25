@@ -10,6 +10,7 @@ const mockReportsRepo = {
   getFinancialReport: jest.fn(),
   getTopTreatments: jest.fn(),
   getTrends: jest.fn(),
+  getCollectionsReport: jest.fn(),
 };
 
 const OPERATIONAL_REPORT: OperationalReport = {
@@ -180,6 +181,32 @@ describe('ReportsService', () => {
       await expect(
         service.getTrends({ from: '2026-09-30', to: '2026-09-01' }),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('getCollectionsReport', () => {
+    it('normaliza el rango como los otros reportes y pasa el doctor', async () => {
+      mockReportsRepo.getCollectionsReport.mockResolvedValue({ payments: 0 });
+
+      const result = await service.getCollectionsReport({
+        from: '2026-09-01',
+        to: '2026-09-30',
+        doctorId: 'doc-1',
+      });
+
+      expect(result).toEqual({ payments: 0 });
+      expect(mockReportsRepo.getCollectionsReport).toHaveBeenCalledWith({
+        from: new Date('2026-09-01T04:00:00.000Z'),
+        to: new Date('2026-10-01T04:00:00.000Z'),
+        doctorId: 'doc-1',
+      });
+    });
+
+    it('rechaza un rango al revés sin consultar el repositorio', async () => {
+      await expect(
+        service.getCollectionsReport({ from: '2026-09-30', to: '2026-09-01' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockReportsRepo.getCollectionsReport).not.toHaveBeenCalled();
     });
   });
 });

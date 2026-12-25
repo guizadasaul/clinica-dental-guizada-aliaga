@@ -1,16 +1,28 @@
 import { Injectable } from '@nestjs/common';
-import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
 import type { ChatActor } from '../../domain/ChatActor.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
+import type { ToolContext } from '../../domain/ToolContext.js';
 import { AppointmentsService } from '../../../appointments/application/appointments.service.js';
 import type { AppointmentWithPatient } from '../../../appointments/domain/AppointmentWithPatient.js';
 import { ReportsService } from '../../../reports/application/reports.service.js';
+import { ADMIN_COLLECTION_TOOLS } from './admin-collections.tools.js';
+import {
+  INVALID_RANGE,
+  isAdmin,
+  NOT_ADMIN,
+  REPORT_PARAMETERS,
+  round2,
+  validRange,
+  withPanelButtons,
+} from './admin-common.js';
+import { ADMIN_DOCTOR_TOOLS } from './admin-doctors.tools.js';
+import { ADMIN_INSIGHT_TOOLS } from './admin-insights.tools.js';
+import { ADMIN_PANEL_TOOLS } from './admin-panel.tools.js';
 import {
   addDays,
   clinicDate,
   clinicDayStart,
   clinicTime,
-  daysBetween,
   weekdayOf,
 } from './clinic-time.js';
 import {
@@ -18,41 +30,23 @@ import {
   ClinicReportArgsDto,
   TopTreatmentsArgsDto,
 } from './dto/admin-tool-args.dto.js';
+import { adminPanelLinks } from './panel-links.js';
 
 /**
  * Tools del administrador (CLI-93): información de toda la clínica. Reutilizan
  * los reportes de CLI-65 y la agenda común (CLI-110). El admin puede filtrar
  * por cualquier doctor (mismo criterio que la UI, CLI-64/65). Además de la
- * matriz de permisos, cada tool verifica el rol (defensa en profundidad).
+ * matriz de permisos, cada tool verifica el rol (defensa en profundidad). Las
+ * de doctores, cobros, comentarios y uso del asistente están en sus archivos.
  */
 
-const MAX_REPORT_DAYS = 366;
 const MAX_AGENDA_ITEMS = 60;
 const DEFAULT_TOP_TREATMENTS = 5;
 
-const NOT_ADMIN = { error: 'not_admin' };
-const INVALID_RANGE = {
-  error: 'invalid_range',
-  note: 'Rango de hasta 366 días, con from <= to.',
-};
-
-const REPORT_PARAMETERS: JsonSchema = {
-  type: 'object',
-  properties: {
-    from: { type: 'string', description: 'YYYY-MM-DD' },
-    to: {
-      type: 'string',
-      description: 'YYYY-MM-DD inclusive',
-    },
-    doctorId: {
-      type: 'string',
-      format: 'uuid',
-      description: 'Opcional (ver list_doctors)',
-    },
-  },
-  required: ['from', 'to'],
-  additionalProperties: false,
-};
+/** En la web, los reportes llevan el botón a la pantalla con sus gráficos. */
+const reportsButton = (
+  locale: Parameters<typeof adminPanelLinks.reports>[0],
+) => [adminPanelLinks.reports(locale)];
 
 // Etiquetas en castellano: con las claves crudas el modelo confundía los
 // estados (CLI-145). Son los 4 estados de Reportes (CLI-224).
@@ -72,19 +66,6 @@ function labelStatuses(byStatus: Record<string, number>) {
   );
 }
 
-function isAdmin(actor: ChatActor): boolean {
-  return actor.kind === 'user' && actor.role === UserRole.ADMIN;
-}
-
-function validRange(from: string, to: string): boolean {
-  const days = daysBetween(from, to);
-  return days >= 0 && days < MAX_REPORT_DAYS;
-}
-
-function round2(amount: number): number {
-  return Math.round(amount * 100) / 100;
-}
-
 function patientName(appointment: AppointmentWithPatient): string {
   const first = appointment.patientFirstName ?? appointment.guestFirstName;
   const last =
@@ -102,7 +83,11 @@ export class GetClinicOperationalReportTool implements ChatTool<ClinicReportArgs
 
   constructor(private readonly reportsService: ReportsService) {}
 
-  async execute(actor: ChatActor, args: ClinicReportArgsDto): Promise<unknown> {
+  async execute(
+    actor: ChatActor,
+    args: ClinicReportArgsDto,
+    context?: ToolContext,
+  ): Promise<unknown> {
     if (!isAdmin(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to)) return INVALID_RANGE;
     const report = await this.reportsService.getOperationalReport(args);
@@ -114,24 +99,31 @@ export class GetClinicOperationalReportTool implements ChatTool<ClinicReportArgs
       newPatients: d.newPatients,
       occupancyPercent: Math.round(d.occupancyRate * 100),
     }));
-    return {
-      from: report.from,
-      to: report.to,
-      totals: {
-        totalAppointments: doctors.reduce((s, d) => s + d.totalAppointments, 0),
-        confirmedAppointments: doctors.reduce(
-          (s, d) => s + d.confirmedAppointments,
-          0,
-        ),
-        newPatients: doctors.reduce((s, d) => s + d.newPatients, 0),
+    return withPanelButtons(
+      {
+        from: report.from,
+        to: report.to,
+        totals: {
+          totalAppointments: doctors.reduce(
+            (s, d) => s + d.totalAppointments,
+            0,
+          ),
+          confirmedAppointments: doctors.reduce(
+            (s, d) => s + d.confirmedAppointments,
+            0,
+          ),
+          newPatients: doctors.reduce((s, d) => s + d.newPatients, 0),
+        },
+        doctors,
+        notes: [
+          'Las vencidas son reservas que no se pagaron a tiempo, no cancelaciones.',
+          // CLI-149/154: las cancelaciones las registra el doctor desde su agenda.
+          'Las canceladas por el doctor se informan aparte y no suman al total de citas. El sistema no registra asistencia.',
+        ],
       },
-      doctors,
-      notes: [
-        'Las vencidas son reservas que no se pagaron a tiempo, no cancelaciones.',
-        // CLI-149/154: las cancelaciones las registra el doctor desde su agenda.
-        'Las canceladas por el doctor se informan aparte y no suman al total de citas. El sistema no registra asistencia.',
-      ],
-    };
+      context,
+      reportsButton,
+    );
   }
 }
 
@@ -145,7 +137,11 @@ export class GetClinicFinancialReportTool implements ChatTool<ClinicReportArgsDt
 
   constructor(private readonly reportsService: ReportsService) {}
 
-  async execute(actor: ChatActor, args: ClinicReportArgsDto): Promise<unknown> {
+  async execute(
+    actor: ChatActor,
+    args: ClinicReportArgsDto,
+    context?: ToolContext,
+  ): Promise<unknown> {
     if (!isAdmin(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to)) return INVALID_RANGE;
     const report = await this.reportsService.getFinancialReport(args);
@@ -154,19 +150,23 @@ export class GetClinicFinancialReportTool implements ChatTool<ClinicReportArgsDt
       collectedBob: round2(d.collected),
       pendingBob: round2(d.pending),
     }));
-    return {
-      from: report.from,
-      to: report.to,
-      totals: {
-        collectedBob: round2(doctors.reduce((s, d) => s + d.collectedBob, 0)),
-        pendingBob: round2(doctors.reduce((s, d) => s + d.pendingBob, 0)),
+    return withPanelButtons(
+      {
+        from: report.from,
+        to: report.to,
+        totals: {
+          collectedBob: round2(doctors.reduce((s, d) => s + d.collectedBob, 0)),
+          pendingBob: round2(doctors.reduce((s, d) => s + d.pendingBob, 0)),
+        },
+        doctors,
+        notes: [
+          'Cobrado = pagos registrados en el rango. Pendiente = saldo actual de presupuestos sin pagar (no depende del rango).',
+          'Cada monto se atribuye al doctor asignado al paciente, no a quien hizo el tratamiento.',
+        ],
       },
-      doctors,
-      notes: [
-        'Cobrado = pagos registrados en el rango. Pendiente = saldo actual de presupuestos sin pagar (no depende del rango).',
-        'Cada monto se atribuye al doctor asignado al paciente, no a quien hizo el tratamiento.',
-      ],
-    };
+      context,
+      reportsButton,
+    );
   }
 }
 
@@ -190,7 +190,11 @@ export class GetClinicAgendaTool implements ChatTool<ClinicAgendaArgsDto> {
 
   constructor(private readonly appointmentsService: AppointmentsService) {}
 
-  async execute(actor: ChatActor, args: ClinicAgendaArgsDto): Promise<unknown> {
+  async execute(
+    actor: ChatActor,
+    args: ClinicAgendaArgsDto,
+    context?: ToolContext,
+  ): Promise<unknown> {
     if (!isAdmin(actor)) return NOT_ADMIN;
     const date = args.date ?? clinicDate(new Date());
     // Sin doctorId = agenda común de todos los doctores (CLI-110).
@@ -200,16 +204,20 @@ export class GetClinicAgendaTool implements ChatTool<ClinicAgendaArgsDto> {
       from: clinicDayStart(date),
       to: clinicDayStart(addDays(date, 1)),
     });
-    return {
-      date,
-      weekday: weekdayOf(date),
-      total: appointments.length,
-      appointments: appointments.slice(0, MAX_AGENDA_ITEMS).map((a) => ({
-        time: clinicTime(a.appointmentDatetime),
-        doctor: a.doctorName,
-        patient: patientName(a),
-      })),
-    };
+    return withPanelButtons(
+      {
+        date,
+        weekday: weekdayOf(date),
+        total: appointments.length,
+        appointments: appointments.slice(0, MAX_AGENDA_ITEMS).map((a) => ({
+          time: clinicTime(a.appointmentDatetime),
+          doctor: a.doctorName,
+          patient: patientName(a),
+        })),
+      },
+      context,
+      (locale) => [adminPanelLinks.agenda(locale, date, args.doctorId)],
+    );
   }
 }
 
@@ -232,6 +240,7 @@ export class GetTopTreatmentsTool implements ChatTool<TopTreatmentsArgsDto> {
   async execute(
     actor: ChatActor,
     args: TopTreatmentsArgsDto,
+    context?: ToolContext,
   ): Promise<unknown> {
     if (!isAdmin(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to)) return INVALID_RANGE;
@@ -241,15 +250,19 @@ export class GetTopTreatmentsTool implements ChatTool<TopTreatmentsArgsDto> {
       limit: args.limit ?? DEFAULT_TOP_TREATMENTS,
       ...(args.doctorId && { doctorId: args.doctorId }),
     });
-    return {
-      from: report.from,
-      to: report.to,
-      treatments: report.treatments.map((t) => ({
-        treatment: t.name,
-        count: t.count,
-      })),
-      note: 'count = piezas tratadas: una aplicación en varias piezas cuenta una vez por pieza.',
-    };
+    return withPanelButtons(
+      {
+        from: report.from,
+        to: report.to,
+        treatments: report.treatments.map((t) => ({
+          treatment: t.name,
+          count: t.count,
+        })),
+        note: 'count = piezas tratadas: una aplicación en varias piezas cuenta una vez por pieza.',
+      },
+      context,
+      reportsButton,
+    );
   }
 }
 
@@ -258,4 +271,8 @@ export const ADMIN_TOOLS = [
   GetClinicFinancialReportTool,
   GetClinicAgendaTool,
   GetTopTreatmentsTool,
+  ...ADMIN_DOCTOR_TOOLS,
+  ...ADMIN_COLLECTION_TOOLS,
+  ...ADMIN_INSIGHT_TOOLS,
+  ...ADMIN_PANEL_TOOLS,
 ];

@@ -30,6 +30,8 @@ export interface ChatUsageReport {
   to: string;
   rows: ChatUsageRow[];
   totals: Omit<ChatUsageRow, 'date' | 'channel' | 'role' | 'users'> & {
+    /** Personas distintas en el rango entero (no es la suma de las filas). */
+    users: number;
     estimatedCostUsd: number;
   };
   notes: string[];
@@ -127,6 +129,7 @@ export class ChatUsageService {
       rows,
       totals: {
         turns: sum((row) => row.turns),
+        users: new Set(turns.map((turn) => turn.actorKey)).size,
         promptTokens,
         completionTokens,
         errors: sum((row) => row.errors),
