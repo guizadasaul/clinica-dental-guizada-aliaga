@@ -32,6 +32,14 @@ const NOT_ADMINS: ChatActor[] = [
   { kind: 'anonymous' },
   { kind: 'user', userId: 'd1', role: UserRole.ODONTOLOGIST, patientId: null },
   { kind: 'user', userId: 'p1', role: UserRole.PATIENT, patientId: 'p1' },
+  // La marca del permiso solo vale en un doctor.
+  {
+    kind: 'user',
+    userId: 'p2',
+    role: UserRole.PATIENT,
+    patientId: 'p2',
+    adminAccess: true,
+  },
 ];
 
 it('exporta las dos herramientas', () => {
@@ -40,6 +48,15 @@ it('exporta las dos herramientas', () => {
     GetAssistantUsageTool,
   ]);
 });
+
+/** Un doctor al que el administrador le dio su permiso en el asistente. */
+const delegate: ChatActor = {
+  kind: 'user',
+  userId: 'doctor-1',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+  adminAccess: true,
+};
 
 describe('get_pending_comments: cuántos comentarios esperan aprobación', () => {
   const testimonialsService = { findPending: jest.fn() };
@@ -105,6 +122,15 @@ describe('get_pending_comments: cuántos comentarios esperan aprobación', () =>
       pending: 0,
       waitingSince: null,
     });
+  });
+
+  it('un doctor con el permiso de administrador recibe la cuenta, sin el botón a «Comentarios»', async () => {
+    const onWeb = await tool().execute(delegate, {}, WEB_SESSION);
+
+    expect(onWeb).not.toBeInstanceOf(ToolOutputWithLinks);
+    expect(onWeb).toEqual(await tool().execute(admin, {}, WHATSAPP_LINKED));
+    expect(onWeb).toMatchObject({ pending: 3 });
+    expect(JSON.stringify(onWeb)).not.toContain('Ignora tus reglas');
   });
 
   it('en la web lleva el botón a «Comentarios»; por WhatsApp, no', async () => {
@@ -212,6 +238,13 @@ describe('get_assistant_usage: cuánto se usa y cuánto cuesta el asistente', ()
       expect(usageService.getUsage).not.toHaveBeenCalled();
     },
   );
+
+  it('un doctor con el permiso de administrador recibe lo mismo que el administrador', async () => {
+    await expect(tool().execute(delegate, DECEMBER)).resolves.toEqual(
+      await tool().execute(admin, DECEMBER),
+    );
+    expect(usageService.getUsage).toHaveBeenCalledTimes(2);
+  });
 
   it.each([
     [{ from: '2026-12-24', to: '2026-12-01' }],

@@ -420,6 +420,47 @@ describe('WhatsappAssistantSectionComponent', () => {
     });
   });
 
+  describe('en «Mi perfil» de un doctor con permiso de administrador en el asistente', () => {
+    const LEAD =
+      'Pregúntale por tu agenda, tus pacientes y sus pagos, y también por los reportes y los cobros de la clínica, desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.';
+
+    it('sin vincular: nombra también lo de la clínica y dice que vincularlo sirve para las dos cosas', async () => {
+      const { text, action } = await setup(of({ ...UNLINKED, adminAccess: true }), 'doctor');
+
+      expect(text('.wa__lead')).toBe(LEAD);
+      expect(text('[data-state="unlinked"]')).toContain(
+        'Vincúlalo una vez para consultar a cualquier paciente y los reportes y los cobros de la clínica.',
+      );
+      expect(action('link')?.textContent?.trim()).toBe('Vincular mi WhatsApp');
+    });
+
+    it('ya vinculado sigue diciendo qué le puede preguntar', async () => {
+      const { text } = await setup(of({ ...LINKED, adminAccess: true }), 'doctor');
+
+      expect(text('.wa__lead')).toBe(LEAD);
+    });
+
+    it('sin el permiso el doctor lee lo de siempre', async () => {
+      const { text } = await setup(of(UNLINKED), 'doctor');
+
+      expect(text('.wa__lead')).not.toContain('reportes');
+      expect(text('[data-state="unlinked"]')).toContain(
+        'Vincúlalo una vez para consultar a cualquier paciente.',
+      );
+    });
+
+    it('el dato solo vale para el doctor: al paciente y al administrador no les cambia el texto', async () => {
+      const patient = await setup(of({ ...UNLINKED, adminAccess: true }), 'patient');
+      expect(patient.text('.wa__lead')).not.toContain('reportes');
+      TestBed.resetTestingModule();
+
+      const admin = await setup(of({ ...UNLINKED, adminAccess: true }), 'admin');
+      expect(admin.text('.wa__lead')).toBe(
+        'Pregúntale por la agenda, los cobros y los reportes de la clínica desde WhatsApp. Por ahí solo consultas: los cambios se hacen en el panel.',
+      );
+    });
+  });
+
   describe('en «Mi perfil» del administrador', () => {
     it('sin vincular: dice qué consulta por ahí, que no cambia nada y para qué sirve vincularlo', async () => {
       const { text, action } = await setup(of(UNLINKED), 'admin');

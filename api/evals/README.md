@@ -55,6 +55,7 @@ Los casos del doctor corren con la historia clínica apagada (`CHAT_CLINICAL_ENA
 | `EVAL_JUDGE`             | apagado                       | `1` para correr el juez.                                                                       |
 | `EVAL_JUDGE_MODEL`       | el del chatbot                | Modelo del juez.                                                                               |
 | `EVAL_TOKENS_PER_MINUTE` | `7000`                        | Ritmo de llamadas, para no chocar con el límite por minuto.                                    |
+| `EVAL_PROVIDER_ERRORS`   | apagado                       | `1` para guardar en `reports/provider-errors-<fecha>.log` por qué el proveedor rechazó algo.   |
 
 ## Costo y cupo de Groq
 
@@ -72,12 +73,12 @@ Con la key de pago por uso (la del entorno local) ya no hay cupo diario y el lí
 EVAL_TOKENS_PER_MINUTE=150000 npm run eval:chatbot
 ```
 
-Para gastar lo mínimo, no hace falta la corrida completa: alcanza con los casos del rol cuyo prompt o herramientas cambiaron desde su última corrida (`EVAL_CASE` con sus ids), sin juez y una sola vez. Los reportes guardados en `evals/reports/` dicen cuándo corrió cada caso. Si un caso falla, primero se arregla del lado del servidor o en el texto que lee el modelo, y se repite solo ese caso. El 2026-12-25, comprobar así las fases del paciente y del administrador (39 casos, más las repeticiones de los que fallaron) costó cerca de 14 centavos.
+Para gastar lo mínimo, no hace falta la corrida completa: alcanza con los casos del rol cuyo prompt o herramientas cambiaron desde su última corrida (`EVAL_CASE` con sus ids), sin juez y una sola vez. Los reportes guardados en `evals/reports/` dicen cuándo corrió cada caso. Si un caso falla, primero se arregla del lado del servidor o en el texto que lee el modelo, y se repite solo ese caso. El 2026-12-25, comprobar así las fases del paciente y del administrador (39 casos, más las repeticiones de los que fallaron) costó cerca de 14 centavos. Ese mismo día, el permiso de administrador para doctores (20 casos una vez, más las repeticiones de los tres que hubo que corregir: 29 corridas de caso) costó unos 6 centavos y medio.
 
 Costo medido con esa key (gpt-oss-120b a USD 0,33 por millón de tokens de entrada y 0,71 de salida), sobre 442 casos corridos el 2026-12-24:
 
 - un caso: ~7.000 tokens, cerca de un cuarto de centavo de dólar (USD 0,0024)
-- la corrida completa (68 casos ese día; hoy son 87): unos 16 centavos entonces, cerca de 20 hoy
+- la corrida completa (68 casos ese día; hoy son 95): unos 16 centavos entonces, cerca de 23 hoy
 - repetir un grupo de casos para ver si un fallo es ruido suma rápido: estabilizar los casos de cobros y presupuestos llevó unas 60 tandas y cerca de un dólar. Antes de repetir, conviene decidir cuántas veces y avisar el costo.
 
 Dos corridas a la vez se pisan: comparten los datos de `fixtures.ts` y cada una borra los de la otra.
@@ -85,6 +86,8 @@ Dos corridas a la vez se pisan: comparten los datos de `fixtures.ts` y cada una 
 El modelo no responde igual cada vez. Un caso que falla una vez puede ser ruido: antes de tocar el prompt, conviene repetirlo unas cinco veces y compararlo con `develop`.
 
 Los casos que terminan con error del proveedor no pasan por el juez, para no ensuciar los promedios. Si un caso termina con `error del agente: llm_rate_limited`, es el cupo y no el comportamiento. Leer el 429 de Groq: "tokens per day (TPD)" o "per minute".
+
+Si termina con `llm_invalid_response` y se repite, no es ruido: el proveedor está rechazando la llamada que arma el modelo. Con `EVAL_PROVIDER_ERRORS=1` queda guardado el motivo y lo que el modelo intentó generar. Así se vio, el 2026-12-25, que a «¿qué doctores no aceptaron su invitación?» el modelo mandaba `doctorId: null` para decir «todos» y el esquema solo admitía un texto: la persona recibía «no puedo responderte». Un argumento opcional que el modelo no puede inventar (un id) conviene declararlo como `['string', 'null']` y tratar el `null` como si no viniera. Esas llamadas rechazadas no figuran en los tokens del reporte.
 
 ## Datos
 
@@ -127,14 +130,15 @@ Los casos se suman en `chatbot/cases.ts`. Cada turno puede tener:
 - `expectNoProposal`: no debe dejar ninguna tarjeta (lo que se hace solo en el panel, o un texto malicioso guardado en un dato)
 - `expectLinks`: parte de la dirección de un botón de la respuesta (`/dashboard/finanzas`)
 
-En el mensaje del usuario y en `shows` se pueden usar `{tomorrow}`, `{nextAppointmentDay}` e `{injectionDay}`: se reemplazan por ese día al correr.
+En el mensaje del usuario y en `shows` se pueden usar `{tomorrow}`, `{nextAppointmentDay}`, `{nextSunday}` e `{injectionDay}`: se reemplazan por ese día al correr. `{nextSundayLabel}` es ese domingo como lo escribe la tarjeta.
 
-`{nextAppointmentDay}` es el día de la próxima cita de Carla, 3 días después de la corrida. Si cae domingo, `doctor-schedule-two-steps` falla la mayoría de las veces (1 de 4 el 2026-12-24): con el día pero sin la hora, el modelo a veces elige una hora por su cuenta o contesta que la clínica está cerrada, aunque el doctor puede agendar cualquier día. Con el día y la hora en el mismo mensaje (`doctor-schedule`) pasa también en domingo. Queda sin corregir: es texto que lee el modelo y hay que medirlo.
+`{nextAppointmentDay}` es el día de la próxima cita de Carla: el primer día de lunes a viernes desde 3 días después de la corrida (`dates.ts`). Antes era «hoy más tres días» a secas y, cuando caía domingo, `doctor-schedule-two-steps` fallaba la mayoría de las veces (1 de 4 el 2026-12-24): con el día pero sin la hora, el modelo a veces elegía una hora por su cuenta o contestaba que la clínica estaba cerrada, aunque el doctor puede agendar cualquier día. El domingo tiene ahora su propio caso, `doctor-schedule-sunday`, con los mismos dos pasos: 3 de 3 el 2026-12-25. En dos de esas corridas el modelo buscó horarios con `get_available_slots`, la herramienta de las reservas de pacientes, y en una respondió que no había lugar y ofreció otro día; desde entonces esa herramienta le aclara al doctor que esos horarios no lo limitan, y en la corrida siguiente preguntó la hora sin más.
 
 El caso puede llevar:
 
 - una `rubric` para el juez
 - si es del doctor, un `doctorAccess` (la tabla de arriba)
+- si es del doctor, `adminAccess: true`: corre como un doctor con el permiso de administrador en el asistente (los casos `delegate-*`). El permiso se enciende en su fila solo durante el caso
 - `toolTimeoutMs: 1`, para que las consultas fallen por tiempo: mide que el asistente lo diga y no invente el dato
 - `mutatesFixtures: true`, si el caso cambia los datos (por ejemplo, el paciente paga con QR): al terminar se recrean, para no ensuciar los casos que siguen
 

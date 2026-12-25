@@ -11,7 +11,7 @@ import type { ChatTool } from '../../domain/ChatTool.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
 import {
   INVALID_RANGE,
-  isAdmin,
+  seesClinic,
   NOT_ADMIN,
   REPORT_PARAMETERS,
   round2,
@@ -107,7 +107,7 @@ export class GetClinicCollectionsTool implements ChatTool<ClinicReportArgsDto> {
     args: ClinicReportArgsDto,
     context?: ToolContext,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return NOT_ADMIN;
+    if (!seesClinic(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to)) return INVALID_RANGE;
     const [report, numbering] = await Promise.all([
       this.reportsService.getCollectionsReport(args),
@@ -147,6 +147,7 @@ export class GetClinicCollectionsTool implements ChatTool<ClinicReportArgsDto> {
           'Son totales: aquí no hay nombres de pacientes ni lo que debe cada uno.',
         ],
       },
+      actor,
       context,
       (locale) => [adminPanelLinks.reports(locale)],
     );

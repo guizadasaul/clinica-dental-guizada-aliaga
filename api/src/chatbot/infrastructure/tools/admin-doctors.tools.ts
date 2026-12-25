@@ -5,11 +5,17 @@ import type {
   DoctorScheduleBlock,
 } from '../../../admin/domain/AdminDoctor.js';
 import type { WhatsappAssistantStatus } from '../../application/channel-linking.service.js';
+import { AssistantAdminAccessService } from '../../application/assistant-admin-access.service.js';
 import { WhatsappAccessService } from '../../application/whatsapp-access.service.js';
 import type { ChatActor } from '../../domain/ChatActor.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
 import type { ToolContext } from '../../domain/ToolContext.js';
-import { isAdmin, NOT_ADMIN, withPanelButtons } from './admin-common.js';
+import {
+  NOT_ADMIN,
+  OPTIONAL_DOCTOR_ID,
+  seesClinic,
+  withPanelButtons,
+} from './admin-common.js';
 import { ClinicDoctorsArgsDto } from './dto/admin-tool-args.dto.js';
 import { adminPanelLinks } from './panel-links.js';
 
@@ -35,7 +41,7 @@ const DOCTOR_NOT_FOUND = {
 };
 
 const NOTE =
-  'doctorId es interno: úsalo para pedir su horario o un reporte, nunca lo muestres. bookableOnWeb: si los pacientes pueden reservar con él en la web. patients: pacientes asignados. whatsappAssistant: su acceso a este asistente por WhatsApp.';
+  'doctorId es interno: úsalo para pedir su horario o un reporte, nunca lo muestres. bookableOnWeb: si los pacientes pueden reservar con él en la web. patients: pacientes asignados. whatsappAssistant: su acceso a este asistente por WhatsApp. adminPermission: si el administrador le dio permiso para preguntarle a este asistente por la clínica entera.';
 
 function nameOf(doctor: AdminDoctorSummary): string {
   const real = [doctor.firstName, doctor.lastNamePaternal]
@@ -71,7 +77,7 @@ export class GetClinicDoctorsTool implements ChatTool<ClinicDoctorsArgsDto> {
     'Doctores de la clínica: estado (activo, de baja, invitación sin aceptar), si se reserva con él en la web, especialidad, pacientes, teléfono y su WhatsApp del asistente. Con doctorId, su horario.';
   readonly parameters: JsonSchema = {
     type: 'object',
-    properties: { doctorId: { type: 'string', format: 'uuid' } },
+    properties: { doctorId: OPTIONAL_DOCTOR_ID },
     additionalProperties: false,
   };
   readonly argsDto = ClinicDoctorsArgsDto;
@@ -79,6 +85,7 @@ export class GetClinicDoctorsTool implements ChatTool<ClinicDoctorsArgsDto> {
   constructor(
     private readonly doctorsService: AdminDoctorsService,
     private readonly whatsappAccess: WhatsappAccessService,
+    private readonly adminAccess: AssistantAdminAccessService,
   ) {}
 
   async execute(
@@ -86,11 +93,16 @@ export class GetClinicDoctorsTool implements ChatTool<ClinicDoctorsArgsDto> {
     args: ClinicDoctorsArgsDto,
     context?: ToolContext,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return NOT_ADMIN;
-    return args.doctorId ? this.one(args.doctorId, context) : this.all(context);
+    if (!seesClinic(actor)) return NOT_ADMIN;
+    return args.doctorId
+      ? this.one(actor, args.doctorId, context)
+      : this.all(actor, context);
   }
 
-  private async all(context: ToolContext | undefined): Promise<unknown> {
+  private async all(
+    actor: ChatActor,
+    context: ToolContext | undefined,
+  ): Promise<unknown> {
     const [doctors, patients] = await Promise.all([
       this.doctorsService.findAll(),
       this.doctorsService.countAssignedPatients(),
@@ -100,12 +112,14 @@ export class GetClinicDoctorsTool implements ChatTool<ClinicDoctorsArgsDto> {
     );
     return withPanelButtons(
       { total: rows.length, doctors: rows, note: NOTE },
+      actor,
       context,
       (locale) => [adminPanelLinks.doctors(locale)],
     );
   }
 
   private async one(
+    actor: ChatActor,
     doctorId: string,
     context: ToolContext | undefined,
   ): Promise<unknown> {
@@ -122,6 +136,7 @@ export class GetClinicDoctorsTool implements ChatTool<ClinicDoctorsArgsDto> {
           },
           note: NOTE,
         },
+        actor,
         context,
         (locale) => [adminPanelLinks.doctorFile(locale, doctorId)],
       );
@@ -144,7 +159,19 @@ export class GetClinicDoctorsTool implements ChatTool<ClinicDoctorsArgsDto> {
       patients: patients[doctor.id] ?? 0,
       phone: doctor.phone,
       whatsappAssistant: await this.whatsapp(doctor),
+      adminPermission: await this.adminPermission(doctor),
     };
+  }
+
+  private async adminPermission(doctor: AdminDoctorSummary): Promise<boolean> {
+    // Al darlo de baja lo pierde.
+    if (!doctor.isActive) return false;
+    try {
+      return (await this.adminAccess.statusOfDoctor(doctor.id)).enabled;
+    } catch (error) {
+      if (error instanceof NotFoundException) return false;
+      throw error;
+    }
   }
 
   private async whatsapp(doctor: AdminDoctorSummary): Promise<string> {

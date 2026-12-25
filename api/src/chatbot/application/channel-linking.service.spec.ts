@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { UserRole } from '../../auth/domain/value-objects/UserRole';
 import type {
   ChannelIdentity,
   ChannelIdentityRepository,
@@ -535,6 +536,41 @@ describe('ChannelLinkingService (CLI-100)', () => {
       await expect(
         service.whatsappStatus(account('user-1', false)),
       ).resolves.toEqual({ enabled: false, link: null, clinicalRecord: false });
+    });
+
+    it('a un doctor con permiso de administrador se lo dice: vinculando el número también pregunta lo de la clínica', async () => {
+      await expect(
+        service.whatsappStatus(
+          {
+            ...account('user-1'),
+            role: UserRole.ODONTOLOGIST,
+            chatAdminAccess: true,
+          },
+          NOW,
+        ),
+      ).resolves.toEqual({
+        enabled: true,
+        link: null,
+        clinicalRecord: false,
+        adminAccess: true,
+      });
+    });
+
+    it.each<[string, Partial<LinkAccount>]>([
+      ['un doctor sin el permiso', { role: UserRole.ODONTOLOGIST }],
+      [
+        'un paciente con la marca',
+        { role: UserRole.PATIENT, chatAdminAccess: true },
+      ],
+      [
+        'el administrador con la marca',
+        { role: UserRole.ADMIN, chatAdminAccess: true },
+      ],
+      ['una cuenta de la que no se sabe el rol', { chatAdminAccess: true }],
+    ])('a %s el dato no le viaja', async (_who, extra) => {
+      expect(
+        await service.whatsappStatus({ ...account('user-1'), ...extra }, NOW),
+      ).not.toHaveProperty('adminAccess');
     });
   });
 

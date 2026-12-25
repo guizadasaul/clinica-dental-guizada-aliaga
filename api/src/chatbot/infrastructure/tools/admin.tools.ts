@@ -9,7 +9,9 @@ import { ADMIN_COLLECTION_TOOLS } from './admin-collections.tools.js';
 import {
   INVALID_RANGE,
   isAdmin,
+  seesClinic,
   NOT_ADMIN,
+  OPTIONAL_DOCTOR_ID,
   REPORT_PARAMETERS,
   round2,
   validRange,
@@ -88,7 +90,7 @@ export class GetClinicOperationalReportTool implements ChatTool<ClinicReportArgs
     args: ClinicReportArgsDto,
     context?: ToolContext,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return NOT_ADMIN;
+    if (!seesClinic(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to)) return INVALID_RANGE;
     const report = await this.reportsService.getOperationalReport(args);
     const doctors = report.doctors.map((d) => ({
@@ -121,6 +123,7 @@ export class GetClinicOperationalReportTool implements ChatTool<ClinicReportArgs
           'Las canceladas por el doctor se informan aparte y no suman al total de citas. El sistema no registra asistencia.',
         ],
       },
+      actor,
       context,
       reportsButton,
     );
@@ -142,7 +145,7 @@ export class GetClinicFinancialReportTool implements ChatTool<ClinicReportArgsDt
     args: ClinicReportArgsDto,
     context?: ToolContext,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return NOT_ADMIN;
+    if (!seesClinic(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to)) return INVALID_RANGE;
     const report = await this.reportsService.getFinancialReport(args);
     const doctors = report.doctors.map((d) => ({
@@ -164,6 +167,7 @@ export class GetClinicFinancialReportTool implements ChatTool<ClinicReportArgsDt
           'Cada monto se atribuye al doctor asignado al paciente, no a quien hizo el tratamiento.',
         ],
       },
+      actor,
       context,
       reportsButton,
     );
@@ -182,7 +186,7 @@ export class GetClinicAgendaTool implements ChatTool<ClinicAgendaArgsDto> {
         type: 'string',
         description: 'YYYY-MM-DD, por defecto hoy',
       },
-      doctorId: { type: 'string', format: 'uuid' },
+      doctorId: OPTIONAL_DOCTOR_ID,
     },
     additionalProperties: false,
   };
@@ -215,6 +219,7 @@ export class GetClinicAgendaTool implements ChatTool<ClinicAgendaArgsDto> {
           patient: patientName(a),
         })),
       },
+      actor,
       context,
       (locale) => [adminPanelLinks.agenda(locale, date, args.doctorId)],
     );
@@ -242,7 +247,7 @@ export class GetTopTreatmentsTool implements ChatTool<TopTreatmentsArgsDto> {
     args: TopTreatmentsArgsDto,
     context?: ToolContext,
   ): Promise<unknown> {
-    if (!isAdmin(actor)) return NOT_ADMIN;
+    if (!seesClinic(actor)) return NOT_ADMIN;
     if (!validRange(args.from, args.to)) return INVALID_RANGE;
     const report = await this.reportsService.getTopTreatments({
       from: args.from,
@@ -260,6 +265,7 @@ export class GetTopTreatmentsTool implements ChatTool<TopTreatmentsArgsDto> {
         })),
         note: 'count = piezas tratadas: una aplicación en varias piezas cuenta una vez por pieza.',
       },
+      actor,
       context,
       reportsButton,
     );

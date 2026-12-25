@@ -19,6 +19,34 @@ describe('chatAuditContext', () => {
     ).toEqual({ requestId: 'req-1', actor: 'user:u-1', role: 'admin' });
   });
 
+  it('marca al doctor con permiso de administrador, y a nadie más', () => {
+    const doctor = {
+      kind: 'user' as const,
+      userId: 'u-2',
+      role: UserRole.ODONTOLOGIST,
+      patientId: null,
+    };
+
+    expect(
+      chatAuditContext('req-1', { ...doctor, adminAccess: true }, null),
+    ).toEqual({
+      requestId: 'req-1',
+      actor: 'user:u-2',
+      role: 'odontologist',
+      adminAccess: true,
+    });
+    expect(chatAuditContext('req-1', doctor, null)).not.toHaveProperty(
+      'adminAccess',
+    );
+    expect(
+      chatAuditContext(
+        'req-1',
+        { ...doctor, role: UserRole.PATIENT, adminAccess: true },
+        null,
+      ),
+    ).not.toHaveProperty('adminAccess');
+  });
+
   it('identifica al visitante solo por un prefijo del hash de su token', () => {
     expect(
       chatAuditContext(null, { kind: 'anonymous' }, 'abcdef0123456789'),
@@ -138,6 +166,41 @@ describe('ChatAuditLogger', () => {
     expect(lastJson(warnSpy)).toMatchObject({
       reason: 'daily_quota_exceeded',
       tool: null,
+    });
+  });
+
+  it('en el turno y en el aviso de seguridad deja la marca del doctor con permiso de administrador', () => {
+    const delegate = {
+      requestId: 'req-2',
+      actor: 'user:u-2',
+      role: UserRole.ODONTOLOGIST,
+      adminAccess: true as const,
+    };
+    const audit = new ChatAuditLogger();
+
+    audit.turn(delegate, {
+      channel: 'whatsapp',
+      tools: [{ name: 'get_clinic_collections', status: 'ok', ms: 12 }],
+      llmMs: 1,
+      totalMs: 2,
+      promptTokens: 3,
+      cachedPromptTokens: 0,
+      completionTokens: 4,
+      iterations: 1,
+      errorCode: null,
+    });
+    audit.security(delegate, 'not_allowed', 'get_clinic_agenda');
+
+    expect(lastJson(logSpy)).toMatchObject({
+      event: 'chat.turn',
+      role: 'odontologist',
+      adminAccess: true,
+    });
+    expect(lastJson(warnSpy)).toMatchObject({
+      event: 'chat.security',
+      role: 'odontologist',
+      adminAccess: true,
+      tool: 'get_clinic_agenda',
     });
   });
 

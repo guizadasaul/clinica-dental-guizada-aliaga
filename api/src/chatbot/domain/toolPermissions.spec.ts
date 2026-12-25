@@ -4,6 +4,7 @@ import { ChatChannel } from './ChatChannel';
 import { assuranceAtLeast, CHANNEL_ASSURANCE } from './ToolContext';
 import type { ChannelAssurance, ToolContext } from './ToolContext';
 import {
+  DELEGATED_TO_DOCTORS,
   isKnownToolName,
   isProposalTool,
   isToolAllowed,
@@ -361,6 +362,101 @@ describe('toolPermissions', () => {
       expect(assuranceAtLeast('phone', 'linked')).toBe(false);
       expect(assuranceAtLeast('none', 'phone')).toBe(false);
       expect(assuranceAtLeast('none', 'none')).toBe(true);
+    });
+  });
+
+  describe('el permiso de administrador que recibe un doctor', () => {
+    const delegate: ChatActor = {
+      kind: 'user',
+      userId: 'user-1',
+      role: UserRole.ODONTOLOGIST,
+      patientId: null,
+      adminAccess: true,
+    };
+    /** La agenda del administrador no: el doctor ya ve la de la clínica con la suya. */
+    const DELEGATED = ADMIN_TOOLS.filter(
+      (name) => name !== 'get_clinic_agenda',
+    );
+
+    it('decide una por una las herramientas del administrador', () => {
+      expect(sorted(Object.keys(DELEGATED_TO_DOCTORS))).toEqual(
+        sorted(ADMIN_TOOLS),
+      );
+      const shared = Object.entries(DELEGATED_TO_DOCTORS)
+        .filter(([, isShared]) => isShared)
+        .map(([name]) => name);
+      expect(sorted(shared)).toEqual(sorted(DELEGATED));
+    });
+
+    it('en el panel suma las delegadas a lo que ya tenía como doctor', () => {
+      expect(sorted(toolsAllowedFor(delegate, WEB))).toEqual(
+        sorted([...toolsAllowedFor(doctor, WEB), ...DELEGATED]),
+      );
+    });
+
+    it('por WhatsApp con el número vinculado suma las mismas', () => {
+      expect(sorted(toolsAllowedFor(delegate, WA_LINKED))).toEqual(
+        sorted([...toolsAllowedFor(doctor, WA_LINKED), ...DELEGATED]),
+      );
+    });
+
+    it('con solo el número de su perfil suma el link, que no lee nada', () => {
+      expect(sorted(toolsAllowedFor(delegate, WA_PHONE))).toEqual(
+        sorted([...toolsAllowedFor(doctor, WA_PHONE), 'admin_panel_link']),
+      );
+    });
+
+    it.each(DELEGATED)(
+      'le pide para %s el mismo canal y la misma certeza que al administrador',
+      (name) => {
+        for (const place of EVERY_PLACE) {
+          expect(isToolAllowed(delegate, name, place)).toBe(
+            isToolAllowed(admin, name, place),
+          );
+        }
+      },
+    );
+
+    it('no le da la agenda del administrador en ningún lado', () => {
+      for (const place of EVERY_PLACE) {
+        expect(isToolAllowed(delegate, 'get_clinic_agenda', place)).toBe(false);
+      }
+    });
+
+    it('no suma ninguna herramienta que proponga cambios', () => {
+      for (const place of EVERY_PLACE) {
+        const proposals = (actor: ChatActor) =>
+          toolsAllowedFor(actor, place).filter((name) => isProposalTool(name));
+        expect(proposals(delegate)).toEqual(proposals(doctor));
+      }
+      for (const name of DELEGATED) {
+        expect(isProposalTool(name)).toBe(false);
+      }
+    });
+
+    it('la marca no vale en un paciente, en el administrador ni en un visitante', () => {
+      const forged = (actor: ChatActor) =>
+        ({ ...actor, adminAccess: true }) as ChatActor;
+      for (const place of EVERY_PLACE) {
+        expect(toolsAllowedFor(forged(patient), place)).toEqual(
+          toolsAllowedFor(patient, place),
+        );
+        expect(toolsAllowedFor(forged(admin), place)).toEqual(
+          toolsAllowedFor(admin, place),
+        );
+        expect(toolsAllowedFor(forged(anonymous), place)).toEqual(
+          toolsAllowedFor(anonymous, place),
+        );
+      }
+    });
+
+    it('con la marca en false el doctor queda como cualquier doctor', () => {
+      const plain = { ...delegate, adminAccess: false };
+      for (const place of EVERY_PLACE) {
+        expect(toolsAllowedFor(plain, place)).toEqual(
+          toolsAllowedFor(doctor, place),
+        );
+      }
     });
   });
 

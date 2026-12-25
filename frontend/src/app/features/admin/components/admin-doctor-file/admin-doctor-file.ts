@@ -22,6 +22,7 @@ import type { DoctorProfile, UpdateDoctorRowsRequest } from '../../../settings/m
 import type { AdminDoctorDetail } from '../../models/admin-doctor.model';
 import { AdminDoctorsService } from '../../services/admin-doctors.service';
 import { DOCTOR_STATUS_LABEL, doctorStatus, type DoctorStatus } from '../../utils/doctor-status';
+import { AdminDoctorAssistantAccessComponent } from '../admin-doctor-assistant-access/admin-doctor-assistant-access';
 import { AdminDoctorWhatsappComponent } from '../admin-doctor-whatsapp/admin-doctor-whatsapp';
 
 export type DoctorFileTab = 'data' | 'patients';
@@ -50,7 +51,8 @@ function saveErrorMessage(err: unknown): string {
  * La ficha de un doctor en el panel del administrador: la misma tarjeta y las
  * mismas filas que el doctor ve en «Mi perfil», más lo que solo decide el
  * administrador (correo, foto, lugar en la lista, reserva web, el asistente por
- * WhatsApp y la baja), y sus pacientes en la otra pestaña.
+ * WhatsApp, el permiso de administrador en el asistente y la baja), y sus
+ * pacientes en la otra pestaña.
  */
 @Component({
   selector: 'app-admin-doctor-file',
@@ -62,6 +64,7 @@ function saveErrorMessage(err: unknown): string {
     DoctorRowsComponent,
     PatientsListComponent,
     AdminDoctorWhatsappComponent,
+    AdminDoctorAssistantAccessComponent,
   ],
   templateUrl: './admin-doctor-file.html',
   styleUrl: './admin-doctor-file.scss',

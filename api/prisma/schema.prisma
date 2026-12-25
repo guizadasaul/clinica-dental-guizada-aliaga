@@ -881,6 +881,8 @@ model users {
   guide_seen_at           DateTime?                 @db.Timestamptz(6)
   /// El administrador puede desactivarle el asistente por WhatsApp. Es solo ese canal: en su panel lo sigue usando.
   chat_whatsapp_enabled   Boolean                   @default(true)
+  /// Permiso de administrador en el asistente: el administrador se lo da a un doctor desde su ficha. Solo en filas de odontólogo (CHECK users_chat_admin_access_doctor_only).
+  chat_admin_access       Boolean                   @default(false)
   created_at              DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
   role                    UserRole                  @unique(map: "idx_one_admin_user", where: raw("(role = 'admin'::\"UserRole\")")) @default(patient)

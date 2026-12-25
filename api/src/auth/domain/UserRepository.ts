@@ -75,6 +75,12 @@ export interface UserRepository {
   /** Deja anotado que ya vio la guía de primeros pasos (solo la primera vez). */
   markGuideSeen(userId: string): Promise<void>;
 
+  /**
+   * Da o quita el permiso de administrador en el asistente. Solo a un
+   * odontólogo y, para darlo, activo: false si esa fila no lo admite.
+   */
+  setChatAdminAccess(userId: string, enabled: boolean): Promise<boolean>;
+
   /** null si userId no existe. Lanza ConflictException si el email ya está en uso. */
   updateContactInfo(
     userId: string,

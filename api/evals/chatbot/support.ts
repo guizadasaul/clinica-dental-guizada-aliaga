@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import type {
   LlmProvider,
   LlmRequest,
@@ -11,6 +12,28 @@ import type {
 } from '../../src/payments/domain/PaymentGateway';
 
 const MINUTE_MS = 60_000;
+
+/**
+ * Guarda en un archivo el cuerpo de cada respuesta de error del proveedor del
+ * modelo. La app nunca lo registra, porque puede traer partes del prompt; acá
+ * los datos son de mentira y el archivo queda en la carpeta de reportes, fuera
+ * de git. Sirve para ver por qué rechazó una llamada (`tool_use_failed` trae
+ * lo que el modelo intentó generar). Devuelve cómo dejar `fetch` como estaba.
+ */
+export function recordProviderErrors(file: string): () => void {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (...args: Parameters<typeof fetch>) => {
+    const response = await original(...args);
+    if (!response.ok) {
+      const body = await response.clone().text();
+      appendFileSync(file, `HTTP ${response.status}\n${body}\n\n`);
+    }
+    return response;
+  };
+  return () => {
+    globalThis.fetch = original;
+  };
+}
 
 /**
  * Envuelve al proveedor real (Groq) para no chocar con el límite por minuto

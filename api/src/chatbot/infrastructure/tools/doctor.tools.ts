@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isAdminDelegate } from '../../domain/ChatActor.js';
 import type { ChatActor } from '../../domain/ChatActor.js';
 import { ChatChannel } from '../../domain/ChatChannel.js';
 import type { ChatLink, ToolOutputWithLinks } from '../../domain/ChatLink.js';
@@ -10,6 +11,7 @@ import { ReceiptsService } from '../../../receipts/application/receipts.service.
 import { ReportsService } from '../../../reports/application/reports.service.js';
 import { FinancesService } from '../../../finances/application/finances.service.js';
 import { addDays, clinicDate, clinicTime, daysBetween } from './clinic-time.js';
+import { withClinicNote } from './delegate-clinic-note.js';
 import { DOCTOR_AGENDA_TOOLS } from './doctor-agenda.tools.js';
 import {
   DATE_PARAMETER,
@@ -108,7 +110,7 @@ export class GetMyPatientsWithBalanceTool implements ChatTool<BalanceScopeArgsDt
     const debtors = balances
       .filter((b) => b.balance > 0 && (everyone || mine.has(b.patientId)))
       .toSorted((a, b) => b.balance - a.balance);
-    return {
+    const balancesData = {
       scope: everyone ? 'toda la clínica' : 'sus pacientes asignados',
       total: debtors.length,
       totalBalanceBob: round2(debtors.reduce((sum, b) => sum + b.balance, 0)),
@@ -120,6 +122,7 @@ export class GetMyPatientsWithBalanceTool implements ChatTool<BalanceScopeArgsDt
         }),
       })),
     };
+    return withClinicNote(balancesData, actor, context);
   }
 }
 
@@ -181,6 +184,20 @@ export class GetPaymentsReceivedTool implements ChatTool<PaymentsReceivedArgsDto
   }
 }
 
+const OWN_MONTH_SCOPE =
+  'Solo este doctor (sus citas y sus pacientes asignados). NO son números de toda la clínica';
+
+/**
+ * De quién son los números del mes. Un doctor con permiso de administrador
+ * también ve los de la clínica, con otras herramientas: decirle que «solo los
+ * ve el administrador» sería falso.
+ */
+function ownMonthScope(actor: ChatActor): string {
+  return isAdminDelegate(actor)
+    ? `${OWN_MONTH_SCOPE}: esos salen de las herramientas de la clínica.`
+    : `${OWN_MONTH_SCOPE}: esos solo los ve el administrador.`;
+}
+
 @Injectable()
 export class GetMyMonthlyStatsTool implements ChatTool<MyMonthArgsDto> {
   readonly name = 'get_my_monthly_stats';
@@ -197,7 +214,11 @@ export class GetMyMonthlyStatsTool implements ChatTool<MyMonthArgsDto> {
 
   constructor(private readonly reportsService: ReportsService) {}
 
-  async execute(actor: ChatActor, args: MyMonthArgsDto): Promise<unknown> {
+  async execute(
+    actor: ChatActor,
+    args: MyMonthArgsDto,
+    context?: ToolContext,
+  ): Promise<unknown> {
     const doctorId = doctorIdOf(actor);
     if (!doctorId) return NOT_A_DOCTOR;
     const { month, from, to } = monthRange(args.month);
@@ -209,9 +230,8 @@ export class GetMyMonthlyStatsTool implements ChatTool<MyMonthArgsDto> {
     const ops = operational.doctors[0];
     const money = financial.doctors.find((d) => d.doctorId === doctorId);
     const byStatus = ops?.appointmentsByStatus ?? {};
-    return {
-      scope:
-        'Solo este doctor (sus citas y sus pacientes asignados). NO son números de toda la clínica: esos solo los ve el administrador.',
+    const stats = {
+      scope: ownMonthScope(actor),
       month,
       appointments: {
         upcomingConfirmed: byStatus['confirmed'] ?? 0,
@@ -228,6 +248,7 @@ export class GetMyMonthlyStatsTool implements ChatTool<MyMonthArgsDto> {
         '"Cobrado" es del mes; "pendiente" es el saldo actual de sus pacientes asignados, no solo del mes.',
       ],
     };
+    return withClinicNote(stats, actor, context);
   }
 }
 
@@ -247,7 +268,11 @@ export class GetMyTopTreatmentsTool implements ChatTool<MyMonthArgsDto> {
 
   constructor(private readonly reportsService: ReportsService) {}
 
-  async execute(actor: ChatActor, args: MyMonthArgsDto): Promise<unknown> {
+  async execute(
+    actor: ChatActor,
+    args: MyMonthArgsDto,
+    context?: ToolContext,
+  ): Promise<unknown> {
     const doctorId = doctorIdOf(actor);
     if (!doctorId) return NOT_A_DOCTOR;
     const { month, from, to } = monthRange(args.month);
@@ -258,13 +283,14 @@ export class GetMyTopTreatmentsTool implements ChatTool<MyMonthArgsDto> {
       doctorId,
       limit: TOP_TREATMENTS,
     });
-    return {
+    const top = {
       month,
       treatments: report.treatments.map((t) => ({
         treatment: t.name,
         count: t.count,
       })),
     };
+    return withClinicNote(top, actor, context);
   }
 }
 

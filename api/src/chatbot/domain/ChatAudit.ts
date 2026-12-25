@@ -1,4 +1,4 @@
-import { actorRole } from './ChatActor';
+import { actorRole, isAdminDelegate } from './ChatActor';
 import type { ActorRole, ChatActor } from './ChatActor';
 
 /**
@@ -11,6 +11,8 @@ export interface ChatAuditContext {
   requestId: string | null;
   actor: string;
   role: ActorRole;
+  /** Solo si es un doctor con el permiso de administrador en el asistente. */
+  adminAccess?: true;
 }
 
 export type ChatSecurityReason =
@@ -30,7 +32,12 @@ export function chatAuditContext(
 ): ChatAuditContext {
   const role = actorRole(actor);
   if (actor.kind === 'user') {
-    return { requestId, actor: `user:${actor.userId}`, role };
+    return {
+      requestId,
+      actor: `user:${actor.userId}`,
+      role,
+      ...(isAdminDelegate(actor) ? { adminAccess: true as const } : {}),
+    };
   }
   const anonRef = anonTokenHash
     ? anonTokenHash.slice(0, ANON_HASH_PREFIX)

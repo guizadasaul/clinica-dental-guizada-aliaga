@@ -1,31 +1,31 @@
 @use 'panel';
 
-// La misma forma que «Dar de baja», que va justo debajo en la ficha.
+// La misma forma que «Dar de baja», que va debajo en la ficha.
 
 :host {
   display: block;
   font-family: var(--font-body);
 }
 
-.wa {
+.switch {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
 }
 
-.wa__title {
+.switch__title {
   @extend %block-title;
 }
 
-.wa__state {
+.switch__state {
   margin: 0;
   font-size: var(--font-size-base);
   line-height: 1.5;
   color: var(--color-text);
 }
 
-.wa__text {
+.switch__text {
   max-width: 60ch;
   margin: 0;
   font-size: var(--font-size-sm);
@@ -33,18 +33,18 @@
   color: var(--color-text-muted);
 }
 
-.wa__button {
+.switch__button {
   @extend %panel-button;
 }
 
-.wa__error {
+.switch__error {
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-error);
 }
 
-.wa__failure {
+.switch__failure {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -56,7 +56,7 @@
   }
 }
 
-.wa__muted {
+.switch__muted {
   margin: 0;
   color: var(--color-text-muted);
 }

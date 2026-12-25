@@ -40,3 +40,9 @@ export interface AdminDoctorDetail extends AdminDoctorSummary {
 export interface CreateDoctorResult {
   doctor: AdminDoctorDetail;
 }
+
+/** GET y PATCH /admin/doctors/:id/assistant-admin-access. */
+export interface AssistantAdminAccessStatus {
+  /** true si ese doctor le pregunta al asistente también por lo de la clínica entera. */
+  enabled: boolean;
+}

@@ -37,6 +37,8 @@ const doctor: ChatActor = {
   role: UserRole.ODONTOLOGIST,
   patientId: null,
 };
+/** Un doctor al que el administrador le dio su permiso en el asistente. */
+const delegate: ChatActor = { ...doctor, adminAccess: true };
 const SEPTEMBER = { from: '2026-09-01', to: '2026-09-30' };
 const DOCTOR_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
@@ -209,6 +211,82 @@ describe('admin tools (CLI-93)', () => {
         expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('un doctor con el permiso de administrador', () => {
+    beforeEach(() => {
+      const empty = { from: '2026-09-01', to: '2026-09-30' };
+      reportsService.getOperationalReport.mockResolvedValue({
+        ...empty,
+        doctors: [],
+      });
+      reportsService.getFinancialReport.mockResolvedValue({
+        ...empty,
+        doctors: [],
+      });
+      reportsService.getTopTreatments.mockResolvedValue({
+        ...empty,
+        treatments: [],
+      });
+    });
+
+    it.each([
+      [
+        'get_clinic_operational_report',
+        (actor: ChatActor, context: typeof WEB_SESSION) =>
+          new GetClinicOperationalReportTool(reports).execute(
+            actor,
+            SEPTEMBER,
+            context,
+          ),
+      ],
+      [
+        'get_clinic_financial_report',
+        (actor: ChatActor, context: typeof WEB_SESSION) =>
+          new GetClinicFinancialReportTool(reports).execute(
+            actor,
+            SEPTEMBER,
+            context,
+          ),
+      ],
+      [
+        'get_top_treatments',
+        (actor: ChatActor, context: typeof WEB_SESSION) =>
+          new GetTopTreatmentsTool(reports).execute(actor, SEPTEMBER, context),
+      ],
+    ])(
+      '%s: recibe los mismos datos que el administrador, sin botones a su panel',
+      async (_name, run) => {
+        const onWeb = await run(delegate, WEB_SESSION);
+
+        expect(onWeb).not.toBeInstanceOf(ToolOutputWithLinks);
+        expect(onWeb).not.toHaveProperty('buttons');
+        expect(onWeb).toEqual(await run(admin, WHATSAPP_LINKED));
+        expect(await run(delegate, WHATSAPP_LINKED)).toEqual(onWeb);
+      },
+    );
+
+    it('get_clinic_agenda sigue siendo solo del administrador: él ya ve la agenda de todos con la suya', async () => {
+      await expect(
+        new GetClinicAgendaTool(appointments).execute(delegate, {}),
+      ).resolves.toEqual({ error: 'not_admin' });
+      expect(appointmentsService.getAgenda).not.toHaveBeenCalled();
+    });
+
+    it('la marca en un paciente no abre nada', async () => {
+      const forged: ChatActor = {
+        kind: 'user',
+        userId: 'p1',
+        role: UserRole.PATIENT,
+        patientId: 'p1',
+        adminAccess: true,
+      };
+
+      await expect(
+        new GetClinicFinancialReportTool(reports).execute(forged, SEPTEMBER),
+      ).resolves.toEqual({ error: 'not_admin' });
+      expect(reportsService.getFinancialReport).not.toHaveBeenCalled();
+    });
   });
 
   describe.each([
@@ -454,6 +532,54 @@ describe('admin tools (CLI-93)', () => {
 
   describe('validación de argumentos', () => {
     const validator = new ClassValidatorToolArgsValidator();
+
+    it.each([
+      [
+        'el reporte operativo',
+        () => new GetClinicOperationalReportTool(reports),
+      ],
+      [
+        'el reporte financiero',
+        () => new GetClinicFinancialReportTool(reports),
+      ],
+      ['los tratamientos más hechos', () => new GetTopTreatmentsTool(reports)],
+    ])(
+      '%s: un doctorId null es «todos los doctores» y no llega al servicio',
+      async (_what, make) => {
+        const tool = make();
+        expect(tool.parameters).toMatchObject({
+          properties: {
+            doctorId: { type: ['string', 'null'], format: 'uuid' },
+          },
+        });
+
+        const validation = await validator.validate(tool.argsDto, {
+          ...SEPTEMBER,
+          doctorId: null,
+        });
+
+        expect(validation).toMatchObject({ ok: true });
+        expect(
+          (validation as { value: { doctorId?: unknown } }).value.doctorId,
+        ).toBeUndefined();
+      },
+    );
+
+    it('la agenda de la clínica: un doctorId null es la agenda de todos', async () => {
+      const tool = new GetClinicAgendaTool(appointments);
+      expect(tool.parameters).toMatchObject({
+        properties: { doctorId: { type: ['string', 'null'], format: 'uuid' } },
+      });
+
+      const validation = await validator.validate(tool.argsDto, {
+        doctorId: null,
+      });
+
+      expect(validation).toMatchObject({ ok: true });
+      expect(
+        (validation as { value: { doctorId?: unknown } }).value.doctorId,
+      ).toBeUndefined();
+    });
 
     it('exige fechas y valida doctorId y límite', async () => {
       await expect(

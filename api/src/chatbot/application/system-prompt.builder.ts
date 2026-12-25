@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { UserRole } from '../../auth/domain/value-objects/UserRole';
-import { actorRole, ANONYMOUS_ROLE } from '../domain/ChatActor';
+import {
+  actorRole,
+  ANONYMOUS_ROLE,
+  isAdminDelegate,
+} from '../domain/ChatActor';
 import type { ActorRole, ChatActor } from '../domain/ChatActor';
 import { assuranceAtLeast } from '../domain/ToolContext';
 import type { ToolContext } from '../domain/ToolContext';
@@ -20,6 +24,9 @@ const USER_TYPE_LABEL: Record<ActorRole, string> = {
   [UserRole.ODONTOLOGIST]: 'odontólogo',
   [UserRole.ADMIN]: 'administrador',
 };
+
+/** Un doctor al que el administrador le dio su permiso en el asistente. */
+const DELEGATE_TYPE_LABEL = 'odontólogo con permiso de administrador';
 
 const NOW_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: CLINIC_TIMEZONE,
@@ -258,7 +265,7 @@ function doctorGuide(
   }
   return [
     `${DOCTOR_INTRO} ${reads}`,
-    '- Para agendar, reprogramar, cancelar, marcar que no asistió o reservar un horario, llama en ese mismo turno a la herramienta propose_ que corresponda. Agendar pide paciente, día y hora; para cambiar o cancelar una cita basta el paciente: la cita la encuentra la herramienta. Él agenda cualquier día y hora, también fuera del horario de atención: no te niegues. Eso le muestra una tarjeta con un botón: nada queda guardado hasta que él lo toca. Nunca digas que algo quedó agendado, cancelado, cobrado, registrado ni guardado.',
+    '- Para agendar, reprogramar, cancelar, marcar que no asistió o reservar un horario, llama en ese mismo turno a la herramienta propose_ que corresponda. Agendar pide paciente, día y hora; para cambiar o cancelar una cita basta el paciente: la cita la encuentra la herramienta. Él agenda cualquier día y hora, también domingos y fuera del horario de atención: no te niegues ni le propongas otro día. Eso le muestra una tarjeta con un botón: nada queda guardado hasta que él lo toca. Nunca digas que algo quedó agendado, cancelado, cobrado, registrado ni guardado.',
     '- Igual, con tarjeta: cobrar con QR (propose_qr_charge: cada tratamiento va por su saldo completo, sin montos sueltos), registrar un tratamiento que YA se hizo (propose_treatment_record) y agregar, quitar o compartir en su presupuesto (propose_quote_change: ahí va lo que falta hacer). Llámala con lo que dijo; si falta un dato, ella te lo dice y recién entonces preguntas.',
     '- Las líneas "[Propuesta: ...]" del historial las pone el sistema y dicen en qué quedó cada tarjeta. Tú nunca las escribes: sin llamar a la herramienta no hay tarjeta.',
     ...(clinical ? [DOCTOR_CLINICAL_PROPOSALS] : []),
@@ -266,11 +273,35 @@ function doctorGuide(
   ].join('\n');
 }
 
+// Un doctor con el permiso de administrador suma las consultas de la clínica
+// entera. Sus herramientas y las del administrador se parecen (sus números y
+// los de la clínica): la guía dice cuál va con cada pregunta.
+const DELEGATE_READS =
+  '- Además tiene permiso de administrador: también ves, de la clínica entera, los reportes, las finanzas y los cobros por doctor y por forma de pago, los doctores, los comentarios por aprobar y el uso de este asistente. "Mi", "mis" o "me" son lo suyo: usa sus herramientas de siempre; "la clínica", "todos" u otro doctor, las de la clínica. Lo del administrador solo se consulta: si pide cambiar un precio, un doctor, un comentario o el número de recibo, llama en ese mismo turno a admin_panel_link, sin pedirle datos ni ofrecer hacerlo tú.';
+// Con el número de su perfil no las recibe: la respuesta la arma el sistema.
+const DELEGATE_LINK_HINT =
+  '- Además tiene permiso de administrador, pero por este medio no ves lo de la clínica entera (reportes, cobros, doctores): si pregunta por eso, llama en ese mismo turno a admin_panel_link (screen profile), sin responder tú: el sistema le explica cómo vincular este número.';
+
+/**
+ * Lo que la guía del doctor suma cuando tiene el permiso de administrador.
+ * Con sesión o con el número vinculado ve lo de la clínica; con el número de
+ * su perfil no, igual que el administrador.
+ */
+function delegateGuide(context: Pick<ToolContext, 'assurance'>): string {
+  return assuranceAtLeast(context.assurance, 'linked')
+    ? DELEGATE_READS
+    : DELEGATE_LINK_HINT;
+}
+
 function roleGuide(
   role: ActorRole,
   context: Pick<ToolContext, 'channel' | 'assurance'>,
+  delegate: boolean,
 ): string {
-  if (role === UserRole.ODONTOLOGIST) return doctorGuide(context);
+  if (role === UserRole.ODONTOLOGIST) {
+    const guide = doctorGuide(context);
+    return delegate ? `${guide}\n${delegateGuide(context)}` : guide;
+  }
   if (role === UserRole.PATIENT) return patientGuide(context);
   if (role === UserRole.ADMIN) return adminGuide(context);
   return ANONYMOUS_GUIDE;
@@ -291,14 +322,15 @@ export class SystemPromptBuilder {
     context: Pick<ToolContext, 'channel' | 'assurance'>,
   ): string {
     const role = actorRole(actor);
+    const delegate = isAdminDelegate(actor);
     // La fecha y la hora van al final: lo que va antes es igual en cada
     // turno del mismo rol y Groq lo sirve desde su caché (CLI-99).
     const lines = [
       '# Con quién hablas',
-      roleGuide(role, context),
+      roleGuide(role, context, delegate),
       '',
       '# Contexto',
-      `Tipo de usuario: ${USER_TYPE_LABEL[role]}. Las herramientas disponibles ya están limitadas por el sistema según este tipo de usuario.`,
+      `Tipo de usuario: ${delegate ? DELEGATE_TYPE_LABEL : USER_TYPE_LABEL[role]}. Las herramientas disponibles ya están limitadas por el sistema según este tipo de usuario.`,
       calendarLine(now),
       `Fecha y hora actual en la clínica: ${NOW_FORMATTER.format(now)}.`,
     ].join('\n');

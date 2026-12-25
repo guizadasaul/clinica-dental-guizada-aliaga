@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { ChatActor } from '../../domain/ChatActor.js';
 import type { ChatTool, JsonSchema } from '../../domain/ChatTool.js';
+import { doctorIdOf } from './doctor-common.js';
 import { ToolOutputWithLinks } from '../../domain/ChatLink.js';
 import { AppointmentsService } from '../../../appointments/application/appointments.service.js';
 import { TreatmentsService } from '../../../treatments/application/treatments.service.js';
@@ -157,6 +159,9 @@ export class ListDoctorsTool implements ChatTool<object> {
   }
 }
 
+const DOCTOR_SLOTS_NOTE =
+  'Son los horarios publicados para que reserven los pacientes, dentro del horario de atención. El doctor agenda igual cualquier día y hora, aunque aquí no haya horarios: si falta la hora, pídesela; no le propongas otro día.';
+
 @Injectable()
 export class GetAvailableSlotsTool implements ChatTool<GetAvailableSlotsArgsDto> {
   readonly name = 'get_available_slots';
@@ -183,7 +188,7 @@ export class GetAvailableSlotsTool implements ChatTool<GetAvailableSlotsArgsDto>
   ) {}
 
   async execute(
-    _actor: unknown,
+    actor: ChatActor,
     args: GetAvailableSlotsArgsDto,
   ): Promise<unknown> {
     if (args.from < clinicDate(new Date())) {
@@ -198,7 +203,7 @@ export class GetAvailableSlotsTool implements ChatTool<GetAvailableSlotsArgsDto>
       return { error: 'doctor_not_found' };
     }
 
-    return Promise.all(
+    const slots = await Promise.all(
       selected.map(async (doctor) => {
         const range = await this.appointmentsService.getAvailabilityRange(
           doctor.id,
@@ -221,6 +226,11 @@ export class GetAvailableSlotsTool implements ChatTool<GetAvailableSlotsArgsDto>
         };
       }),
     );
+    // Al doctor estos horarios no lo limitan: sin la nota, un domingo el
+    // modelo le respondía que no había lugar y le ofrecía otro día.
+    return doctorIdOf(actor)
+      ? { note: DOCTOR_SLOTS_NOTE, doctors: slots }
+      : slots;
   }
 }
 

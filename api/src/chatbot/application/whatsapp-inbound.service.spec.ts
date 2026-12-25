@@ -38,6 +38,9 @@ const ADMIN = {
   patientId: null,
 };
 
+/** Un doctor al que el administrador le dio su permiso en el asistente. */
+const DOCTOR_WITH_ADMIN_ACCESS = { ...DOCTOR, adminAccess: true };
+
 /** Quien tiene el asistente por WhatsApp desactivado por el administrador. */
 const DISABLED = { actor: { kind: 'anonymous' as const }, match: 'disabled' };
 
@@ -414,6 +417,17 @@ describe('WhatsappInboundService (CLI-101)', () => {
 
     it.each([
       ['un doctor', DOCTOR, WHATSAPP_REPLIES.linkedDoctor],
+      [
+        'un doctor con permiso de administrador',
+        DOCTOR_WITH_ADMIN_ACCESS,
+        WHATSAPP_REPLIES.linkedDoctorAdmin,
+      ],
+      // La marca solo vale en un doctor.
+      [
+        'un paciente con la marca',
+        { ...PATIENT, adminAccess: true },
+        WHATSAPP_REPLIES.linked,
+      ],
       ['el administrador', ADMIN, WHATSAPP_REPLIES.linkedAdmin],
       ['un paciente', PATIENT, WHATSAPP_REPLIES.linked],
     ])(
@@ -485,6 +499,19 @@ describe('WhatsappInboundService (CLI-101)', () => {
       expect(WHATSAPP_REPLIES.linkedAdmin).toContain(
         'Los cambios se hacen desde tu panel.',
       );
+    });
+
+    it('al doctor con permiso de administrador le nombra lo suyo y lo de la clínica, y que por WhatsApp no cambia nada', () => {
+      expect(WHATSAPP_REPLIES.linkedDoctorAdmin).toContain(
+        'tu agenda, tus pacientes, sus tratamientos y sus pagos',
+      );
+      expect(WHATSAPP_REPLIES.linkedDoctorAdmin).toContain(
+        'los reportes, los cobros y los doctores de la clínica',
+      );
+      expect(WHATSAPP_REPLIES.linkedDoctorAdmin).toContain(
+        'Los cambios se hacen desde tu panel.',
+      );
+      expect(WHATSAPP_REPLIES.linkedDoctor).not.toContain('reportes');
     });
 
     it('al doctor le avisa que por WhatsApp solo consulta', () => {

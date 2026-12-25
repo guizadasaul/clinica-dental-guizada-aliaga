@@ -639,6 +639,7 @@ describe('Asistente del administrador: consultas, número vinculado y nadie más
             patients: 2,
             phone: PHONE.doctor1,
             whatsappAssistant: 'sin vincular',
+            adminPermission: false,
           },
           {
             doctorId: ids['doctor2'],
@@ -649,6 +650,7 @@ describe('Asistente del administrador: consultas, número vinculado y nadie más
             patients: 1,
             phone: null,
             whatsappAssistant: 'sin vincular',
+            adminPermission: false,
           },
           {
             doctorId: ids['doctor3'],
@@ -659,6 +661,7 @@ describe('Asistente del administrador: consultas, número vinculado y nadie más
             patients: 0,
             phone: PHONE.doctor3,
             whatsappAssistant: 'sin acceso: está dado de baja',
+            adminPermission: false,
           },
         ]),
       );

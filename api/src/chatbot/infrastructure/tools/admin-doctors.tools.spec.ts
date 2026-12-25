@@ -10,6 +10,7 @@ import {
   WEB_SESSION,
   WHATSAPP_LINKED,
 } from '../../application/testing/tool-contexts';
+import type { AssistantAdminAccessService } from '../../application/assistant-admin-access.service';
 import type { WhatsappAccessService } from '../../application/whatsapp-access.service';
 import type { ChatActor } from '../../domain/ChatActor';
 import { ToolOutputWithLinks } from '../../domain/ChatLink';
@@ -25,6 +26,14 @@ const admin: ChatActor = {
   userId: 'admin-1',
   role: UserRole.ADMIN,
   patientId: null,
+};
+/** Un doctor al que el administrador le dio su permiso en el asistente. */
+const delegate: ChatActor = {
+  kind: 'user',
+  userId: 'doctor-1',
+  role: UserRole.ODONTOLOGIST,
+  patientId: null,
+  adminAccess: true,
 };
 const LUCIA_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const PEDRO_ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
@@ -77,10 +86,12 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
     countAssignedPatients: jest.fn(),
   };
   const whatsappAccess = { statusOfDoctor: jest.fn() };
+  const adminAccess = { statusOfDoctor: jest.fn() };
   const tool = () =>
     new GetClinicDoctorsTool(
       doctorsService as unknown as AdminDoctorsService,
       whatsappAccess as unknown as WhatsappAccessService,
+      adminAccess as unknown as AssistantAdminAccessService,
     );
 
   beforeEach(() => {
@@ -93,6 +104,9 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
         link: id === LUCIA_ID ? { channel: 'whatsapp' } : null,
         clinicalRecord: false,
       }),
+    );
+    adminAccess.statusOfDoctor.mockImplementation((id: string) =>
+      Promise.resolve({ enabled: id === LUCIA_ID }),
     );
   });
 
@@ -109,6 +123,14 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
       patientId: null,
     },
     { kind: 'user', userId: 'p1', role: UserRole.PATIENT, patientId: 'p1' },
+    // La marca del permiso solo vale en un doctor.
+    {
+      kind: 'user',
+      userId: 'p2',
+      role: UserRole.PATIENT,
+      patientId: 'p2',
+      adminAccess: true,
+    },
   ])(
     'no consulta nada para quien no es el administrador (%p), además de la matriz',
     async (actor) => {
@@ -121,6 +143,7 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
       expect(doctorsService.findAll).not.toHaveBeenCalled();
       expect(doctorsService.findById).not.toHaveBeenCalled();
       expect(whatsappAccess.statusOfDoctor).not.toHaveBeenCalled();
+      expect(adminAccess.statusOfDoctor).not.toHaveBeenCalled();
     },
   );
 
@@ -139,6 +162,7 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
           patients: 12,
           phone: '+59170011122',
           whatsappAssistant: 'vinculado',
+          adminPermission: true,
         },
         {
           doctorId: PEDRO_ID,
@@ -149,6 +173,7 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
           patients: 0,
           phone: null,
           whatsappAssistant: 'sin vincular',
+          adminPermission: false,
         },
         {
           doctorId: RITA_ID,
@@ -159,6 +184,7 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
           patients: 0,
           phone: '+59170011122',
           whatsappAssistant: 'sin acceso: está dado de baja',
+          adminPermission: false,
         },
       ],
       note: expect.stringContaining('nunca lo muestres') as string,
@@ -173,11 +199,65 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
     expect(seen).not.toContain('#2563eb');
   });
 
-  it('a un doctor dado de baja no le busca el WhatsApp', async () => {
+  it('a un doctor dado de baja no le busca el WhatsApp ni el permiso', async () => {
     await tool().execute(admin, {});
 
     expect(whatsappAccess.statusOfDoctor).toHaveBeenCalledTimes(2);
     expect(whatsappAccess.statusOfDoctor).not.toHaveBeenCalledWith(RITA_ID);
+    expect(adminAccess.statusOfDoctor).toHaveBeenCalledTimes(2);
+    expect(adminAccess.statusOfDoctor).not.toHaveBeenCalledWith(RITA_ID);
+  });
+
+  describe('el permiso de administrador en el asistente', () => {
+    it('si la cuenta ya no figura como doctor, cuenta como que no lo tiene', async () => {
+      adminAccess.statusOfDoctor.mockRejectedValue(
+        new NotFoundException('Doctor no encontrado'),
+      );
+
+      const result = (await tool().execute(admin, {})) as {
+        doctors: { adminPermission: boolean }[];
+      };
+
+      expect(result.doctors.map((doctor) => doctor.adminPermission)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    });
+
+    it('un error que no es «no existe» no se esconde', async () => {
+      adminAccess.statusOfDoctor.mockRejectedValue(new Error('sin conexión'));
+
+      await expect(tool().execute(admin, {})).rejects.toThrow('sin conexión');
+    });
+
+    it('un doctor que lo tiene recibe la misma lista que el administrador', async () => {
+      const asAdmin = await tool().execute(admin, {}, WHATSAPP_LINKED);
+
+      await expect(
+        tool().execute(delegate, {}, WHATSAPP_LINKED),
+      ).resolves.toEqual(asAdmin);
+    });
+
+    it('en la web no le deja botones: «Doctores» es del panel del administrador', async () => {
+      doctorsService.findById.mockResolvedValue({
+        ...LUCIA,
+        bio: null,
+        scheduleBlocks: [],
+      });
+
+      const list = await tool().execute(delegate, {}, WEB_SESSION);
+      const one = await tool().execute(
+        delegate,
+        { doctorId: LUCIA_ID },
+        WEB_SESSION,
+      );
+
+      expect(list).not.toBeInstanceOf(ToolOutputWithLinks);
+      expect(one).not.toBeInstanceOf(ToolOutputWithLinks);
+      expect(JSON.stringify([list, one])).not.toContain('/dashboard/');
+      expect(list).toMatchObject({ total: 3 });
+    });
   });
 
   it('dice cuando el administrador le desactivó el asistente por WhatsApp', async () => {
@@ -265,6 +345,7 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
           patients: 12,
           phone: '+59170011122',
           whatsappAssistant: 'vinculado',
+          adminPermission: true,
           schedule: [
             { day: 'lunes', from: '09:00', to: '12:30' },
             { day: 'lunes', from: '15:00', to: '19:00' },
@@ -369,6 +450,23 @@ describe('get_clinic_doctors: los doctores como los ve el administrador', () => 
       await expect(
         validator.validate(tool().argsDto, { doctorId: 'lucia' }),
       ).resolves.toEqual({ ok: false, fields: ['doctorId'] });
+    });
+
+    // Con el modelo real: a «¿qué doctores no aceptaron su invitación?»
+    // mandaba doctorId: null y el proveedor rechazaba la llamada entera.
+    it('un doctorId null es «todos»: el esquema lo admite y se trata como si no viniera', async () => {
+      expect(tool().parameters).toMatchObject({
+        properties: { doctorId: { type: ['string', 'null'], format: 'uuid' } },
+      });
+
+      const validation = await validator.validate(tool().argsDto, {
+        doctorId: null,
+      });
+
+      expect(validation).toMatchObject({ ok: true });
+      expect(
+        (validation as { value: { doctorId?: unknown } }).value.doctorId,
+      ).toBeUndefined();
     });
 
     it.each(['userId', 'patientId', 'role', 'email'])(
