@@ -111,7 +111,7 @@ export class PinchZoomDirective {
     }
     const content = this.pinchContent();
     const { paddingLeft, paddingRight } = getComputedStyle(this.frame);
-    const room = this.frame.clientWidth - (parseFloat(paddingLeft) || 0) - (parseFloat(paddingRight) || 0);
+    const room = this.frame.clientWidth - (Number.parseFloat(paddingLeft) || 0) - (Number.parseFloat(paddingRight) || 0);
     this.base = { width: content.offsetWidth, height: content.offsetHeight };
     this.min.set(this.base.width > 0 && room > 0 ? Math.min(1, room / this.base.width) : 1);
   }

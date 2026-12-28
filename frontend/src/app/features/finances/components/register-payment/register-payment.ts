@@ -30,7 +30,7 @@ type PaymentMode = 'cash' | 'qr';
 interface ChargeRow {
   readonly line: QuoteLine;
   readonly checked: boolean;
-  /** Lo que dice el campo; empieza con todo lo que debe. */
+  /** Lo que dice el campo; empieza con el saldo completo. */
   readonly text: string;
   /** El monto entendido; null si no se puede cobrar así. */
   readonly amount: number | null;
@@ -50,7 +50,7 @@ function rejection(err: unknown): string | null {
  * Registrar un pago del presupuesto (CLI-160): efectivo, o QR BANECO con un
  * botón "Verificar pago" que consulta al banco una sola vez — sin polling.
  * Desde CLI-261 se eligen los tratamientos que se pagan y el pago queda
- * asignado a ellos. Cada uno empieza por todo lo que debe; si el paciente deja
+ * asignado a ellos. Cada uno empieza por el saldo completo; si el paciente deja
  * solo una parte, se baja su monto.
  * Emite el presupuesto actualizado cuando el pago quedó registrado.
  */
@@ -86,7 +86,7 @@ export class RegisterPaymentComponent {
   protected readonly selected = linkedSignal<ReadonlySet<string>>(
     () => new Set(this.payable().filter((l) => l.performedAt).map((l) => l.key)),
   );
-  /** Los montos escritos a mano, por tratamiento; sin tocar, es todo lo que debe. */
+  /** Los montos escritos a mano, por tratamiento; sin tocar, es el saldo completo. */
   private readonly drafts = linkedSignal<QuoteLine[], ReadonlyMap<string, string>>({
     source: this.payable,
     computation: () => new Map(),
@@ -260,7 +260,7 @@ export class RegisterPaymentComponent {
     return null;
   }
 
-  /** Al desmarcarlo, su monto vuelve a ser todo lo que debe. */
+  /** Al desmarcarlo, su monto vuelve a ser el saldo completo. */
   private resetAmount(key: string): void {
     this.drafts.update((drafts) => new Map([...drafts].filter(([k]) => k !== key)));
     this.touched.update((touched) => new Set([...touched].filter((k) => k !== key)));

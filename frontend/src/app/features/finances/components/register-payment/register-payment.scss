@@ -172,7 +172,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  // Lo que paga de ese tratamiento: empieza con todo lo que debe.
+  // Lo que paga de ese tratamiento: empieza con el saldo completo.
   &__amount {
     display: flex;
     align-items: center;

@@ -17,7 +17,7 @@ import type { LineToCharge } from '../../../application/charged-lines.js';
 const MAX_LINES = 100;
 const CHOOSE_ONE = { message: 'Elige al menos un tratamiento' };
 
-/** Cuánto se cobra de un tratamiento: todo lo que debe o una parte. */
+/** Cuánto se cobra de un tratamiento: el saldo completo o una parte. */
 export class ChargeLineDto {
   /** Clave de la línea del presupuesto. */
   @IsUUID('all')

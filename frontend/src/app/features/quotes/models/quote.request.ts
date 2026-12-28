@@ -9,7 +9,7 @@ export interface AddQuoteItemRequest {
   quantity?: number;
 }
 
-/** Lo que se cobra de un tratamiento: todo lo que debe o una parte. */
+/** Lo que se cobra de un tratamiento: el saldo completo o una parte. */
 export interface ChargeLineRequest {
   /** Clave de la línea del presupuesto. */
   key: string;

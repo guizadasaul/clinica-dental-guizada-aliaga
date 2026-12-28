@@ -18,7 +18,7 @@ export interface ChargedLines {
 
 const toCents = (bs: number) => Math.round(bs * 100);
 
-/** Lo que se cobra de una línea: el monto que se eligió, o todo lo que debe. */
+/** Lo que se cobra de una línea: el monto que se eligió, o el saldo completo. */
 function amountToCharge(line: QuoteLine, chosen: number | undefined): number {
   if (line.pending <= 0) {
     throw new UnprocessableEntityException(
