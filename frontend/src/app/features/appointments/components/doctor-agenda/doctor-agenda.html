@@ -109,9 +109,11 @@
           [style.top.px]="line.offset"
         ></div>
       }
-      <ng-container *ngTemplateOutlet="cellsTpl; context: { $implicit: date }" />
-      @for (appt of appointmentsFor(date); track appt.id) {
-        <ng-container *ngTemplateOutlet="slotTpl; context: { $implicit: appt }" />
+      @if (!weekPending()) {
+        <ng-container *ngTemplateOutlet="cellsTpl; context: { $implicit: date }" />
+        @for (appt of appointmentsFor(date); track appt.id) {
+          <ng-container *ngTemplateOutlet="slotTpl; context: { $implicit: appt }" />
+        }
       }
     </div>
   </ng-template>
@@ -215,7 +217,7 @@
       </button>
       <div class="agenda__nav-center">
         <span class="agenda__nav-label">{{ dayView() ? focusLabel() : rangeLabel() }}</span>
-        @if (dayView() ? !focusIsToday() : !isCurrentWeekVisible()) {
+        @if (showToday()) {
           <button type="button" class="agenda__nav-today" (click)="onToday()">Hoy</button>
         }
       </div>
@@ -235,34 +237,14 @@
       }
     </div>
 
-    <!-- CLI-248: en el celular se ve un día a la vez; la semana queda en esta tira. -->
+    <!-- CLI-248: en el celular se ve un día a la vez; los demás se eligen en esta tira. -->
     @if (dayView()) {
-      <div
-        class="agenda-strip-wrap"
-        appSwipeNav
-        [swipeContent]="strip"
-        (swipePrevious)="onSwipeWeek(-1)"
-        (swipeNext)="onSwipeWeek(1)"
-      >
-        <div #strip class="agenda-strip" role="tablist" aria-label="Días de la semana">
-          @for (d of dayStrip(); track d.date) {
-            <button
-              type="button"
-              role="tab"
-              class="agenda-strip__day"
-              [class.agenda-strip__day--today]="d.isToday"
-              [class.agenda-strip__day--selected]="d.isSelected"
-              [attr.aria-selected]="d.isSelected"
-              [attr.aria-label]="d.weekday + ' ' + d.dayNum + (d.hasAppointments ? ', con citas' : '')"
-              (click)="onSelectDay(d.date)"
-            >
-              <span class="agenda-strip__weekday">{{ d.weekday }}</span>
-              <span class="agenda-strip__num">{{ d.dayNum }}</span>
-              <span class="agenda-strip__dot" [class.agenda-strip__dot--on]="d.hasAppointments" aria-hidden="true"></span>
-            </button>
-          }
-        </div>
-      </div>
+      <app-agenda-day-strip
+        [selected]="focusDate()"
+        [busyDates]="busyDates()"
+        (daySelected)="onSelectDay($event)"
+        (visibleChange)="onStripVisible($event)"
+      />
     }
 
     @if (effectiveScope() === 'all' && doctorLegend().length > 0) {
@@ -298,17 +280,15 @@
       </p>
     }
 
-    @if (loading()) {
-      <p class="agenda__hint">Cargando agenda...</p>
-    } @else if (dayView()) {
-      <div
-        class="agenda-grid-wrap"
-        appSwipeNav
-        [swipeContent]="grid"
-        (swipePrevious)="onPrevPage()"
-        (swipeNext)="onNextPage()"
-      >
-        <div #grid class="agenda-grid agenda-grid--day" [style.gridTemplateColumns]="mobileGridTemplateColumns">
+    @if (dayView()) {
+      <!-- La grilla no se va mientras carga otra semana: si se fuera, la página saltaría. -->
+      <div class="agenda-grid-wrap">
+        <div
+          #grid
+          class="agenda-grid agenda-grid--day"
+          [style.gridTemplateColumns]="mobileGridTemplateColumns"
+          [attr.aria-busy]="weekPending()"
+        >
           <div class="agenda-grid__gutter" [style.height.px]="gridHeightPx">
             @for (mark of hourMarks; track mark.offset) {
               <span class="agenda-grid__hour-label" [style.top.px]="mark.offset">{{ mark.label }}</span>
@@ -316,7 +296,12 @@
           </div>
           <ng-container *ngTemplateOutlet="dayColTpl; context: { $implicit: focusDate(), isToday: focusIsToday() }" />
         </div>
+        @if (weekPending()) {
+          <output class="agenda-grid__pending">Cargando agenda...</output>
+        }
       </div>
+    } @else if (loading()) {
+      <p class="agenda__hint">Cargando agenda...</p>
     } @else {
       <div class="agenda-grid-wrap">
         <div

@@ -5,7 +5,7 @@ import type { PatientWithUser } from '../../../patients/models/patient.model';
 import { signal } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { of, throwError, type Observable } from 'rxjs';
+import { Subject, of, throwError, type Observable } from 'rxjs';
 import { DoctorAgendaComponent } from './doctor-agenda';
 import type { NewPatientSlot } from '../book-appointment-dialog/book-appointment-dialog';
 import { AppointmentsService } from '../../services/appointments.service';
@@ -23,6 +23,8 @@ import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service'
 import { MedicalConditionsService } from '../../../medical-conditions/services/medical-conditions.service';
 import { QuotesService } from '../../../quotes/services/quotes.service';
 import { ViewportService } from '../../../../shared/services/viewport.service';
+import { AgendaDayStripComponent } from '../agenda-day-strip/agenda-day-strip';
+import { addDays, clinicToday, mondayOf } from '../../../../shared/utils/clinic-date.util';
 import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.service';
 
 // 14:00 UTC = 10:00 en La Paz (UTC-4) — dentro de la grilla (9:00–24:00).
@@ -1229,14 +1231,24 @@ describe('DoctorAgendaComponent', () => {
       await settle(fixture);
     }
 
-    it('muestra solo el día de hoy, con la semana en una tira y hoy elegido', async () => {
+    /** Un día de la tira. */
+    function stripDay(fixture: ComponentFixture<DoctorAgendaComponent>, date: string): HTMLElement {
+      return el<HTMLElement>(fixture, `[data-date="${date}"]`)!;
+    }
+
+    /** La tira se quedó quieta mostrando la semana de `date`. */
+    async function scrollStripTo(fixture: ComponentFixture<DoctorAgendaComponent>, date: string) {
+      const strip = fixture.debugElement.query(By.directive(AgendaDayStripComponent))
+        .componentInstance as AgendaDayStripComponent;
+      strip.visibleChange.emit({ first: mondayOf(date), last: addDays(mondayOf(date), 6) });
+      await settle(fixture);
+    }
+
+    it('muestra solo el día de hoy, con los días en una tira y hoy elegido', async () => {
       const { fixture } = setup([fakeAppointment()], [], [], true);
       await settle(fixture);
 
-      expect(all(fixture, '.agenda-strip__day')).toHaveLength(7);
-      const selected = el<HTMLElement>(fixture, '.agenda-strip__day--selected');
-      expect(selected?.getAttribute('aria-selected')).toBe('true');
-      expect(selected?.classList).toContain('agenda-strip__day--today');
+      expect(stripDay(fixture, clinicToday()).getAttribute('aria-selected')).toBe('true');
       // Sin encabezados de la semana: una sola columna de día.
       expect(all(fixture, '.agenda-grid__day-header')).toHaveLength(0);
       expect(all(fixture, '.agenda-grid--day .agenda-grid__day-col')).toHaveLength(1);
@@ -1245,43 +1257,150 @@ describe('DoctorAgendaComponent', () => {
       expect(el(fixture, '.agenda__nav-today')).toBeNull();
     });
 
-    describe('deslizar con el dedo', () => {
-      /** Desliza de costado sobre `selector`, rápido: `dx` px, hacia la izquierda si es negativo. */
-      async function swipe(fixture: ComponentFixture<DoctorAgendaComponent>, selector: string, dx: number) {
-        const target = el<HTMLElement>(fixture, selector)!;
-        const fire = (type: string, clientX: number) =>
-          target.dispatchEvent(
-            new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'touch', clientX, clientY: 300 }),
-          );
-        fire('pointerdown', 200);
-        fire('pointermove', 200 + dx / 2);
-        fire('pointermove', 200 + dx);
-        fire('pointerup', 200 + dx);
-        await settle(fixture);
+    it('deslizar de costado sobre las horas no cambia de día', async () => {
+      const { fixture } = setup([fakeAppointment()], [], [], true);
+      await settle(fixture);
+      const before = navLabel(fixture);
+      const target = el<HTMLElement>(fixture, '.agenda-slot')!;
+      for (const [type, clientX] of [['pointerdown', 300], ['pointermove', 150], ['pointermove', 40], ['pointerup', 40]] as const) {
+        target.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'touch', clientX, clientY: 300 }),
+        );
       }
-      const focusDate = (fixture: ComponentFixture<DoctorAgendaComponent>) =>
-        (fixture.componentInstance as unknown as { focusDate: () => string }).focusDate();
+      await settle(fixture);
 
-      it('sobre las horas pasa al día siguiente o al anterior, sin abrir la cita de abajo', async () => {
-        const { fixture } = setup([fakeAppointment()], [], [], true);
+      expect(navLabel(fixture)).toBe(before);
+    });
+
+    describe('la tira de días', () => {
+      it('pide los puntos de las semanas que muestra, una sola vez, sin cambiar el día', async () => {
+        const { fixture, appointmentsService } = setup([], [], [], true);
         await settle(fixture);
+        const day = navLabel(fixture);
+        const week = mondayOf(laPazDate(35));
+        const appointment = fakeAppointment({ appointmentDatetime: `${addDays(week, 2)}T14:00:00.000Z` });
+        appointmentsService.getAgenda.mockClear();
+        appointmentsService.getAgenda.mockImplementation(agendaOf([appointment]));
 
-        await swipe(fixture, '.agenda-slot', -150);
-        expect(focusDate(fixture)).toBe(laPazDate(1));
-        expect(el(fixture, 'app-appointment-detail-dialog')).toBeNull();
-        await swipe(fixture, '.agenda-grid--day', 150);
-        expect(focusDate(fixture)).toBe(laPazDate());
+        await scrollStripTo(fixture, week);
+        await scrollStripTo(fixture, week);
+
+        expect(agendaLoads(appointmentsService)).toBe(1);
+        // Esa semana y una más a cada lado.
+        expect(appointmentsService.getAgenda.mock.calls[0][0]).toMatchObject({
+          from: addDays(week, -7),
+          to: addDays(week, 14),
+        });
+        expect(stripDay(fixture, addDays(week, 2)).getAttribute('aria-label')).toMatch(/, con citas$/);
+        expect(navLabel(fixture)).toBe(day);
+        expect(all(fixture, '.agenda-slot')).toHaveLength(0);
       });
 
-      it('sobre la tira de días pasa de semana, en el mismo día de la semana', async () => {
-        const { fixture } = setup([fakeAppointment()], [], [], true);
+      it('si los puntos no cargan, la agenda sigue igual y los vuelve a pedir', async () => {
+        const { fixture, appointmentsService } = setup([fakeAppointment()], [], [], true);
+        await settle(fixture);
+        appointmentsService.getAgenda.mockImplementation(() => throwError(() => new Error('sin red')));
+        await scrollStripTo(fixture, laPazDate(35));
+        expect(el(fixture, '.agenda__error')).toBeNull();
+        expect(all(fixture, '.agenda-slot')).toHaveLength(1);
+
+        appointmentsService.getAgenda.mockClear();
+        await scrollStripTo(fixture, laPazDate(35));
+        expect(agendaLoads(appointmentsService)).toBe(1);
+      });
+
+      it('si una cita cambia, vuelve a pedir los puntos que se ven', async () => {
+        const { fixture, appointmentsService } = setup([], [], [], true);
+        await settle(fixture);
+        await scrollStripTo(fixture, laPazDate(35));
+        appointmentsService.getAgenda.mockClear();
+
+        TestBed.inject(ChatActionEvents).notifySettled('appointment_create');
         await settle(fixture);
 
-        await swipe(fixture, '.agenda-strip__day', -150);
-        expect(focusDate(fixture)).toBe(laPazDate(7));
-        await swipe(fixture, '.agenda-strip__day', 150);
-        await swipe(fixture, '.agenda-strip__day', 150);
-        expect(focusDate(fixture)).toBe(laPazDate(-7));
+        const from = appointmentsService.getAgenda.mock.calls.map((c) => (c[0] as unknown as { from: string }).from);
+        expect(from).toContain(mondayOf(clinicToday()));
+        expect(from).toContain(addDays(mondayOf(laPazDate(35)), -7));
+      });
+
+      it('«Hoy» aparece al alejar la tira, y la trae de vuelta', async () => {
+        const { fixture } = setup([], [], [], true);
+        await settle(fixture);
+        const strip = fixture.debugElement.query(By.directive(AgendaDayStripComponent))
+          .componentInstance as AgendaDayStripComponent;
+        const reveal = vi.spyOn(strip, 'reveal');
+        await scrollStripTo(fixture, laPazDate(35));
+
+        await click(fixture, el(fixture, '.agenda__nav-today'));
+
+        expect(reveal).toHaveBeenCalledWith(clinicToday());
+      });
+    });
+
+    describe('mientras carga otra semana', () => {
+      /** Cada pedido queda esperando a que la prueba lo conteste. */
+      function setupSlow() {
+        const result = setup([], [], [], true);
+        const pending = new Map<string, Subject<AppointmentAgendaItem[]>>();
+        const slow = (filters?: { status?: string; from?: string }) => {
+          if (filters?.status === 'no_show') { return of([]); }
+          const answer = new Subject<AppointmentAgendaItem[]>();
+          pending.set(filters!.from!, answer);
+          return answer;
+        };
+        const answer = async (week: string, appointments: AppointmentAgendaItem[]) => {
+          pending.get(week)!.next(appointments);
+          pending.get(week)!.complete();
+          await settle(result.fixture);
+        };
+        return { ...result, slow, answer };
+      }
+
+      it('la grilla se queda en su lugar, sin ofrecer horarios hasta tener las citas', async () => {
+        const { fixture, appointmentsService, slow, answer } = setupSlow();
+        await settle(fixture);
+        const grid = el(fixture, '.agenda-grid--day');
+        appointmentsService.getAgenda.mockImplementation(slow as never);
+        const next = laPazDate(14);
+
+        await click(fixture, stripDay(fixture, next));
+        expect(el(fixture, '.agenda-grid--day')).toBe(grid);
+        expect(all(fixture, '.agenda-cell')).toHaveLength(0);
+        expect(el(fixture, '.agenda-grid__pending')?.textContent).toBe('Cargando agenda...');
+
+        await answer(mondayOf(next), [fakeAppointment({ appointmentDatetime: `${next}T14:00:00.000Z` })]);
+        expect(el(fixture, '.agenda-grid__pending')).toBeNull();
+        expect(all(fixture, '.agenda-slot')).toHaveLength(1);
+        expect(all(fixture, '.agenda-cell').length).toBeGreaterThan(0);
+      });
+
+      it('si se elige otra semana antes de que llegue la primera, vale la última', async () => {
+        const { fixture, appointmentsService, slow, answer } = setupSlow();
+        await settle(fixture);
+        appointmentsService.getAgenda.mockImplementation(slow as never);
+        const [first, second] = [laPazDate(14), laPazDate(28)];
+        await click(fixture, stripDay(fixture, first));
+        await click(fixture, stripDay(fixture, second));
+
+        await answer(mondayOf(second), [fakeAppointment({ appointmentDatetime: `${second}T14:00:00.000Z` })]);
+        await answer(mondayOf(first), []);
+
+        expect(all(fixture, '.agenda-slot')).toHaveLength(1);
+        expect(el(fixture, '.agenda-grid__pending')).toBeNull();
+      });
+
+      it('volver a cargar la misma semana no la borra', async () => {
+        const { fixture, appointmentsService, slow } = setupSlow();
+        await settle(fixture);
+        const cells = all(fixture, '.agenda-cell').length;
+        expect(cells).toBeGreaterThan(0);
+        appointmentsService.getAgenda.mockImplementation(slow as never);
+
+        TestBed.inject(ChatActionEvents).notifySettled('appointment_create');
+        await settle(fixture);
+
+        expect(all(fixture, '.agenda-cell')).toHaveLength(cells);
+        expect(el(fixture, '.agenda-grid__pending')).toBeNull();
       });
     });
 
@@ -1289,7 +1408,7 @@ describe('DoctorAgendaComponent', () => {
       const { fixture } = setup([fakeAppointment()]);
       await settle(fixture);
 
-      expect(el(fixture, '.agenda-strip')).toBeNull();
+      expect(el(fixture, 'app-agenda-day-strip')).toBeNull();
       expect(all(fixture, '.agenda-grid__day-header')).toHaveLength(6);
     });
 
@@ -1323,7 +1442,6 @@ describe('DoctorAgendaComponent', () => {
         await click(fixture, all(fixture, '.agenda__nav-btn')[1]);
       }
       expect(agendaLoads(appointmentsService)).toBe(loadsBefore + 1);
-      expect(all(fixture, '.agenda-strip__day')[0].getAttribute('aria-label')).toMatch(/^Lun /);
 
       for (let i = 0; i < 7; i++) {
         await click(fixture, all(fixture, '.agenda__nav-btn')[0]);
@@ -1341,9 +1459,9 @@ describe('DoctorAgendaComponent', () => {
       );
       await settle(fixture);
 
-      const mondayChip = all(fixture, '.agenda-strip__day')[0];
+      const mondayChip = stripDay(fixture, monday.date);
       expect(mondayChip.getAttribute('aria-label')).toMatch(/, con citas$/);
-      expect(all(fixture, '.agenda-strip__dot--on')).toHaveLength(1);
+      expect(all(fixture, '.strip__dot--on')).toHaveLength(1);
 
       await click(fixture, mondayChip);
 
@@ -1356,7 +1474,7 @@ describe('DoctorAgendaComponent', () => {
       const sunday = laPazDate((7 - laPazNow.getUTCDay()) % 7);
       const { fixture } = setup([], [], [], true);
       await settle(fixture);
-      await click(fixture, all(fixture, '.agenda-strip__day').at(-1)!);
+      await click(fixture, stripDay(fixture, sunday));
 
       await click(fixture, el(fixture, '.agenda__block-btn'));
 

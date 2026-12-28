@@ -18,7 +18,7 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
     tasks: [
       task(
         'Agendar una cita',
-        'Entra a *Agenda* y busca el día. En el celular también puedes deslizar con el dedo hacia los costados.',
+        'Entra a *Agenda* y busca el día. En el celular, desliza la fila de los días para llegar a los que siguen y toca el que quieras.',
         'Toca un horario libre.',
         'Elige el paciente.',
         'Revisa la hora y la duración, y toca *Agendar cita*.',
