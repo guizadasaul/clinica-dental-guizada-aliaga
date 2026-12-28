@@ -125,7 +125,7 @@ describe('RegisterPaymentComponent', () => {
   });
 
   describe('pagar solo una parte', () => {
-    it('el monto empieza con todo lo que debe y, al bajarlo, dice cuánto queda debiendo', async () => {
+    it('el monto empieza con todo lo que debe y, al bajarlo, dice el saldo pendiente', async () => {
       const { root, quotes, settle, button, toggle, pay, note, total } = setup();
       await settle();
       await toggle('Todos');
@@ -136,7 +136,7 @@ describe('RegisterPaymentComponent', () => {
       await pay('b', '50,5');
 
       expect(root.querySelector<HTMLInputElement>('#rp-amount-b')!.value).toBe('50.50');
-      expect(note('b')).toBe('Queda debiendo Bs. 249.50');
+      expect(note('b')).toBe('Saldo pendiente: Bs. 249.50');
       expect(total()).toContain('Bs. 250.50');
       expect(button('en efectivo').textContent).toContain('Bs. 250.50');
 

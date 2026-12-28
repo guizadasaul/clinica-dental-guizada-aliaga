@@ -1,6 +1,6 @@
 <div class="page">
   <section class="mq" aria-labelledby="mq-title">
-    <app-page-header title="Pagos" subtitle="Lo que debes, lo que pagaste y a qué tratamiento se aplicó cada pago." />
+    <app-page-header title="Pagos" subtitle="Tu saldo pendiente, lo que pagaste y a qué tratamiento se aplicó cada pago." />
 
     @if (notice(); as n) {
       <output class="mq__success">{{ n }}</output>
@@ -59,7 +59,7 @@
 
               <h3 class="mq__section-title">Tratamientos</h3>
               @if (view.quote.balance > 0) {
-                <p class="mq__hint">Marca lo que quieres pagar con QR. Ya está marcado todo lo que debes.</p>
+                <p class="mq__hint">Marca lo que quieres pagar con QR. Ya está marcado todo tu saldo pendiente.</p>
               }
               <ul class="mq__lines">
                 @if (view.quote.balance > 0 && pendingCount(view) > 1) {

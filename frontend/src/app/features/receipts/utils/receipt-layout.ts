@@ -9,9 +9,10 @@ import type { Receipt, ReceiptLine } from '../models/receipt.model';
  * filas: lo que dice el recibo se decide acá, una sola vez.
  */
 export type ReceiptRow =
-  | { kind: 'rule' }
+  | { kind: 'rule' | 'gap' }
   | { kind: 'center' | 'heading' | 'text'; text: string }
-  | { kind: 'item'; label: string; detail: string | null; value: string }
+  /** `value` va en null si el monto está en las filas de abajo («A cuenta»). */
+  | { kind: 'item'; label: string; detail: string | null; value: string | null }
   | { kind: 'pair' | 'total'; label: string; value: string };
 
 export const RECEIPT_LOGO_URL = '/assets/images/logo-recibo.png';
@@ -42,20 +43,34 @@ function teethDetail(toothNumbers: number[]): string | null {
   return `${toothNumbers.length === 1 ? 'Pieza' : 'Piezas'} ${toothNumbers.join(', ')}`;
 }
 
-/** Lo que se pagó de un tratamiento y, si fue solo una parte, lo que falta. */
+/**
+ * Lo que se pagó de un tratamiento. Si fue solo una parte: cuánto dejó a cuenta
+ * y su saldo. El recibo es para el paciente: nunca le dice que «debe».
+ */
 function lineRows(line: ReceiptLine): ReceiptRow[] {
-  const rows: ReceiptRow[] = [
-    {
-      kind: 'item',
-      label: line.treatmentName,
-      detail: teethDetail(line.toothNumbers),
-      value: formatAmount(line.amount),
-    },
-  ];
-  if (line.pendingAfter) {
-    rows.push({ kind: 'pair', label: 'Queda debiendo', value: formatAmount(line.pendingAfter) });
+  const label = line.treatmentName;
+  const detail = teethDetail(line.toothNumbers);
+  if (!line.pendingAfter) {
+    return [{ kind: 'item', label, detail, value: formatAmount(line.amount) }];
   }
-  return rows;
+  // Los espacios lo separan de los otros tratamientos: sus filas van juntas.
+  return [
+    { kind: 'gap' },
+    { kind: 'item', label, detail, value: null },
+    { kind: 'pair', label: 'A cuenta', value: formatAmount(line.amount) },
+    { kind: 'pair', label: 'Saldo pendiente', value: formatAmount(line.pendingAfter) },
+    { kind: 'gap' },
+  ];
+}
+
+/** Los tratamientos, sin espacios al principio, al final ni repetidos. */
+function linesRows(lines: ReceiptLine[]): ReceiptRow[] {
+  return lines
+    .flatMap(lineRows)
+    .filter(({ kind }, i, rows) => {
+      const next = rows[i + 1]?.kind;
+      return kind !== 'gap' || (i > 0 && next !== undefined && next !== 'gap');
+    });
 }
 
 export function receiptRows(receipt: Receipt): ReceiptRow[] {
@@ -73,7 +88,7 @@ export function receiptRows(receipt: Receipt): ReceiptRow[] {
   }
   rows.push(
     { kind: 'rule' },
-    ...receipt.lines.flatMap(lineRows),
+    ...linesRows(receipt.lines),
     { kind: 'rule' },
     { kind: 'total', label: 'Total pagado', value: formatBs(receipt.amount) },
   );
@@ -85,7 +100,7 @@ export function receiptRows(receipt: Receipt): ReceiptRow[] {
     });
   }
   if (receipt.balanceAfter !== null) {
-    rows.push({ kind: 'pair', label: 'Debe en total', value: formatBs(receipt.balanceAfter) });
+    rows.push({ kind: 'pair', label: 'Saldo pendiente total', value: formatBs(receipt.balanceAfter) });
   }
   if (receipt.collectedByName) {
     rows.push({ kind: 'pair', label: 'Cobrado por', value: receipt.collectedByName });
@@ -93,6 +108,10 @@ export function receiptRows(receipt: Receipt): ReceiptRow[] {
   if (receipt.notes) {
     rows.push({ kind: 'text', text: `Nota: ${receipt.notes}` });
   }
-  rows.push({ kind: 'rule' }, { kind: 'center', text: 'No es factura. Gracias por tu visita.' });
+  rows.push(
+    { kind: 'rule' },
+    { kind: 'center', text: '¡Gracias por confiar en nosotros!' },
+    { kind: 'center', text: 'Este recibo no es factura.' },
+  );
   return rows;
 }

@@ -3,7 +3,7 @@ export interface ReceiptLine {
   treatmentName: string;
   toothNumbers: number[];
   amount: number;
-  /** Lo que quedaba debiendo de este tratamiento; null si no se sabe. */
+  /** El saldo de este tratamiento después del pago; null si no se sabe. */
   pendingAfter: number | null;
 }
 
@@ -22,7 +22,7 @@ export interface Receipt {
   notes: string | null;
   /** Suman exactamente `amount`. */
   lines: ReceiptLine[];
-  /** Lo que quedaba debiendo; null en los pagos anteriores a los recibos. */
+  /** El saldo total después del pago; null en los pagos anteriores a los recibos. */
   balanceAfter: number | null;
   /** Quién cobró en efectivo; null en los QR y en los pagos anteriores. */
   collectedByName: string | null;

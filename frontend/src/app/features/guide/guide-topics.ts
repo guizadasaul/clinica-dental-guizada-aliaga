@@ -111,8 +111,8 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
       task(
         'Cobrar solo una parte',
         'Entra a *Finanzas*, elige el paciente y toca *Cobrar*.',
-        'Marca el tratamiento y cambia el monto por lo que paga hoy. Abajo dice cuánto queda debiendo.',
-        'Termina el cobro en efectivo o con QR. El recibo dice cuánto pagó y cuánto debe.',
+        'Marca el tratamiento y cambia el monto por lo que paga hoy. Abajo dice el saldo pendiente.',
+        'Termina el cobro en efectivo o con QR. El recibo dice cuánto pagó a cuenta y su saldo pendiente.',
       ),
       task(
         'Cobrar con QR',
@@ -204,7 +204,7 @@ const PATIENT_TOPICS: readonly GuideTopic[] = [
   {
     icon: 'payments',
     title: 'Pagos',
-    summary: 'Tu presupuesto, lo que debes y tus recibos.',
+    summary: 'Tu presupuesto, tu saldo pendiente y tus recibos.',
     link: { label: 'Ir a Pagos', path: '/dashboard/pagos' },
     tasks: [
       task(
