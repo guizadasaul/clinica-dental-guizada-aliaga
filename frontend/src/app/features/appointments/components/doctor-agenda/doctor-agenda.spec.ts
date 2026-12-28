@@ -1193,6 +1193,46 @@ describe('DoctorAgendaComponent', () => {
       expect(el(fixture, '.agenda__nav-today')).toBeNull();
     });
 
+    describe('deslizar con el dedo', () => {
+      /** Desliza de costado sobre `selector`, rápido: `dx` px, hacia la izquierda si es negativo. */
+      async function swipe(fixture: ComponentFixture<DoctorAgendaComponent>, selector: string, dx: number) {
+        const target = el<HTMLElement>(fixture, selector)!;
+        const fire = (type: string, clientX: number) =>
+          target.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'touch', clientX, clientY: 300 }),
+          );
+        fire('pointerdown', 200);
+        fire('pointermove', 200 + dx / 2);
+        fire('pointermove', 200 + dx);
+        fire('pointerup', 200 + dx);
+        await settle(fixture);
+      }
+      const focusDate = (fixture: ComponentFixture<DoctorAgendaComponent>) =>
+        (fixture.componentInstance as unknown as { focusDate: () => string }).focusDate();
+
+      it('sobre las horas pasa al día siguiente o al anterior, sin abrir la cita de abajo', async () => {
+        const { fixture } = setup([fakeAppointment()], [], [], true);
+        await settle(fixture);
+
+        await swipe(fixture, '.agenda-slot', -150);
+        expect(focusDate(fixture)).toBe(laPazDate(1));
+        expect(el(fixture, 'app-appointment-detail-dialog')).toBeNull();
+        await swipe(fixture, '.agenda-grid--day', 150);
+        expect(focusDate(fixture)).toBe(laPazDate());
+      });
+
+      it('sobre la tira de días pasa de semana, en el mismo día de la semana', async () => {
+        const { fixture } = setup([fakeAppointment()], [], [], true);
+        await settle(fixture);
+
+        await swipe(fixture, '.agenda-strip__day', -150);
+        expect(focusDate(fixture)).toBe(laPazDate(7));
+        await swipe(fixture, '.agenda-strip__day', 150);
+        await swipe(fixture, '.agenda-strip__day', 150);
+        expect(focusDate(fixture)).toBe(laPazDate(-7));
+      });
+    });
+
     it('en escritorio sigue la semana completa, sin la tira de días', async () => {
       const { fixture } = setup([fakeAppointment()]);
       await settle(fixture);

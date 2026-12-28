@@ -737,6 +737,14 @@
   }
 }
 
+// La tira se desliza de semana en semana: lo que sale se recorta, sin cortar
+// el contorno de foco de los días.
+.agenda-strip-wrap {
+  margin: -4px;
+  padding: 4px;
+  overflow: hidden;
+}
+
 .agenda-strip {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));

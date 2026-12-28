@@ -40,6 +40,7 @@ import { AppointmentDetailDialogComponent } from '../appointment-detail-dialog/a
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PatientWizardComponent } from '../../../patients/components/patient-wizard/patient-wizard';
+import { SwipeNavDirective } from '../../../../shared/directives/swipe-nav.directive';
 import { ViewportService } from '../../../../shared/services/viewport.service';
 import type { PatientPrefill } from '../../../patients/models/patient-prefill';
 import { PatientsService } from '../../../patients/services/patients.service';
@@ -258,6 +259,7 @@ function assignLanes(
     AppointmentDetailDialogComponent,
     PatientWizardComponent,
     NgTemplateOutlet,
+    SwipeNavDirective,
   ],
   templateUrl: './doctor-agenda.html',
   styleUrl: './doctor-agenda.scss',
@@ -1166,6 +1168,11 @@ export class DoctorAgendaComponent implements OnInit {
   /** Vista de celular: elegir un día de la tira. */
   protected onSelectDay(date: string): void {
     this.showDay(date);
+  }
+
+  /** Deslizar la tira: el mismo día de la semana anterior o de la siguiente. */
+  protected onSwipeWeek(direction: 1 | -1): void {
+    this.showDay(addDaysToDateString(this.focusDate(), direction * 7));
   }
 
   /** Muestra ese día y, si cae en otra semana, carga esa semana. */
