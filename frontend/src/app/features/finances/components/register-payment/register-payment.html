@@ -110,7 +110,7 @@
                 @if (row.error) {
                   <p class="rp__line-error">{{ row.error }}</p>
                 } @else if (row.remaining > 0) {
-                  <p>Queda debiendo Bs. {{ row.remaining | number: '1.2-2' }}</p>
+                  <p>Saldo pendiente: Bs. {{ row.remaining | number: '1.2-2' }}</p>
                 }
               </div>
             }

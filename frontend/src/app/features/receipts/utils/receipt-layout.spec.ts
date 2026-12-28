@@ -7,6 +7,8 @@ const text = (rows: ReturnType<typeof receiptRows>) =>
       switch (r.kind) {
         case 'rule':
           return '---';
+        case 'gap':
+          return '';
         case 'item':
           return `${r.label} [${r.detail}] = ${r.value}`;
         case 'pair':
@@ -28,15 +30,18 @@ describe('receiptRows', () => {
       'CI 1234567-LP',
       '---',
       'Resina compuesta [Piezas 14, 15] = 250,00',
-      'Limpieza dental [null] = 180,00',
-      'Queda debiendo = 120,00',
+      '',
+      'Limpieza dental [null] = null',
+      'A cuenta = 180,00',
+      'Saldo pendiente = 120,00',
       '---',
       'Total pagado = Bs. 430,00',
       'Forma de pago = Efectivo',
-      'Debe en total = Bs. 120,00',
+      'Saldo pendiente total = Bs. 120,00',
       'Cobrado por = Dr. Prueba Uno',
       '---',
-      'No es factura. Gracias por tu visita.',
+      '¡Gracias por confiar en nosotros!',
+      'Este recibo no es factura.',
     ]);
   });
 
@@ -66,14 +71,36 @@ describe('receiptRows', () => {
       'Total pagado = Bs. 1.430,00',
       'Nota: Pagó su hermana',
       '---',
-      'No es factura. Gracias por tu visita.',
+      '¡Gracias por confiar en nosotros!',
+      'Este recibo no es factura.',
     ]);
   });
 
-  it('un saldo en cero sí se dice: no debe nada', () => {
+  it('un saldo en cero sí se dice: ya pagó completo', () => {
     expect(text(receiptRows(fakeReceipt({ balanceAfter: 0 })))).toContain(
-      'Debe en total = Bs. 0,00',
+      'Saldo pendiente total = Bs. 0,00',
     );
+  });
+
+  it('un pago parcial va separado de los otros tratamientos, sin espacios de sobra', () => {
+    const line = (treatmentName: string, pendingAfter: number) => ({ treatmentName, toothNumbers: [], amount: 10, pendingAfter });
+    const lines = [line('A', 5), line('B', 5), line('C', 0), line('D', 0), line('E', 5)];
+    const rows = receiptRows(fakeReceipt({ lines }));
+    const from = rows.findIndex((r) => r.kind === 'item');
+    const kinds = rows.slice(from - 1, rows.findIndex((r) => r.kind === 'total')).map((r) => r.kind);
+
+    expect(kinds).toEqual([
+      'rule', 'item', 'pair', 'pair',
+      'gap', 'item', 'pair', 'pair',
+      'gap', 'item', 'item',
+      'gap', 'item', 'pair', 'pair', 'rule',
+    ]);
+  });
+
+  it('es para el paciente: no le dice que debe', () => {
+    const said = text(receiptRows(fakeReceipt())).join(' ');
+
+    expect(said).not.toMatch(/\bdeb(e|es|iendo)\b|deuda/i);
   });
 
   it('la medianoche es 00:00, en hora de Bolivia', () => {

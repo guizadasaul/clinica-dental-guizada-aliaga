@@ -73,6 +73,9 @@ class ReceiptPen {
         this.doc.line(MARGIN, this.y, RIGHT, this.y);
         this.y += 2.5;
         break;
+      case 'gap':
+        this.y += 2;
+        break;
       case 'center':
         this.y += this.text(row.text, SMALL_PT, { align: 'center' });
         break;
@@ -83,7 +86,11 @@ class ReceiptPen {
         this.y += this.text(row.text, BODY_PT);
         break;
       case 'item':
-        this.pair(row.label, row.value, BODY_PT);
+        if (row.value === null) {
+          this.y += this.text(row.label, BODY_PT);
+        } else {
+          this.pair(row.label, row.value, BODY_PT);
+        }
         if (row.detail) {
           this.y += this.text(row.detail, SMALL_PT);
         }

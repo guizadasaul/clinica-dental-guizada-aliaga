@@ -34,7 +34,7 @@ interface ChargeRow {
   readonly text: string;
   /** El monto entendido; null si no se puede cobrar así. */
   readonly amount: number | null;
-  /** Lo que quedaría debiendo de este tratamiento. */
+  /** El saldo que le quedaría a este tratamiento. */
   readonly remaining: number;
   readonly error: string | null;
 }
