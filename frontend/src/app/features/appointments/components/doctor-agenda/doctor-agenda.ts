@@ -768,8 +768,12 @@ export class DoctorAgendaComponent implements OnInit {
 
   /** La cita abierta va en la URL (?cita=): Atrás la cierra y un enlace la abre. */
   private syncDetailWithUrl(): void {
+    let wasOpen = false;
     effect(() => {
       const open = this.detailAppointment();
+      // Al entrar por un enlace la cita todavía no cargó: eso no es haberla cerrado.
+      const closed = !open && wasOpen;
+      wasOpen = !!open;
       untracked(() => {
         if (!this.syncUrl()) {
           return;
@@ -778,7 +782,7 @@ export class DoctorAgendaComponent implements OnInit {
         if (open && inUrl !== open.id) {
           this.detailOpenedHere = true;
           void this.router.navigate([], { queryParams: { cita: open.id }, queryParamsHandling: 'merge' });
-        } else if (!open && inUrl) {
+        } else if (closed && inUrl) {
           if (this.detailOpenedHere) {
             this.detailOpenedHere = false;
             this.location.back();

@@ -1392,6 +1392,21 @@ describe('DoctorAgendaComponent', () => {
       expect(appointmentsService.getAgenda).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-16' }));
     });
 
+    it('?cita= abre esa cita cuando carga la agenda, sin borrarla antes de la dirección; al cerrarla, sale', async () => {
+      const { fixture, navigate } = withUrl({ cita: 'appt-1' }, { appointments: [fakeAppointment({ id: 'appt-1' })] });
+      const component = fixture.componentInstance as unknown as {
+        detailAppointment: { (): AppointmentAgendaItem | null; set: (a: null) => void };
+      };
+      await settle(fixture);
+
+      expect(component.detailAppointment()?.id).toBe('appt-1');
+      expect(navigate).not.toHaveBeenCalled();
+
+      component.detailAppointment.set(null);
+      await settle(fixture);
+      expect(lastQuery(navigate)).toEqual({ cita: null });
+    });
+
     it('un ?dia= mal escrito, o el del día que ya se ve, no recarga nada', async () => {
       const { fixture, appointmentsService } = withUrl({ dia: '2026-03-18' });
       await settle(fixture);
