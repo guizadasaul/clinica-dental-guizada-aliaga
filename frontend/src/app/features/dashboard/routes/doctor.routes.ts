@@ -17,6 +17,7 @@ export const doctorRoutes: Routes = [
     title: 'Agenda',
     // syncUrl: el día y la cita abierta van en la URL (?dia=, ?cita=).
     data: { page: true, syncUrl: true },
+    canDeactivate: [unsavedChangesGuard],
     loadComponent: () =>
       import('../../appointments/components/doctor-agenda/doctor-agenda').then((c) => c.DoctorAgendaComponent),
   },

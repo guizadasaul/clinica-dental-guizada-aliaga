@@ -194,10 +194,12 @@
   } @else if (walkInDraft(); as draft) {
     <!-- CLI-264: ficha completa del paciente nuevo; al terminar queda su cita en el horario elegido -->
     <app-patient-wizard
+      #walkInWizard
       [startStep]="1"
       [prefill]="draft.prefill"
       backLabel="Volver a la agenda"
       finishLabel="Ver su cita en la agenda"
+      (patientCreated)="walkInSaved.set(true)"
       (wizardComplete)="onWalkInRegistered($event)"
       (cancelled)="onWalkInCancelled()"
     />
