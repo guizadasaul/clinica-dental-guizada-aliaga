@@ -95,6 +95,8 @@ export class StepPatientDataComponent {
   /** Lugares de nacimiento, zonas y ciudades ya usados, para sugerirlos (CLI-178). */
   readonly fieldOptions = input<PatientFieldOptions>(EMPTY_FIELD_OPTIONS);
   readonly submitStep = output<Omit<CreatePatientRequest, 'userId'>>();
+  /** Cambió algo sin escribir en un campo (el país de un teléfono se elige con un toque). */
+  readonly edited = output<void>();
 
   protected readonly personNameMaxLength = PERSON_NAME_MAX_LENGTH;
   protected readonly dniMaxLength = DNI_MAX_LENGTH;
@@ -265,6 +267,7 @@ export class StepPatientDataComponent {
   protected onPhoneChanged(event: { e164: string; valid: boolean }): void {
     this.phoneE164.set(event.e164);
     this.phoneOk.set(event.valid || isBareCallingCode(event.e164));
+    this.edited.emit();
   }
 
   // A diferencia de phoneOk, acá isBareCallingCode NO cuenta como válido —
@@ -273,6 +276,7 @@ export class StepPatientDataComponent {
   protected onEmergencyContactPhoneChanged(event: { e164: string; valid: boolean }): void {
     this.emergencyContactPhoneE164.set(event.e164);
     this.emergencyContactPhoneOk.set(event.valid);
+    this.edited.emit();
   }
 
   protected isCi(): boolean {

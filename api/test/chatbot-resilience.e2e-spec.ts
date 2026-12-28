@@ -49,7 +49,7 @@ async function bootstrap(
   const moduleFixture = await builder.compile();
   const app = moduleFixture.createNestApplication<NestExpressApplication>();
   configureApp(app);
-  await app.init();
+  await app.listen(0, '127.0.0.1');
   return app;
 }
 

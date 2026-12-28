@@ -69,7 +69,7 @@ describe('Moderación de comentarios (e2e) — CLI-188', () => {
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = moduleFixture.get(PrismaService);
     testimonials = moduleFixture.get(TestimonialsService);
     await cleanup();

@@ -45,6 +45,8 @@ export class StepMedicalHistoryComponent {
   /** CLI-269: lo ya guardado, para retomar la ficha sin pisarlo con blancos. */
   readonly initial = input<MedicalHistory | null>(null);
   readonly submitStep = output<CreateMedicalHistoryRequest>();
+  /** Cambió algo sin escribir en un campo: se quitó un medicamento. */
+  readonly edited = output<void>();
   readonly back = output<void>();
 
   // Una entrada por condición MARCADA — el checkbox controla si la
@@ -122,6 +124,7 @@ export class StepMedicalHistoryComponent {
 
   protected removeMedication(index: number): void {
     this.medications.update((rows) => rows.filter((_, i) => i !== index));
+    this.edited.emit();
   }
 
   /** Al salir del campo, el fármaco queda como se va a guardar: "metformina" → "Metformina" (CLI-183). */

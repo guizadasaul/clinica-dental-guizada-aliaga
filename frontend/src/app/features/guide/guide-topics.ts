@@ -61,6 +61,7 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
         'Registrar un paciente',
         'Entra a *Pacientes* y toca *Nuevo paciente*.',
         'Completa sus datos, antecedentes e higiene bucal. Avanza con *Siguiente*.',
+        'La ficha se guarda al llegar a *Higiene bucal*. Si sales después, la retomas desde su *Ficha* con *Registrar diagnóstico*.',
         'Marca su diagnóstico en el odontograma y toca *Guardar examen dental*. En el celular puedes acercar los dientes con dos dedos.',
       ),
       task(

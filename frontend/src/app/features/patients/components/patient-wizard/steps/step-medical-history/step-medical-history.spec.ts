@@ -46,6 +46,21 @@ function futureIsoDate(days: number): string {
 }
 
 describe('StepMedicalHistoryComponent', () => {
+  it('quitar un medicamento avisa que hay un cambio (es un toque, no algo escrito)', async () => {
+    const fixture = setup();
+    await settle(fixture);
+    const edited = vi.fn();
+    fixture.componentInstance.edited.subscribe(edited);
+    el<HTMLButtonElement>(fixture, '.mh-step__add-medication').click();
+    await settle(fixture);
+    // Una fila vacía todavía no es un cambio.
+    expect(edited).not.toHaveBeenCalled();
+
+    el<HTMLButtonElement>(fixture, '[aria-label="Quitar medicamento"]').click();
+
+    expect(edited).toHaveBeenCalledTimes(1);
+  });
+
   it('renders one checkbox per condition in the catalog', async () => {
     const fixture = setup();
     await settle(fixture);

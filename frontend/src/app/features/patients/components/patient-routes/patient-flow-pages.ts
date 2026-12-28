@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, Directive, computed, inject, input, signal, type OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Directive, computed, inject, input, signal, viewChild, type OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, firstValueFrom, forkJoin, of } from 'rxjs';
 import { RegisterTreatmentComponent } from '../../../treatments/components/register-treatment/register-treatment';
@@ -12,7 +12,7 @@ import { prefillFromGuest, type PatientPrefill } from '../../models/patient-pref
 import { PatientsService } from '../../services/patients.service';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
 import type { AppointmentAgendaItem } from '../../../appointments/models/appointment.model';
-import type { HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
+import { UNSAVED_CHANGES_MESSAGE, type HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
 import type { InviteChannel } from '../../../patient-invites/services/patient-invites.service';
 import { ToastService } from '../../../../shared/services/toast.service';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
@@ -73,30 +73,13 @@ export class PatientQuotePageComponent extends PatientFlowPage {}
 /** Cómo se abre el examen dental: retomar la ficha a medias, uno nuevo o corregir el vigente. */
 export type DiagnosisMode = 'registrar' | 'nuevo' | 'corregir';
 
-/**
- * Escribir algo en un formulario de la pantalla la marca con cambios sin
- * guardar (los eventos `input` y `change` suben desde cualquier campo).
- */
-@Directive()
-abstract class DirtyTrackingPage extends PatientFlowPage implements HasUnsavedChanges {
-  protected readonly dirty = signal(false);
-
-  protected markDirty(): void {
-    this.dirty.set(true);
-  }
-
-  hasUnsavedChanges(): boolean {
-    return this.dirty();
-  }
-}
-
 @Component({
   selector: 'app-patient-diagnosis-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [PatientWizardComponent],
-  host: { '(input)': 'markDirty()', '(change)': 'markDirty()' },
   template: `<app-patient-wizard
+    #wizard
     [existingPatientId]="patientId()"
     [existingPatient]="mode() === 'registrar' ? record().patient : null"
     [patientName]="name()"
@@ -105,11 +88,13 @@ abstract class DirtyTrackingPage extends PatientFlowPage implements HasUnsavedCh
     [examMode]="examMode()"
     [backLabel]="backLabel"
     [finishLabel]="backLabel"
-    (wizardComplete)="finish()"
+    (wizardComplete)="backToRecord()"
     (cancelled)="backToRecord()"
   />`,
 })
-export class PatientDiagnosisPageComponent extends DirtyTrackingPage {
+export class PatientDiagnosisPageComponent extends PatientFlowPage implements HasUnsavedChanges {
+  /** El asistente guarda por pasos: él sabe qué falta. */
+  private readonly wizard = viewChild<PatientWizardComponent>('wizard');
   /** ?modo= de la URL. */
   readonly modo = input<string | undefined>(undefined);
   protected readonly mode = computed<DiagnosisMode>(() => {
@@ -118,9 +103,12 @@ export class PatientDiagnosisPageComponent extends DirtyTrackingPage {
   });
   protected readonly examMode = computed<DentalExamMode>(() => (this.mode() === 'nuevo' ? 'new' : 'correct'));
 
-  protected finish(): void {
-    this.dirty.set(false);
-    this.backToRecord();
+  hasUnsavedChanges(): boolean {
+    return this.wizard()?.hasUnsavedChanges() ?? false;
+  }
+
+  unsavedChangesMessage(): string {
+    return this.wizard()?.unsavedChangesMessage() ?? UNSAVED_CHANGES_MESSAGE;
   }
 }
 
@@ -165,7 +153,6 @@ export class PatientInvitePageComponent extends PatientFlowPage {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [PatientWizardComponent, PageHeaderComponent],
-  host: { '(input)': 'markDirty()', '(change)': 'markDirty()' },
   templateUrl: './new-patient-page.html',
   styleUrl: './new-patient-page.scss',
 })
@@ -174,7 +161,8 @@ export class NewPatientPageComponent implements HasUnsavedChanges, OnInit {
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly patientsService = inject(PatientsService);
   private readonly toasts = inject(ToastService);
-  private readonly dirty = signal(false);
+  /** El asistente guarda por pasos: él sabe qué falta. */
+  private readonly wizard = viewChild<PatientWizardComponent>('wizard');
   /** ?usuario= de la URL. */
   readonly usuario = input<string | undefined>(undefined);
   /** ?cita= de la URL. */
@@ -228,7 +216,7 @@ export class NewPatientPageComponent implements HasUnsavedChanges, OnInit {
     }
   }
 
-  /** La ficha ya existe: la cita pasa a ser suya, aunque el doctor deje el examen dental para después. */
+  /** La ficha ya existe: la cita pasa a ser suya, aunque el doctor deje el resto para después. */
   protected async linkAppointment(patientId: string): Promise<void> {
     const id = this.cita();
     if (!id) {
@@ -241,16 +229,15 @@ export class NewPatientPageComponent implements HasUnsavedChanges, OnInit {
     }
   }
 
-  protected markDirty(): void {
-    this.dirty.set(true);
+  hasUnsavedChanges(): boolean {
+    return this.wizard()?.hasUnsavedChanges() ?? false;
   }
 
-  hasUnsavedChanges(): boolean {
-    return this.dirty();
+  unsavedChangesMessage(): string {
+    return this.wizard()?.unsavedChangesMessage() ?? UNSAVED_CHANGES_MESSAGE;
   }
 
   protected finish(patientId: string | null): void {
-    this.dirty.set(false);
     if (this.cita()) {
       this.goBack();
       return;

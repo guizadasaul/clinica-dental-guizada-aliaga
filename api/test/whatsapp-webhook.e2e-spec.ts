@@ -126,7 +126,7 @@ describe('Webhook de WhatsApp (e2e) — CLI-101', () => {
       rawBody: true,
     });
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     inbound = app.get(WhatsappInboundService);
     prisma = app.get(PrismaService);
   });

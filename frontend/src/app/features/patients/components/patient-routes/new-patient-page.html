@@ -1,5 +1,6 @@
 @if (state() === 'ready') {
   <app-patient-wizard
+    #wizard
     [userId]="usuario() ?? ''"
     [startStep]="1"
     [prefill]="prefill()"

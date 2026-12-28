@@ -181,6 +181,36 @@ function submitButton(fixture: ReturnType<typeof setup>): HTMLButtonElement {
 }
 
 describe('StepOdontogramComponent', () => {
+  describe('qué falta guardar', () => {
+    it('abrir un diente no cuenta; elegir su diagnóstico sí, y cancelar lo deja como estaba', async () => {
+      const fixture = setup();
+      fixture.componentRef.setInput('catalog', CATALOG);
+      await settle(fixture);
+      const component = fixture.componentInstance;
+
+      clickTooth(fixture, 16);
+      await settle(fixture);
+      expect(component.hasUnsavedChanges()).toBe(false);
+
+      pickDiagnosis(fixture, 'caries_segundo_grado');
+      await settle(fixture);
+      expect(component.hasUnsavedChanges()).toBe(true);
+
+      el<HTMLButtonElement>(fixture, '.odontogram-step__panel-close').click();
+      await settle(fixture);
+      expect(component.hasUnsavedChanges()).toBe(false);
+    });
+
+    it('un hallazgo agregado cuenta; el examen recién cargado, no', async () => {
+      const fixture = await setupWithExistingExam();
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+
+      addGeneralFinding(fixture);
+
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    });
+  });
+
   it('single_tooth: clic en dos dientes distintos reemplaza la selección, no la acumula', async () => {
     const fixture = setup();
     fixture.componentRef.setInput('catalog', CATALOG);

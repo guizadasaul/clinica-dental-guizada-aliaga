@@ -1,5 +1,5 @@
 import type { ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
-import { unsavedChangesGuard, type HasUnsavedChanges } from './unsaved-changes.guard';
+import { UNSAVED_CHANGES_MESSAGE, unsavedChangesGuard, type HasUnsavedChanges } from './unsaved-changes.guard';
 
 function run(component: Partial<HasUnsavedChanges> | null): boolean {
   return unsavedChangesGuard(
@@ -28,5 +28,12 @@ describe('unsavedChangesGuard', () => {
     vi.spyOn(globalThis, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     expect(run({ hasUnsavedChanges: () => true })).toBe(false);
     expect(run({ hasUnsavedChanges: () => true })).toBe(true);
+  });
+
+  it('si la pantalla sabe qué se pierde, pregunta con su mensaje; si no, con el general', () => {
+    const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+    run({ hasUnsavedChanges: () => true, unsavedChangesMessage: () => 'Solo se pierde el paso 3.' });
+    run({ hasUnsavedChanges: () => true });
+    expect(confirm.mock.calls).toEqual([['Solo se pierde el paso 3.'], [UNSAVED_CHANGES_MESSAGE]]);
   });
 });

@@ -7,6 +7,7 @@ import {
   signal,
   computed,
   effect,
+  viewChild,
   OnInit,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -37,6 +38,10 @@ import type {
 } from '../../models/patient.request';
 import type { CreateDentalExamRequest } from '../../models/dental-exam.request';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import {
+  UNSAVED_CHANGES_MESSAGE,
+  type HasUnsavedChanges,
+} from '../../../../core/guards/unsaved-changes.guard';
 import {
   changesDiagnosis,
   onAssistantAction,
@@ -98,7 +103,7 @@ function messageText(message: unknown): string | null {
   templateUrl: './patient-wizard.html',
   styleUrl: './patient-wizard.scss',
 })
-export class PatientWizardComponent implements OnInit {
+export class PatientWizardComponent implements OnInit, HasUnsavedChanges {
   private readonly patientsService = inject(PatientsService);
   private readonly diagnosesService = inject(DiagnosesService);
   private readonly medicalConditionsService = inject(MedicalConditionsService);
@@ -126,7 +131,7 @@ export class PatientWizardComponent implements OnInit {
   readonly finishLabel = input('Volver a la lista de pacientes');
   /** Al editar una ficha, su nombre bajo el título. */
   readonly patientName = input<string | null>(null);
-  /** La ficha nueva ya existe (al terminar el paso 3), aunque falte el examen dental: su id. */
+  /** La ficha nueva ya existe (al llegar al paso 3), aunque falten la higiene y el examen dental: su id. */
   readonly patientCreated = output<string>();
   /** Al terminar, con el id de la ficha (CLI-264: la agenda le crea la cita). */
   readonly wizardComplete = output<string | null>();
@@ -151,19 +156,25 @@ export class PatientWizardComponent implements OnInit {
 
   /**
    * Pasos que ya se abrieron (CLI-182). Los pasos 1 a 3 quedan montados (solo
-   * se ocultan) para conservar lo que el doctor escribió: el paciente nuevo
-   * recién se crea al terminar el paso 3, así que volver atrás no puede
-   * vaciar los formularios.
+   * se ocultan) para conservar lo que el doctor escribió: volver atrás no
+   * puede vaciar los formularios.
    */
   protected readonly visitedSteps = signal<number[]>([]);
 
   /**
-   * Alta de un paciente nuevo (CLI-182): los pasos 1 y 2 se guardan acá y
-   * recién al terminar el paso 3 se crea el paciente, con sus antecedentes.
-   * Cerrar el asistente antes no deja nada creado.
+   * Alta de un paciente nuevo: el paso 1 espera aquí, y el paciente se crea con
+   * sus antecedentes al pasar del paso 2 al 3. Cerrar el asistente antes no
+   * deja nada creado (CLI-182).
    */
   private pendingPatient: Omit<CreatePatientRequest, 'userId'> | null = null;
-  private pendingMedicalHistory: CreateMedicalHistoryRequest | null = null;
+
+  /** Pasos 1 a 3 con algo escrito desde la última vez que se guardaron. */
+  private readonly editedSteps = signal<readonly number[]>([]);
+  private readonly dentalExamStep = viewChild<StepOdontogramComponent>('dentalExamStep');
+  /** Los pasos que perderían algo si se sale ahora. El examen dental lo sabe él mismo: ahí se marca con toques, no escribiendo. */
+  private readonly unsavedSteps = computed(() =>
+    this.dentalExamStep()?.hasUnsavedChanges() ? [...this.editedSteps(), 4] : this.editedSteps(),
+  );
 
   protected readonly isEditMode = computed(() => !!this.existingPatientId());
   /** Se entró directo al examen dental (nuevo diagnóstico o corrección): no se tocó el resto de la ficha. */
@@ -293,9 +304,9 @@ export class PatientWizardComponent implements OnInit {
   }
 
   /**
-   * CLI-269: la ficha nueva se guarda entera al terminar el paso 3 (CLI-182);
-   * si el doctor salió en el paso 4, al volver retoma ahí. Le falta algo →
-   * el primer paso incompleto. Si no se pudo leer nada, el paso 1, como antes.
+   * CLI-269: la ficha nueva se guarda al llegar al paso 3, y ese paso al
+   * llegar al 4. Si el doctor sale a la mitad, al volver retoma en el primer
+   * paso incompleto. Si no se pudo leer nada, el paso 1, como antes.
    */
   private async resumeRecord(patientId: string): Promise<void> {
     await this.loadSavedRecord(patientId);
@@ -327,11 +338,33 @@ export class PatientWizardComponent implements OnInit {
     this.cancelled.emit();
   }
 
+  protected markEdited(step: number): void {
+    this.editedSteps.update((steps) => (steps.includes(step) ? steps : [...steps, step].sort((a, b) => a - b)));
+  }
+
+  private markSaved(step: number): void {
+    this.editedSteps.update((steps) => steps.filter((edited) => edited !== step));
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.unsavedSteps().length > 0;
+  }
+
+  /** Con la ficha ya guardada, el aviso nombra solo el paso que se pierde. */
+  unsavedChangesMessage(): string {
+    if (!this.patientId() || this.onlyDentalExam()) {
+      return UNSAVED_CHANGES_MESSAGE;
+    }
+    const steps = this.unsavedSteps().map((step) => `«${STEPS[step - 1].label}»`).join(', ');
+    return `La ficha ya está guardada. Si sales, solo se pierde lo que no guardaste en ${steps}. ¿Salir de todos modos?`;
+  }
+
   protected async onStep1Submit(data: Omit<CreatePatientRequest, 'userId'>): Promise<void> {
     const existingId = this.patientId();
     if (!existingId) {
-      // Paciente nuevo: todavía no se crea (CLI-182), se guarda al terminar el paso 3.
+      // Paciente nuevo: todavía no se crea (CLI-182), se guarda al pasar al paso 3.
       this.pendingPatient = data;
+      this.markEdited(1);
       this.error.set(null);
       this.currentStep.set(2);
       return;
@@ -341,6 +374,7 @@ export class PatientWizardComponent implements OnInit {
     try {
       const patient = await firstValueFrom(this.patientsService.updatePatient(existingId, data));
       this.patientId.set(patient.id);
+      this.markSaved(1);
       this.currentStep.set(2);
     } catch (err) {
       this.error.set(this.extractErrorMessage(err, 'Error al guardar los datos del paciente. Intente nuevamente.'));
@@ -349,18 +383,16 @@ export class PatientWizardComponent implements OnInit {
     }
   }
 
+  /** Al pasar al paso 3 la ficha nueva queda creada: primero el paciente, después sus antecedentes. */
   protected async onStep2Submit(data: CreateMedicalHistoryRequest): Promise<void> {
-    const id = this.patientId();
-    if (!id) {
-      this.pendingMedicalHistory = data;
-      this.error.set(null);
-      this.currentStep.set(3);
-      return;
-    }
     this.loading.set(true);
     this.error.set(null);
     try {
+      await this.createPendingPatient();
+      const id = this.patientId();
+      if (!id) { return; }
       await firstValueFrom(this.patientsService.createMedicalHistory(id, data));
+      this.markSaved(2);
       this.currentStep.set(3);
     } catch (err) {
       this.error.set(this.extractErrorMessage(err, 'Error al guardar el historial médico. Intente nuevamente.'));
@@ -371,55 +403,47 @@ export class PatientWizardComponent implements OnInit {
 
   /** "Higiene bucal" (CLI-40) manda dos POST — el paso fusiona dos pasos viejos, el backend no cambió. */
   protected async onStep3Submit(data: OralHygieneSubmit): Promise<void> {
+    const id = this.patientId();
+    if (!id) { return; }
     this.loading.set(true);
     this.error.set(null);
     try {
-      try {
-        await this.persistPendingPatient();
-      } catch (err) {
-        // Un rechazo del backend al crear (documento, teléfono o correo repetido,
-        // un dato inválido) se corrige en el paso 1; un error de red se reintenta acá.
-        if (!this.patientId() && isClientError(err)) {
-          this.currentStep.set(1);
-        }
-        this.error.set(this.extractErrorMessage(err, 'Error al guardar los datos del paciente. Intente nuevamente.'));
-        return;
-      }
-      const id = this.patientId();
-      if (!id) { return; }
-      try {
-        await Promise.all([
-          firstValueFrom(this.patientsService.createHygieneHabits(id, data.hygieneHabits)),
-          firstValueFrom(this.patientsService.createClinicalExam(id, data.clinicalExam)),
-        ]);
-        this.currentStep.set(4);
-      } catch (err) {
-        this.error.set(this.extractErrorMessage(err, 'Error al guardar la higiene bucal. Intente nuevamente.'));
-      }
+      await Promise.all([
+        firstValueFrom(this.patientsService.createHygieneHabits(id, data.hygieneHabits)),
+        firstValueFrom(this.patientsService.createClinicalExam(id, data.clinicalExam)),
+      ]);
+      this.markSaved(3);
+      this.currentStep.set(4);
+    } catch (err) {
+      this.error.set(this.extractErrorMessage(err, 'Error al guardar la higiene bucal. Intente nuevamente.'));
     } finally {
       this.loading.set(false);
     }
   }
 
   /**
-   * Crea el paciente nuevo con los datos de los pasos 1 y 2 (CLI-182). Cada
-   * parte se da por hecha apenas se guarda, así que reintentar tras un fallo
-   * a medias no duplica al paciente ni sus antecedentes.
+   * Crea el paciente nuevo con los datos del paso 1 (CLI-182). Se da por hecho
+   * apenas se guarda: si después fallan los antecedentes, reintentar no lo
+   * duplica. Si no se pudo crear, deja el motivo a la vista y sigue sin id.
    */
-  private async persistPendingPatient(): Promise<void> {
-    if (!this.patientId() && this.pendingPatient) {
-      const userId = this.userId();
+  private async createPendingPatient(): Promise<void> {
+    if (this.patientId() || !this.pendingPatient) { return; }
+    const userId = this.userId();
+    try {
       const patient = await firstValueFrom(
         this.patientsService.createPatient({ ...this.pendingPatient, ...(userId && { userId }) }),
       );
       this.patientId.set(patient.id);
       this.pendingPatient = null;
+      this.markSaved(1);
       this.patientCreated.emit(patient.id);
-    }
-    const id = this.patientId();
-    if (id && this.pendingMedicalHistory) {
-      await firstValueFrom(this.patientsService.createMedicalHistory(id, this.pendingMedicalHistory));
-      this.pendingMedicalHistory = null;
+    } catch (err) {
+      // Un rechazo del backend (documento, teléfono o correo repetido, un dato
+      // inválido) se corrige en el paso 1; un error de red se reintenta aquí.
+      if (isClientError(err)) {
+        this.currentStep.set(1);
+      }
+      this.error.set(this.extractErrorMessage(err, 'Error al guardar los datos del paciente. Intente nuevamente.'));
     }
   }
 
