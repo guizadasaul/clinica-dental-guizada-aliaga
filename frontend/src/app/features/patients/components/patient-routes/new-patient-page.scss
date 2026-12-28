@@ -1,0 +1,35 @@
+.new-patient__status {
+  margin: var(--space-6) 0;
+  color: var(--color-text-muted);
+}
+
+.new-patient__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-6) 0;
+  color: var(--color-text);
+
+  p {
+    margin: 0;
+  }
+}
+
+.new-patient__retry {
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--color-gray-300);
+  border-radius: var(--radius-full);
+  background: #fff;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}

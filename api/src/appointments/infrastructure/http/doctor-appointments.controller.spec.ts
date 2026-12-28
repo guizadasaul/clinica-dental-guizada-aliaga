@@ -49,6 +49,8 @@ describe('DoctorAppointmentsController', () => {
   const mockService = {
     getAgenda: jest.fn(),
     createByDoctor: jest.fn(),
+    findOwnAppointment: jest.fn(),
+    linkPatient: jest.fn(),
     getDoctorSchedule: jest.fn(),
     rescheduleByDoctor: jest.fn(),
     cancelByDoctor: jest.fn(),
@@ -203,6 +205,30 @@ describe('DoctorAppointmentsController', () => {
     it('solo lo pueden usar odontólogos', () => {
       const roles = rolesOf('getMySchedule');
       expect(roles).toEqual([UserRole.ODONTOLOGIST]);
+    });
+  });
+
+  describe('findOwn / linkPatient', () => {
+    it('van siempre a la agenda del doctor autenticado', async () => {
+      await controller.findOwn(fakeDoctor('doctor-a'), 'appt-1');
+      await controller.linkPatient(fakeDoctor('doctor-a'), 'appt-1', {
+        patientId: 'patient-1',
+      });
+
+      expect(mockService.findOwnAppointment).toHaveBeenCalledWith(
+        'doctor-a',
+        'appt-1',
+      );
+      expect(mockService.linkPatient).toHaveBeenCalledWith(
+        'doctor-a',
+        'appt-1',
+        'patient-1',
+      );
+    });
+
+    it('solo los pueden usar odontólogos, no el admin', () => {
+      expect(rolesOf('findOwn')).toEqual([UserRole.ODONTOLOGIST]);
+      expect(rolesOf('linkPatient')).toEqual([UserRole.ODONTOLOGIST]);
     });
   });
 

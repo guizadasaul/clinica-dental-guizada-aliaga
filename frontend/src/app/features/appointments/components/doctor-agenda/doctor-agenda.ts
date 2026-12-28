@@ -40,7 +40,9 @@ import { AppointmentDetailDialogComponent } from '../appointment-detail-dialog/a
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PatientWizardComponent } from '../../../patients/components/patient-wizard/patient-wizard';
+import { SwipeNavDirective } from '../../../../shared/directives/swipe-nav.directive';
 import { ViewportService } from '../../../../shared/services/viewport.service';
+import type { PatientPrefill } from '../../../patients/models/patient-prefill';
 import { PatientsService } from '../../../patients/services/patients.service';
 import type { PatientWithUser } from '../../../patients/models/patient.model';
 import {
@@ -193,6 +195,7 @@ interface PendingBooking {
 
 /** CLI-264: dónde queda la cita del paciente nuevo cuando termine su ficha. */
 interface WalkInDraft {
+  readonly prefill: PatientPrefill;
   readonly date: string;
   readonly minutes: number;
   readonly durationMinutes: number;
@@ -256,6 +259,7 @@ function assignLanes(
     AppointmentDetailDialogComponent,
     PatientWizardComponent,
     NgTemplateOutlet,
+    SwipeNavDirective,
   ],
   templateUrl: './doctor-agenda.html',
   styleUrl: './doctor-agenda.scss',
@@ -764,8 +768,12 @@ export class DoctorAgendaComponent implements OnInit {
 
   /** La cita abierta va en la URL (?cita=): Atrás la cierra y un enlace la abre. */
   private syncDetailWithUrl(): void {
+    let wasOpen = false;
     effect(() => {
       const open = this.detailAppointment();
+      // Al entrar por un enlace la cita todavía no cargó: eso no es haberla cerrado.
+      const closed = !open && wasOpen;
+      wasOpen = !!open;
       untracked(() => {
         if (!this.syncUrl()) {
           return;
@@ -774,7 +782,7 @@ export class DoctorAgendaComponent implements OnInit {
         if (open && inUrl !== open.id) {
           this.detailOpenedHere = true;
           void this.router.navigate([], { queryParams: { cita: open.id }, queryParamsHandling: 'merge' });
-        } else if (!open && inUrl) {
+        } else if (closed && inUrl) {
           if (this.detailOpenedHere) {
             this.detailOpenedHere = false;
             this.location.back();
@@ -948,6 +956,12 @@ export class DoctorAgendaComponent implements OnInit {
         ? `Marcada como "No asistió": ${this.patientLabel(updated)}`
         : `Se deshizo "No asistió": ${this.patientLabel(updated)}`,
     );
+  }
+
+  /** La cita ya tiene ficha: la hoja sigue abierta, con lo que ahora se puede hacer. */
+  protected onLinked(updated: AppointmentAgendaItem): void {
+    this.appointments.update((list) => list.map((a) => (a.id === updated.id ? updated : a)));
+    this.detailAppointment.set(updated);
   }
 
   protected onCancelled(cancelled: AppointmentAgendaItem): void {
@@ -1158,6 +1172,11 @@ export class DoctorAgendaComponent implements OnInit {
   /** Vista de celular: elegir un día de la tira. */
   protected onSelectDay(date: string): void {
     this.showDay(date);
+  }
+
+  /** Deslizar la tira: el mismo día de la semana anterior o de la siguiente. */
+  protected onSwipeWeek(direction: 1 | -1): void {
+    this.showDay(addDaysToDateString(this.focusDate(), direction * 7));
   }
 
   /** Muestra ese día y, si cae en otra semana, carga esa semana. */

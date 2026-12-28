@@ -1,6 +1,18 @@
-/** CLI-148: cita que agenda el doctor desde su agenda (el doctor lo pone el backend). */
+/** Alguien que pidió hora y todavía no tiene ficha: lo mínimo para agendarlo y llamarlo. */
+export interface AppointmentGuest {
+  firstName: string;
+  lastNamePaternal: string;
+  /** E.164. */
+  phone: string;
+}
+
+/**
+ * CLI-148: cita que agenda el doctor desde su agenda (el doctor lo pone el
+ * backend). Va el paciente o, si todavía no tiene ficha, sus datos: uno de los dos.
+ */
 export interface CreateDoctorAppointmentRequest {
-  patientId: string;
+  patientId?: string;
+  guest?: AppointmentGuest;
   /** ISO con offset de Bolivia, ej. 2026-10-05T09:00:00-04:00. */
   appointmentDatetime: string;
   treatmentId?: string;

@@ -58,6 +58,7 @@ class DetailDialogStub {
   readonly reschedule = output<AppointmentAgendaItem>();
   readonly cancelled = output<void>();
   readonly attendanceChanged = output<AppointmentAgendaItem>();
+  readonly linked = output<AppointmentAgendaItem>();
   readonly closed = output<void>();
 }
 
@@ -1477,6 +1478,16 @@ describe('DoctorDashboardComponent', () => {
       expect(screen.panel()!.appointment()?.stateLabel).toBe('No asistió');
       expect(screen.dialog()!.appointment()?.status).toBe('no_show');
       expect(screen.appointments.getAgenda).toHaveBeenCalledTimes(1);
+    });
+
+    it('al unir la cita a una ficha, la hoja sigue abierta con el paciente y se vuelve a cargar la agenda', async () => {
+      const screen = await open({ cita: 'a1' });
+
+      screen.dialog()!.linked.emit({ ...DAY[0], patientId: 'p-nueva', patientFirstName: 'Lucía' });
+      await render(screen);
+
+      expect(screen.dialog()!.appointment()).not.toBeNull();
+      expect(screen.appointments.getAgenda).toHaveBeenCalledTimes(2);
     });
 
     it('una recarga que salió antes de marcar "No asistió" no lo pisa: se descarta y se pide otra', async () => {

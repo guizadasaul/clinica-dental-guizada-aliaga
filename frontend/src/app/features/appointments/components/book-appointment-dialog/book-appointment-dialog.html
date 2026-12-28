@@ -45,8 +45,31 @@
             </div>
           </dl>
         } @else {
-          <div class="book-modal__field">
-            <span class="book-modal__label">Paciente <span class="book-modal__req">*</span></span>
+          <fieldset class="book-modal__fieldset">
+            <legend class="book-modal__label">Paciente <span class="book-modal__req">*</span></legend>
+            <div class="book-modal__who">
+              <label class="book-modal__who-option">
+                <input
+                  type="radio"
+                  name="book-modal-who"
+                  [checked]="bookingFor() === 'patient'"
+                  (change)="onBookingForChange('patient')"
+                />
+                <span>Ya es paciente</span>
+              </label>
+              <label class="book-modal__who-option">
+                <input
+                  type="radio"
+                  name="book-modal-who"
+                  [checked]="bookingFor() === 'guest'"
+                  (change)="onBookingForChange('guest')"
+                />
+                <span>Paciente nuevo</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div [hidden]="bookingFor() !== 'patient'">
             @if (patientsLoading()) {
               <p class="book-modal__hint">Cargando pacientes...</p>
             } @else if (patientsFailed()) {
@@ -60,17 +83,24 @@
                 (selectedChange)="onPatientChange($event)"
               />
             }
-            <!-- CLI-264: el que llega sin cita y sin ficha se registra desde acá -->
-            <button
-              type="button"
-              class="book-modal__new-patient"
-              [disabled]="crossesMidnight() || overlapsNext() || !durationValid()"
-              (click)="onNewPatient()"
-            >
-              <span class="material-symbols-outlined" aria-hidden="true">person_add</span>
-              Paciente nuevo: registrar su ficha
-            </button>
           </div>
+
+          @if (guestOpened()) {
+            <div class="book-modal__guest" [hidden]="bookingFor() !== 'guest'">
+              <app-guest-patient-fields [patients]="patients() ?? []" (useRecord)="onUseRecord($event)" />
+              <p class="book-modal__hint">Su ficha se registra cuando venga, desde esta cita.</p>
+              <!-- CLI-264: el que llega sin cita y se atiende ya puede registrarse de una vez -->
+              <button
+                type="button"
+                class="book-modal__new-patient"
+                [disabled]="crossesMidnight() || overlapsNext() || !durationValid()"
+                (click)="onNewPatient()"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true">person_add</span>
+                Registrar su ficha completa ahora
+              </button>
+            </div>
+          }
         }
 
         <div class="book-modal__field">

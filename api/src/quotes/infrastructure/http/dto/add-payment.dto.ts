@@ -1,26 +1,9 @@
-import {
-  ArrayMaxSize,
-  ArrayNotEmpty,
-  IsArray,
-  IsIn,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-} from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaymentMethod } from '../../../domain/PaymentMethod.js';
+import { ChargeLinesDto } from './charge-lines.dto.js';
 
-export class AddPaymentDto {
-  /**
-   * CLI-261: los tratamientos (claves de línea del presupuesto) que se pagan,
-   * cada uno por su saldo completo; el monto sale de ahí, no se escribe.
-   */
-  @IsArray()
-  @ArrayNotEmpty({ message: 'Elige al menos un tratamiento' })
-  @ArrayMaxSize(100)
-  @IsUUID('all', { each: true })
-  lineKeys!: string[];
-
+/** Un pago en efectivo: qué tratamientos cubre y cuánto de cada uno. */
+export class AddPaymentDto extends ChargeLinesDto {
   /**
    * Solo efectivo por esta vía (CLI-159): el QR BANECO se registra solo al
    * verificarlo contra el banco (POST /finances/qr-charges/:id/verify), nunca

@@ -10,6 +10,7 @@ import {
   LATE_PAYMENT_WITHOUT_SLOT_NOTE,
   LatePaymentRecord,
 } from '../../domain/BookingConfirmationRepository.js';
+import { AppointmentSource } from '../../../appointments/domain/Appointment.js';
 import { attachWebConsultation } from './web-consultation-writes.js';
 
 const ACTIVE = ['held', 'confirmed'];
@@ -60,7 +61,7 @@ export class PrismaBookingConfirmationRepository implements IBookingConfirmation
 
       // La cita vuelve a confirmada solo si nada ocupó su lugar mientras
       // figuraba vencida: ni otra cita del doctor a esa hora ni otra reserva
-      // activa con el mismo teléfono (los dos índices únicos de held/confirmed).
+      // web activa con el mismo teléfono (los dos índices únicos de held/confirmed).
       const appointment = await tx.appointments.findUniqueOrThrow({
         where: { id: data.appointmentId },
         select: { doctor_id: true, appointment_datetime: true },
@@ -74,7 +75,10 @@ export class PrismaBookingConfirmationRepository implements IBookingConfirmation
               doctor_id: appointment.doctor_id,
               appointment_datetime: appointment.appointment_datetime,
             },
-            { guest_phone: data.guestPhone },
+            {
+              guest_phone: data.guestPhone,
+              source: { not: AppointmentSource.DOCTOR },
+            },
           ],
         },
         select: { id: true },

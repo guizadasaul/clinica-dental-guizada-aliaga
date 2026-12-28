@@ -53,6 +53,9 @@
         @if (appt.status === 'no_show') {
           <span class="agenda-slot__badge">No asistió</span>
         }
+        @if (!appt.patientId) {
+          <span class="agenda-slot__badge agenda-slot__badge--no-record">Sin ficha</span>
+        }
         @if (appt.treatmentName) {
           <span class="agenda-slot__treatment">· {{ appt.treatmentName }}</span>
         }
@@ -144,6 +147,7 @@
       (reschedule)="onStartReschedule($event)"
       (cancelled)="onCancelled($event)"
       (attendanceChanged)="onAttendanceChanged($event)"
+      (linked)="onLinked($event)"
       (closed)="onDetailClosed()"
     />
   }
@@ -187,10 +191,11 @@
       (done)="onTreatmentDone()"
       (cancelled)="onTreatmentClosed()"
     />
-  } @else if (walkInDraft()) {
+  } @else if (walkInDraft(); as draft) {
     <!-- CLI-264: ficha completa del paciente nuevo; al terminar queda su cita en el horario elegido -->
     <app-patient-wizard
       [startStep]="1"
+      [prefill]="draft.prefill"
       backLabel="Volver a la agenda"
       finishLabel="Ver su cita en la agenda"
       (wizardComplete)="onWalkInRegistered($event)"
@@ -230,23 +235,31 @@
 
     <!-- CLI-248: en el celular se ve un día a la vez; la semana queda en esta tira. -->
     @if (dayView()) {
-      <div class="agenda-strip" role="tablist" aria-label="Días de la semana">
-        @for (d of dayStrip(); track d.date) {
-          <button
-            type="button"
-            role="tab"
-            class="agenda-strip__day"
-            [class.agenda-strip__day--today]="d.isToday"
-            [class.agenda-strip__day--selected]="d.isSelected"
-            [attr.aria-selected]="d.isSelected"
-            [attr.aria-label]="d.weekday + ' ' + d.dayNum + (d.hasAppointments ? ', con citas' : '')"
-            (click)="onSelectDay(d.date)"
-          >
-            <span class="agenda-strip__weekday">{{ d.weekday }}</span>
-            <span class="agenda-strip__num">{{ d.dayNum }}</span>
-            <span class="agenda-strip__dot" [class.agenda-strip__dot--on]="d.hasAppointments" aria-hidden="true"></span>
-          </button>
-        }
+      <div
+        class="agenda-strip-wrap"
+        appSwipeNav
+        [swipeContent]="strip"
+        (swipePrevious)="onSwipeWeek(-1)"
+        (swipeNext)="onSwipeWeek(1)"
+      >
+        <div #strip class="agenda-strip" role="tablist" aria-label="Días de la semana">
+          @for (d of dayStrip(); track d.date) {
+            <button
+              type="button"
+              role="tab"
+              class="agenda-strip__day"
+              [class.agenda-strip__day--today]="d.isToday"
+              [class.agenda-strip__day--selected]="d.isSelected"
+              [attr.aria-selected]="d.isSelected"
+              [attr.aria-label]="d.weekday + ' ' + d.dayNum + (d.hasAppointments ? ', con citas' : '')"
+              (click)="onSelectDay(d.date)"
+            >
+              <span class="agenda-strip__weekday">{{ d.weekday }}</span>
+              <span class="agenda-strip__num">{{ d.dayNum }}</span>
+              <span class="agenda-strip__dot" [class.agenda-strip__dot--on]="d.hasAppointments" aria-hidden="true"></span>
+            </button>
+          }
+        </div>
       </div>
     }
 
@@ -286,7 +299,13 @@
     @if (loading()) {
       <p class="agenda__hint">Cargando agenda...</p>
     } @else if (dayView()) {
-      <div class="agenda-grid-wrap">
+      <div
+        class="agenda-grid-wrap"
+        appSwipeNav
+        [swipeContent]="grid"
+        (swipePrevious)="onPrevPage()"
+        (swipeNext)="onNextPage()"
+      >
         <div #grid class="agenda-grid agenda-grid--day" [style.gridTemplateColumns]="mobileGridTemplateColumns">
           <div class="agenda-grid__gutter" [style.height.px]="gridHeightPx">
             @for (mark of hourMarks; track mark.offset) {

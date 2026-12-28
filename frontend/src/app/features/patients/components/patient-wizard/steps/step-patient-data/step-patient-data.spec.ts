@@ -577,4 +577,36 @@ describe('StepPatientDataComponent', () => {
     expect(emitted).toHaveLength(1);
     expect(emitted[0].phone).toBeNull();
   });
+
+  describe('lo que se anotó al darle hora', () => {
+    const prefill = {
+      firstName: 'Lucía',
+      lastNamePaternal: 'Vargas',
+      phone: '+59170012345',
+      emergencyContactPhone: '',
+    };
+
+    it('empieza con su nombre, su apellido y su teléfono, y se puede corregir', async () => {
+      const fixture = setup();
+      fixture.componentRef.setInput('prefill', prefill);
+      await settle(fixture);
+
+      expect(el<HTMLInputElement>(fixture, FIRST_NAME).value).toBe('Lucía');
+      expect(el<HTMLInputElement>(fixture, LAST_NAME_PATERNAL).value).toBe('Vargas');
+      expect(elAll<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUTS).map((i) => i.value)).toEqual(['70012345', '']);
+
+      type(el(fixture, FIRST_NAME), 'Lucía Belén');
+      fixture.componentRef.setInput('prefill', { ...prefill });
+      await settle(fixture);
+      expect(el<HTMLInputElement>(fixture, FIRST_NAME).value).toBe('Lucía Belén');
+    });
+
+    it('un teléfono de otro paciente va como contacto de emergencia', async () => {
+      const fixture = setup();
+      fixture.componentRef.setInput('prefill', { ...prefill, phone: '', emergencyContactPhone: '+59170012345' });
+      await settle(fixture);
+
+      expect(elAll<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUTS).map((i) => i.value)).toEqual(['', '70012345']);
+    });
+  });
 });

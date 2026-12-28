@@ -20,8 +20,18 @@ function quote(covered: { lineKey: string; amount: number }[], amount: number) {
     id: 'quote-1',
     patientId: 'patient-1',
     lines: [
-      { key: 'group-1', treatmentName: 'Resina', toothNumbers: [14, 15] },
-      { key: 'item-1', treatmentName: 'Limpieza', toothNumbers: [] },
+      {
+        key: 'group-1',
+        treatmentName: 'Resina',
+        toothNumbers: [14, 15],
+        pending: 0,
+      },
+      {
+        key: 'item-1',
+        treatmentName: 'Limpieza',
+        toothNumbers: [],
+        pending: 120,
+      },
     ],
     payments: [
       {
@@ -68,8 +78,18 @@ describe('buildReceipt', () => {
       paymentMethod: 'cash',
       notes: null,
       lines: [
-        { treatmentName: 'Resina', toothNumbers: [14, 15], amount: 250 },
-        { treatmentName: 'Limpieza', toothNumbers: [], amount: 180 },
+        {
+          treatmentName: 'Resina',
+          toothNumbers: [14, 15],
+          amount: 250,
+          pendingAfter: 0,
+        },
+        {
+          treatmentName: 'Limpieza',
+          toothNumbers: [],
+          amount: 180,
+          pendingAfter: 120,
+        },
       ],
       balanceAfter: 120,
       collectedByName: 'Dr. Ariel Guizada',
@@ -85,9 +105,30 @@ describe('buildReceipt', () => {
     );
 
     expect(lines).toEqual([
-      { treatmentName: 'Limpieza', toothNumbers: [], amount: 180.1 },
-      { treatmentName: UNASSIGNED_LINE_NAME, toothNumbers: [], amount: 20.2 },
+      {
+        treatmentName: 'Limpieza',
+        toothNumbers: [],
+        amount: 180.1,
+        pendingAfter: 120,
+      },
+      {
+        treatmentName: UNASSIGNED_LINE_NAME,
+        toothNumbers: [],
+        amount: 20.2,
+        pendingAfter: null,
+      },
     ]);
+  });
+
+  it('un pago anterior a los recibos no dice qué quedaba debiendo de cada tratamiento', () => {
+    const { lines } = buildReceipt(
+      quote([{ lineKey: 'item-1', amount: 180 }], 180),
+      'pay-1',
+      PATIENT,
+      { balanceAfter: null, collectedByName: null },
+    );
+
+    expect(lines[0].pendingAfter).toBeNull();
   });
 
   it('sin apellido materno ni documento, el recibo no los inventa', () => {

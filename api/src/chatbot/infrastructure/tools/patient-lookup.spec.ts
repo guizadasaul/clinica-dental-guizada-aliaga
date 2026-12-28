@@ -247,8 +247,8 @@ describe('buscador de pacientes del asistente', () => {
       });
     });
 
-    it('en toda la clínica, sugiere revisar el nombre o registrarlo', () => {
-      expect(patientNotFound('clinic').note).toContain('se registra');
+    it('en toda la clínica, sugiere revisar el nombre o darle hora desde la Agenda', () => {
+      expect(patientNotFound('clinic').note).toContain('Agenda del panel');
     });
   });
 

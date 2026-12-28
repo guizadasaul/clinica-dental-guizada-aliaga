@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import type { Observable } from 'rxjs';
+import type { ChargeLineRequest } from '../../quotes/models/quote.request';
 import { environment } from '../../../../environments/environment';
 import type {
   PatientBalance,
@@ -26,9 +27,9 @@ export class FinancesService {
     return this.http.get<PatientFinanceDetail>(`${this.base}/patients/${patientId}`);
   }
 
-  /** CLI-261: QR por el saldo completo de los tratamientos elegidos. */
-  createQrCharge(quoteId: string, lineKeys: string[]): Observable<QrCharge> {
-    return this.http.post<QrCharge>(`${this.base}/quotes/${quoteId}/qr-charges`, { lineKeys });
+  /** CLI-261: QR por los tratamientos elegidos, enteros o en parte. */
+  createQrCharge(quoteId: string, lines: ChargeLineRequest[]): Observable<QrCharge> {
+    return this.http.post<QrCharge>(`${this.base}/quotes/${quoteId}/qr-charges`, { lines });
   }
 
   /** Consulta a BANECO una sola vez — el botón "Verificar pago", sin polling. */

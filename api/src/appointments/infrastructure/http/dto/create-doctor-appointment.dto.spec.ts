@@ -32,6 +32,47 @@ describe('CreateDoctorAppointmentDto (CLI-148)', () => {
     ).resolves.toEqual(['appointmentDatetime', 'patientId']);
   });
 
+  describe('para alguien que todavía no tiene ficha', () => {
+    const guest = {
+      firstName: 'Lucía',
+      lastNamePaternal: 'Vargas',
+      phone: '+59170012345',
+    };
+    const appointmentDatetime = '2026-10-05T09:00:00-04:00';
+
+    it('acepta nombre, apellido y teléfono en vez del paciente', async () => {
+      await expect(
+        invalidFields({ guest, appointmentDatetime }),
+      ).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['sin teléfono', { ...guest, phone: undefined }],
+      ['con un teléfono que no existe', { ...guest, phone: '70012345' }],
+      ['sin apellido', { ...guest, lastNamePaternal: undefined }],
+      ['con números en el nombre', { ...guest, firstName: 'Lucía 2' }],
+      ['con otros campos', { ...guest, email: 'a@b.com' }],
+      ['una lista', []],
+      ['un texto', 'Lucía Vargas'],
+    ])('rechaza a la persona %s', async (_, value) => {
+      await expect(
+        invalidFields({ guest: value, appointmentDatetime }),
+      ).resolves.toEqual(['guest']);
+    });
+
+    it('tiene que venir uno de los dos, nunca ambos', async () => {
+      await expect(invalidFields({ appointmentDatetime })).resolves.toEqual([
+        'patientId',
+      ]);
+      await expect(
+        invalidFields({ guest: null, appointmentDatetime }),
+      ).resolves.toEqual(['patientId']);
+      await expect(
+        invalidFields({ guest, patientId: PATIENT_ID, appointmentDatetime }),
+      ).resolves.toEqual(['guest']);
+    });
+  });
+
   // CLI-194: duración libre, de 5 en 5, de 5 minutos a 8 horas.
   it.each([5, 15, 45, 75, 90, 270, 480])(
     'acepta una duración de %i minutos',

@@ -2,7 +2,13 @@
 export interface ReceiptLine {
   treatmentName: string;
   toothNumbers: number[];
+  /** Lo que se pagó de este tratamiento. */
   amount: number;
+  /**
+   * Lo que quedaba debiendo de este tratamiento después del pago; null si no
+   * se sabe (pagos anteriores a los recibos, y recibos de antes de este dato).
+   */
+  pendingAfter: number | null;
 }
 
 /**

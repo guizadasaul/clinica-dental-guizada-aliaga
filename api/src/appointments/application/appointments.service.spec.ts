@@ -64,6 +64,7 @@ const mockRepo = {
   findForAgenda: jest.fn(),
   findForPatient: jest.fn(),
   createByDoctor: jest.fn(),
+  linkPatient: jest.fn(),
   findForDoctor: jest.fn(),
   reschedule: jest.fn(),
   cancel: jest.fn(),
@@ -890,6 +891,7 @@ describe('AppointmentsService', () => {
       expect(mockRepo.createByDoctor).toHaveBeenCalledWith({
         doctorId: DOCTOR_ID,
         patientId: PATIENT_ID,
+        guest: null,
         treatmentId: null,
         appointmentDatetime: new Date(VALID_SLOT_ISO),
         durationMinutes: 30,
@@ -1058,6 +1060,23 @@ describe('AppointmentsService', () => {
       );
     });
 
+    it('da hora a alguien sin ficha, solo con su nombre y su teléfono', async () => {
+      const guest = {
+        firstName: 'Lucía',
+        lastNamePaternal: 'Vargas',
+        phone: '+59170012345',
+      };
+
+      await service.createByDoctor(DOCTOR_ID, {
+        guest,
+        appointmentDatetime: VALID_SLOT_ISO,
+      });
+
+      expect(mockRepo.createByDoctor).toHaveBeenCalledWith(
+        expect.objectContaining({ patientId: null, guest }),
+      );
+    });
+
     it('busca choques solo en la agenda de ese doctor', async () => {
       await service.createByDoctor(DOCTOR_ID, {
         patientId: PATIENT_ID,
@@ -1160,6 +1179,70 @@ describe('AppointmentsService', () => {
     });
   });
   // CLI-149
+  describe('citas sin ficha: findOwnAppointment y linkPatient', () => {
+    const APPT_ID = 'appt-guest';
+    const guestAppointment = { id: APPT_ID, patientId: null };
+    const linked = { id: APPT_ID, patientId: 'patient-1' };
+
+    it('findOwnAppointment devuelve la cita propia, y 404 si es de otro doctor', async () => {
+      mockRepo.findForDoctor.mockResolvedValueOnce(guestAppointment);
+      await expect(
+        service.findOwnAppointment(DOCTOR_ID, APPT_ID),
+      ).resolves.toBe(guestAppointment);
+      expect(mockRepo.findForDoctor).toHaveBeenCalledWith(APPT_ID, DOCTOR_ID);
+
+      mockRepo.findForDoctor.mockResolvedValueOnce(null);
+      await expect(
+        service.findOwnAppointment(DOCTOR_ID, APPT_ID),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('une la cita a la ficha', async () => {
+      mockRepo.findForDoctor.mockResolvedValue(guestAppointment);
+      mockRepo.linkPatient.mockResolvedValue(linked);
+
+      await expect(
+        service.linkPatient(DOCTOR_ID, APPT_ID, 'patient-1'),
+      ).resolves.toBe(linked);
+      expect(mockRepo.linkPatient).toHaveBeenCalledWith(
+        APPT_ID,
+        DOCTOR_ID,
+        'patient-1',
+      );
+    });
+
+    it('repetirlo con el mismo paciente no hace nada', async () => {
+      mockRepo.findForDoctor.mockResolvedValue(linked);
+
+      await expect(
+        service.linkPatient(DOCTOR_ID, APPT_ID, 'patient-1'),
+      ).resolves.toBe(linked);
+      expect(mockRepo.linkPatient).not.toHaveBeenCalled();
+    });
+
+    it('409 si la cita ya era de otro paciente o se canceló', async () => {
+      mockRepo.findForDoctor.mockResolvedValue(linked);
+      mockRepo.linkPatient.mockResolvedValue(null);
+
+      await expect(
+        service.linkPatient(DOCTOR_ID, APPT_ID, 'patient-2'),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('404 si el paciente no existe; cualquier otro error pasa tal cual', async () => {
+      mockRepo.findForDoctor.mockResolvedValue(guestAppointment);
+      mockRepo.linkPatient.mockRejectedValueOnce(new PatientNotFoundError());
+      await expect(
+        service.linkPatient(DOCTOR_ID, APPT_ID, 'patient-x'),
+      ).rejects.toThrow(NotFoundException);
+
+      mockRepo.linkPatient.mockRejectedValueOnce(new Error('se cayó la base'));
+      await expect(
+        service.linkPatient(DOCTOR_ID, APPT_ID, 'patient-1'),
+      ).rejects.toThrow('se cayó la base');
+    });
+  });
+
   describe('rescheduleByDoctor', () => {
     const APPT_ID = 'appt-moving';
     const confirmed = {

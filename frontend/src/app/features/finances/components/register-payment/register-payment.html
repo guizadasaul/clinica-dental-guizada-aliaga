@@ -62,24 +62,64 @@
       <fieldset class="rp__lines">
         <legend class="rp__label">Tratamientos a pagar</legend>
         @if (payable().length > 1) {
-          <label class="rp__line rp__line--all">
-            <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
-            <span class="rp__line-name">Todos</span>
-          </label>
+          <div class="rp__line rp__line--all">
+            <label class="rp__pick rp__pick--whole">
+              <input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" />
+              <span class="rp__line-name">Todos</span>
+            </label>
+          </div>
         }
-        @for (l of payable(); track l.key) {
-          <label class="rp__line">
-            <input type="checkbox" [checked]="selected().has(l.key)" (change)="toggleLine(l.key)" />
-            <span class="rp__line-name">
-              {{ l.treatmentName }}
-              @if (l.toothNumbers.length > 0) {
-                <small class="rp__line-teeth">· pieza{{ l.toothNumbers.length === 1 ? '' : 's' }} {{ l.toothNumbers.join(', ') }}</small>
+        @for (row of rows(); track row.line.key) {
+          @let l = row.line;
+          <div class="rp__line">
+            <label class="rp__pick" [class.rp__pick--whole]="!row.checked">
+              <input type="checkbox" [checked]="row.checked" (change)="toggleLine(l.key)" />
+              <span class="rp__line-name">
+                {{ l.treatmentName }}
+                @if (l.toothNumbers.length > 0) {
+                  <small class="rp__line-teeth">· pieza{{ l.toothNumbers.length === 1 ? '' : 's' }} {{ l.toothNumbers.join(', ') }}</small>
+                }
+              </span>
+              @if (!row.checked) {
+                <span class="rp__line-amount">Bs. {{ l.pending | number: '1.2-2' }}</span>
               }
-            </span>
-            <span class="rp__line-amount">Bs. {{ l.pending | number: '1.2-2' }}</span>
-          </label>
+            </label>
+            @if (row.checked) {
+              @let noteId = 'rp-note-' + l.key;
+              <div class="rp__amount" [class.rp__amount--invalid]="row.error">
+                <span aria-hidden="true">Bs.</span>
+                <input
+                  #amount
+                  class="rp__amount-input"
+                  type="text"
+                  inputmode="decimal"
+                  maxlength="14"
+                  autocomplete="off"
+                  [id]="'rp-amount-' + l.key"
+                  [value]="row.text"
+                  [readOnly]="busy()"
+                  (focus)="amount.select()"
+                  (input)="writeAmount(l.key, amount.value)"
+                  (blur)="leaveAmount(l.key, amount)"
+                  [attr.aria-label]="'Cuánto paga de ' + l.treatmentName + ', en bolivianos'"
+                  [attr.aria-invalid]="row.error ? true : null"
+                  [attr.aria-describedby]="noteId"
+                />
+              </div>
+              <div [id]="noteId" class="rp__line-note" aria-live="polite">
+                @if (row.error) {
+                  <p class="rp__line-error">{{ row.error }}</p>
+                } @else if (row.remaining > 0) {
+                  <p>Queda debiendo Bs. {{ row.remaining | number: '1.2-2' }}</p>
+                }
+              </div>
+            }
+          </div>
         }
       </fieldset>
+      @if (payable().length > 0) {
+        <p class="rp__hint">Si paga solo una parte, cambia el monto del tratamiento.</p>
+      }
       <p class="rp__total">
         Total a cobrar: <strong>Bs. {{ selectedTotal() | number: '1.2-2' }}</strong>
       </p>

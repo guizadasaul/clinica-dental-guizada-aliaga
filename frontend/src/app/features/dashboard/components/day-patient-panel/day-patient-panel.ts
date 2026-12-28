@@ -70,6 +70,7 @@ interface Contact {
 
 /** Lo que decide las acciones: el estado por reloj y lo que se sabe del paciente. */
 interface PanelContext {
+  readonly appointmentId: string;
   readonly state: DayClockState;
   readonly patientId: string | null;
   readonly briefState: PanelLoadState;
@@ -124,9 +125,13 @@ function patientLink(patientId: string, page = ''): DayLink {
   return { route: `${PATIENTS_ROUTE}/${patientId}${page}`, queryParams: null };
 }
 
-function linkOf(kind: ActionKind, patientId: string | null): DayLink | null {
+function linkOf(
+  kind: ActionKind,
+  { appointmentId, patientId }: Pick<PanelContext, 'appointmentId' | 'patientId'>,
+): DayLink | null {
   if (kind === 'record') {
-    return { route: `${PATIENTS_ROUTE}/nuevo`, queryParams: null };
+    // Con la cita: la ficha empieza con su nombre y su teléfono, y la cita queda unida a ella.
+    return { route: `${PATIENTS_ROUTE}/nuevo`, queryParams: { cita: appointmentId } };
   }
   if (patientId === null) {
     return null;
@@ -155,12 +160,8 @@ function hrefOf(kind: ActionKind, contact: Contact): string | null {
 }
 
 /** null si la acción no tiene a dónde ir (por ejemplo, llamar sin un teléfono usable). */
-function toAction(
-  kind: ActionKind,
-  patientId: string | null,
-  contact: Contact,
-): PanelAction | null {
-  const link = linkOf(kind, patientId);
+function toAction(kind: ActionKind, ctx: PanelContext, contact: Contact): PanelAction | null {
+  const link = linkOf(kind, ctx);
   const href = hrefOf(kind, contact);
   if (link === null && href === null) {
     return null;
@@ -378,6 +379,7 @@ export class DayPatientPanelComponent {
     }
     const balanceState = this.balanceState();
     return {
+      appointmentId: appointment.id,
       state: appointment.state,
       patientId: appointment.patientId,
       briefState: this.briefStatus(),
@@ -423,7 +425,7 @@ export class DayPatientPanelComponent {
     if (!ctx || kind === null || kind === 'pending' || kind === 'none') {
       return null;
     }
-    return toAction(kind, ctx.patientId, this.contact());
+    return toAction(kind, ctx, this.contact());
   });
 
   protected readonly secondary = computed<PanelAction[]>(() => {
@@ -435,7 +437,7 @@ export class DayPatientPanelComponent {
     const contact = this.contact();
     return secondaryKinds(ctx)
       .filter((kind) => kind !== main && (kind !== 'charge' || ctx.owes))
-      .map((kind) => toAction(kind, ctx.patientId, contact))
+      .map((kind) => toAction(kind, ctx, contact))
       .filter((action): action is PanelAction => action !== null);
   });
 
@@ -514,7 +516,7 @@ export class DayPatientPanelComponent {
   protected readonly bookAgain = computed(() => {
     const ctx = this.context();
     return ctx?.state === 'attended' && ctx.briefState !== 'missing'
-      ? linkOf('book', ctx.patientId)
+      ? linkOf('book', ctx)
       : null;
   });
 

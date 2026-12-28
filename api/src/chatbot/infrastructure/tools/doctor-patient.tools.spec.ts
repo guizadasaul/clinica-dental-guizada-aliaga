@@ -407,7 +407,7 @@ describe('consultas del doctor sobre un paciente', () => {
 
       expect(result).toEqual({
         error: 'patient_not_found',
-        note: expect.stringContaining('se registra') as unknown,
+        note: expect.stringContaining('Agenda del panel') as unknown,
       });
       expect(appointmentsService.getPatientVisits).not.toHaveBeenCalled();
     });

@@ -56,12 +56,18 @@ export function buildReceipt(
     throw new Error(`El pago ${paymentId} no es del presupuesto ${quote.id}`);
   }
 
-  const teeth = new Map(quote.lines.map((l) => [l.key, l.toothNumbers]));
-  const lines: ReceiptLine[] = payment.covered.map((c) => ({
-    treatmentName: c.treatmentName,
-    toothNumbers: teeth.get(c.lineKey) ?? [],
-    amount: c.amount,
-  }));
+  const quoteLines = new Map(quote.lines.map((l) => [l.key, l]));
+  // Sin saldo del paciente, el de hoy tampoco es el que quedaba entonces.
+  const knowsPending = extras.balanceAfter !== null;
+  const lines: ReceiptLine[] = payment.covered.map((c) => {
+    const line = quoteLines.get(c.lineKey);
+    return {
+      treatmentName: c.treatmentName,
+      toothNumbers: line?.toothNumbers ?? [],
+      amount: c.amount,
+      pendingAfter: knowsPending ? (line?.pending ?? null) : null,
+    };
+  });
   const unassigned =
     toCents(payment.amount) -
     lines.reduce((sum, l) => sum + toCents(l.amount), 0);
@@ -70,6 +76,7 @@ export function buildReceipt(
       treatmentName: UNASSIGNED_LINE_NAME,
       toothNumbers: [],
       amount: unassigned / 100,
+      pendingAfter: null,
     });
   }
 

@@ -2,7 +2,7 @@ import { paymentMethodLabel } from '../../quotes/utils/quote-lines';
 import { CLINIC_TIME_ZONE } from '../../../shared/utils/clinic-date.util';
 import { CLINIC_CONTACT } from '../../../shared/utils/contact-links.util';
 import { formatAmount, formatBs } from '../../../shared/utils/money.util';
-import type { Receipt } from '../models/receipt.model';
+import type { Receipt, ReceiptLine } from '../models/receipt.model';
 
 /**
  * Una fila del recibo. La pantalla, el papel y el PDF dibujan estas mismas
@@ -42,6 +42,22 @@ function teethDetail(toothNumbers: number[]): string | null {
   return `${toothNumbers.length === 1 ? 'Pieza' : 'Piezas'} ${toothNumbers.join(', ')}`;
 }
 
+/** Lo que se pagó de un tratamiento y, si fue solo una parte, lo que falta. */
+function lineRows(line: ReceiptLine): ReceiptRow[] {
+  const rows: ReceiptRow[] = [
+    {
+      kind: 'item',
+      label: line.treatmentName,
+      detail: teethDetail(line.toothNumbers),
+      value: formatAmount(line.amount),
+    },
+  ];
+  if (line.pendingAfter) {
+    rows.push({ kind: 'pair', label: 'Queda debiendo', value: formatAmount(line.pendingAfter) });
+  }
+  return rows;
+}
+
 export function receiptRows(receipt: Receipt): ReceiptRow[] {
   const rows: ReceiptRow[] = [
     { kind: 'center', text: CLINIC_CONTACT.address },
@@ -57,14 +73,7 @@ export function receiptRows(receipt: Receipt): ReceiptRow[] {
   }
   rows.push(
     { kind: 'rule' },
-    ...receipt.lines.map(
-      (line): ReceiptRow => ({
-        kind: 'item',
-        label: line.treatmentName,
-        detail: teethDetail(line.toothNumbers),
-        value: formatAmount(line.amount),
-      }),
-    ),
+    ...receipt.lines.flatMap(lineRows),
     { kind: 'rule' },
     { kind: 'total', label: 'Total pagado', value: formatBs(receipt.amount) },
   );
@@ -76,7 +85,7 @@ export function receiptRows(receipt: Receipt): ReceiptRow[] {
     });
   }
   if (receipt.balanceAfter !== null) {
-    rows.push({ kind: 'pair', label: 'Saldo pendiente', value: formatBs(receipt.balanceAfter) });
+    rows.push({ kind: 'pair', label: 'Debe en total', value: formatBs(receipt.balanceAfter) });
   }
   if (receipt.collectedByName) {
     rows.push({ kind: 'pair', label: 'Cobrado por', value: receipt.collectedByName });

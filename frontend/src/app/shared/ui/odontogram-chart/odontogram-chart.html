@@ -2,12 +2,41 @@
 
   <!-- CLI-249: en el celular el dibujo no se achica hasta dientes de 16 px; se desliza de costado. -->
   <p class="odontogram-chart__swipe-hint">
-    <span class="material-symbols-outlined" aria-hidden="true">swipe</span>
-    Desliza de costado para ver todos los dientes.
+    <span class="material-symbols-outlined" aria-hidden="true">pinch</span>
+    Desliza para ver todos los dientes. Con dos dedos lo acercas.
   </p>
-  <div class="odontogram-chart__scroll">
+  <fieldset class="odontogram-chart__zoom">
+    <legend class="visually-hidden">Tamaño del odontograma</legend>
+    <button
+      type="button"
+      class="odontogram-chart__zoom-btn"
+      aria-label="Alejar"
+      [disabled]="zoom.atMin()"
+      (click)="zoom.zoomOut()"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+    </button>
+    <button
+      type="button"
+      class="odontogram-chart__zoom-btn"
+      aria-label="Acercar"
+      [disabled]="zoom.atMax()"
+      (click)="zoom.zoomIn()"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">add</span>
+    </button>
+    <button
+      type="button"
+      class="odontogram-chart__zoom-btn odontogram-chart__zoom-btn--fit"
+      [disabled]="zoom.atMin()"
+      (click)="zoom.fit()"
+    >
+      Ver toda la boca
+    </button>
+  </fieldset>
+  <div class="odontogram-chart__scroll" appPinchZoom #zoom="appPinchZoom" [pinchContent]="canvas">
   <!-- Chart: static drawing + interactive overlay (618x554 grid) -->
-  <fieldset class="odontogram-chart__canvas">
+  <fieldset #canvas class="odontogram-chart__canvas">
     <legend class="visually-hidden">Selector de dientes</legend>
     <img class="odontogram-chart__canvas-img" [src]="odontogramUrl" alt="Odontograma" />
     <svg

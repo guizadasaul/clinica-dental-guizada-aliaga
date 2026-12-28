@@ -98,7 +98,9 @@ model appointments {
   guest_first_name         String?      @db.VarChar(100)
   guest_last_name_paternal String?      @db.VarChar(100)
   guest_last_name_maternal String?      @db.VarChar(100)
-  guest_phone              String?      @unique(map: "idx_one_active_appointment_guest_phone", where: raw("((((status)::text = 'held'::text) OR ((status)::text = 'confirmed'::text)) AND (guest_phone IS NOT NULL))")) @db.VarChar(20)
+  /// Una sola reserva web activa por teléfono; las citas que agenda el doctor
+  /// a alguien sin ficha no cuentan (una mamá pide hora para sus dos hijos).
+  guest_phone              String?      @unique(map: "idx_one_active_appointment_guest_phone", where: raw("((((status)::text = 'held'::text) OR ((status)::text = 'confirmed'::text)) AND (guest_phone IS NOT NULL) AND ((source)::text <> 'doctor'::text))")) @db.VarChar(20)
   guest_email              String?      @db.VarChar(255)
   baneco_qr_id             String?      @unique @db.VarChar(50)
   baneco_transaction_id    String?      @unique @db.VarChar(50)
@@ -490,7 +492,9 @@ model receipts {
   amount            Decimal  @db.Decimal(10, 2)
   payment_method    String?  @db.VarChar(50)
   notes             String?
-  /// [{ treatmentName, toothNumbers, amount }]: suman exactamente `amount`.
+  /// [{ treatmentName, toothNumbers, amount, pendingAfter }]: los `amount` suman
+  /// exactamente el del recibo; `pendingAfter` es lo que quedaba debiendo de ese
+  /// tratamiento (null o ausente si no se sabe).
   lines             Json
   /// Lo que el paciente quedaba debiendo; NULL si no se sabe (pagos anteriores a los recibos).
   balance_after     Decimal? @db.Decimal(10, 2)
@@ -517,7 +521,7 @@ model receipt_numbering {
 }
 
 /// CLI-261: qué tratamientos (fila suelta o grupo multi-diente) cubre un pago
-/// en efectivo que registró el doctor, cada uno por su saldo completo. Igual
+/// en efectivo que registró el doctor, enteros o solo una parte. Igual
 /// que quote_qr_charge_lines para el QR: el pago queda asignado a estas líneas
 /// en vez de repartirse en orden.
 model payment_lines {

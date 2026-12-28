@@ -6,6 +6,7 @@ import { signal } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, throwError, type Observable } from 'rxjs';
 import { DoctorAgendaComponent } from './doctor-agenda';
+import type { NewPatientSlot } from '../book-appointment-dialog/book-appointment-dialog';
 import { AppointmentsService } from '../../services/appointments.service';
 import type {
   AppointmentAgendaItem,
@@ -598,7 +599,7 @@ describe('DoctorAgendaComponent', () => {
         cellsFor: (date: string) => { minutes: number; bookable: boolean; walkIn: boolean }[];
         onBookSlot: (date: string, cell: { minutes: number; bookable: boolean; walkIn: boolean }) => void;
         bookingWalkIn: () => boolean;
-        onNewPatient: (choice: { minutes: number; durationMinutes: number }) => void;
+        onNewPatient: (choice: NewPatientSlot) => void;
         walkInDraft: () => unknown;
         onWalkInRegistered: (patientId: string | null) => Promise<void>;
         detailAppointment: () => AppointmentAgendaItem | null;
@@ -607,6 +608,7 @@ describe('DoctorAgendaComponent', () => {
         fixture.componentInstance as unknown as WalkIn;
       // Miércoles 07/10/2026, 15:00 en La Paz. Solo se fija Date.
       const TODAY = '2026-10-07';
+      const PREFILL = { firstName: 'Lucía', lastNamePaternal: 'Vargas', phone: '', emergencyContactPhone: '' };
       function atWednesday3pm(): void {
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(new Date(`${TODAY}T15:00:00-04:00`));
@@ -639,9 +641,11 @@ describe('DoctorAgendaComponent', () => {
         appointmentsService.createByDoctor.mockReturnValue(of(created));
         const nine = walk(fixture).cellsFor(TODAY).find((c) => c.minutes === 9 * 60)!;
         walk(fixture).onBookSlot(TODAY, nine);
-        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 45 });
+        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 45, prefill: PREFILL });
         await settle(fixture);
-        expect((fixture.nativeElement as HTMLElement).querySelector('app-patient-wizard')).not.toBeNull();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector('app-patient-wizard')).not.toBeNull();
+        expect(root.querySelector<HTMLInputElement>('#firstName')!.value).toBe('Lucía');
 
         await walk(fixture).onWalkInRegistered('nuevo');
 
@@ -660,7 +664,7 @@ describe('DoctorAgendaComponent', () => {
         const { fixture, appointmentsService } = setup([]);
         await settle(fixture);
         walk(fixture).onBookSlot(TODAY, walk(fixture).cellsFor(TODAY).find((c) => c.minutes === 9 * 60)!);
-        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 30 });
+        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 30, prefill: PREFILL });
 
         await walk(fixture).onWalkInRegistered(null);
 
@@ -941,6 +945,24 @@ describe('DoctorAgendaComponent', () => {
   });
 
   // CLI-208
+  it('una cita sin ficha lleva su marca; al unirla a un paciente la pierde y la hoja sigue abierta', async () => {
+    const guest = fakeAppointment({ patientId: null, patientFirstName: null, guestFirstName: 'Lucía', source: 'doctor' });
+    const { fixture } = setup([guest]);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.agenda-slot')!.textContent).toContain('Sin ficha');
+
+    const component = fixture.componentInstance as unknown as {
+      onLinked: (a: AppointmentAgendaItem) => void;
+      detailAppointment: () => AppointmentAgendaItem | null;
+    };
+    component.onLinked({ ...guest, patientId: 'p-2', patientFirstName: 'Lucía' });
+    fixture.detectChanges();
+
+    expect(root.querySelector('.agenda-slot')!.textContent).not.toContain('Sin ficha');
+    expect(component.detailAppointment()?.patientId).toBe('p-2');
+  });
+
   describe('"No asistió"', () => {
     it('pide también las "No asistió" y las dibuja atenuadas con su etiqueta', async () => {
       const noShow = fakeAppointment({ id: 'appt-ns', status: 'no_show' });
@@ -1171,6 +1193,46 @@ describe('DoctorAgendaComponent', () => {
       expect(el(fixture, '.agenda__nav-today')).toBeNull();
     });
 
+    describe('deslizar con el dedo', () => {
+      /** Desliza de costado sobre `selector`, rápido: `dx` px, hacia la izquierda si es negativo. */
+      async function swipe(fixture: ComponentFixture<DoctorAgendaComponent>, selector: string, dx: number) {
+        const target = el<HTMLElement>(fixture, selector)!;
+        const fire = (type: string, clientX: number) =>
+          target.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'touch', clientX, clientY: 300 }),
+          );
+        fire('pointerdown', 200);
+        fire('pointermove', 200 + dx / 2);
+        fire('pointermove', 200 + dx);
+        fire('pointerup', 200 + dx);
+        await settle(fixture);
+      }
+      const focusDate = (fixture: ComponentFixture<DoctorAgendaComponent>) =>
+        (fixture.componentInstance as unknown as { focusDate: () => string }).focusDate();
+
+      it('sobre las horas pasa al día siguiente o al anterior, sin abrir la cita de abajo', async () => {
+        const { fixture } = setup([fakeAppointment()], [], [], true);
+        await settle(fixture);
+
+        await swipe(fixture, '.agenda-slot', -150);
+        expect(focusDate(fixture)).toBe(laPazDate(1));
+        expect(el(fixture, 'app-appointment-detail-dialog')).toBeNull();
+        await swipe(fixture, '.agenda-grid--day', 150);
+        expect(focusDate(fixture)).toBe(laPazDate());
+      });
+
+      it('sobre la tira de días pasa de semana, en el mismo día de la semana', async () => {
+        const { fixture } = setup([fakeAppointment()], [], [], true);
+        await settle(fixture);
+
+        await swipe(fixture, '.agenda-strip__day', -150);
+        expect(focusDate(fixture)).toBe(laPazDate(7));
+        await swipe(fixture, '.agenda-strip__day', 150);
+        await swipe(fixture, '.agenda-strip__day', 150);
+        expect(focusDate(fixture)).toBe(laPazDate(-7));
+      });
+    });
+
     it('en escritorio sigue la semana completa, sin la tira de días', async () => {
       const { fixture } = setup([fakeAppointment()]);
       await settle(fixture);
@@ -1328,6 +1390,21 @@ describe('DoctorAgendaComponent', () => {
       await settle(fixture);
 
       expect(appointmentsService.getAgenda).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-03-16' }));
+    });
+
+    it('?cita= abre esa cita cuando carga la agenda, sin borrarla antes de la dirección; al cerrarla, sale', async () => {
+      const { fixture, navigate } = withUrl({ cita: 'appt-1' }, { appointments: [fakeAppointment({ id: 'appt-1' })] });
+      const component = fixture.componentInstance as unknown as {
+        detailAppointment: { (): AppointmentAgendaItem | null; set: (a: null) => void };
+      };
+      await settle(fixture);
+
+      expect(component.detailAppointment()?.id).toBe('appt-1');
+      expect(navigate).not.toHaveBeenCalled();
+
+      component.detailAppointment.set(null);
+      await settle(fixture);
+      expect(lastQuery(navigate)).toEqual({ cita: null });
     });
 
     it('un ?dia= mal escrito, o el del día que ya se ve, no recarga nada', async () => {

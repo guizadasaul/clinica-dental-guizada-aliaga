@@ -3,6 +3,8 @@ export interface ReceiptLine {
   treatmentName: string;
   toothNumbers: number[];
   amount: number;
+  /** Lo que quedaba debiendo de este tratamiento; null si no se sabe. */
+  pendingAfter: number | null;
 }
 
 /** La copia fija del recibo de un pago: no cambia aunque después cambien los datos. */

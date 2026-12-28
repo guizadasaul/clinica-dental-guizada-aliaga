@@ -645,7 +645,7 @@ describe('DayPatientPanelComponent', () => {
         'Todavía no tiene ficha en la clínica.',
       );
       expect(clean(primary(root)?.textContent)).toContain('Registrar ficha');
-      expect(primary(root)?.getAttribute('href')).toBe('/dashboard/pacientes/nuevo');
+      expect(primary(root)?.getAttribute('href')).toBe('/dashboard/pacientes/nuevo?cita=cita-1');
       expect(labels(secondary(root))).toEqual(['Llamar', 'WhatsApp']);
       // Un número de 8 dígitos sin código de país es de Bolivia.
       expect(secondary(root)[0].getAttribute('href')).toBe('tel:+59170012345');

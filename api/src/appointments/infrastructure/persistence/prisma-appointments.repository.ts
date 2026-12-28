@@ -38,6 +38,16 @@ const AGENDA_INCLUDE = {
   cancelled_by_user: { select: { display_name: true } },
 } satisfies Prisma.appointmentsInclude;
 
+/**
+ * Estados en los que una cita sin ficha se puede unir a un paciente. Una
+ * reserva web sin pagar (`held`) no: su ficha se crea al confirmarse el pago.
+ */
+const LINKABLE: string[] = [
+  AppointmentStatus.CONFIRMED,
+  AppointmentStatus.ATTENDED,
+  AppointmentStatus.NO_SHOW,
+];
+
 @Injectable()
 export class PrismaAppointmentsRepository implements IAppointmentRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -183,18 +193,17 @@ export class PrismaAppointmentsRepository implements IAppointmentRepository {
   async createByDoctor(
     data: CreateByDoctorData,
   ): Promise<AppointmentWithPatient> {
-    const patient = await this.prisma.patients.findUnique({
-      where: { id: data.patientId },
-      select: { id: true },
-    });
-    if (!patient) {
-      throw new PatientNotFoundError();
+    if (data.patientId) {
+      await this.assertPatientExists(data.patientId);
     }
     try {
       const record = await this.prisma.appointments.create({
         data: {
           doctor_id: data.doctorId,
           patient_id: data.patientId,
+          guest_first_name: data.guest?.firstName,
+          guest_last_name_paternal: data.guest?.lastNamePaternal,
+          guest_phone: data.guest?.phone,
           treatment_id: data.treatmentId,
           appointment_datetime: data.appointmentDatetime,
           duration_minutes: data.durationMinutes,
@@ -225,6 +234,37 @@ export class PrismaAppointmentsRepository implements IAppointmentRepository {
       include: AGENDA_INCLUDE,
     });
     return record ? AppointmentMapper.toDomainWithPatient(record) : null;
+  }
+
+  private async assertPatientExists(patientId: string): Promise<void> {
+    // Una ficha eliminada (CLI-184) es como si no existiera.
+    const patient = await this.prisma.patients.findUnique({
+      where: { id: patientId, deleted_at: null },
+      select: { id: true },
+    });
+    if (!patient) {
+      throw new PatientNotFoundError();
+    }
+  }
+
+  async linkPatient(
+    id: string,
+    doctorId: string,
+    patientId: string,
+  ): Promise<AppointmentWithPatient | null> {
+    await this.assertPatientExists(patientId);
+    // Los datos del invitado quedan en la cita, como en una reserva web: son
+    // los que dio al pedir la hora. Lo que se muestra pasa a salir de la ficha.
+    const { count } = await this.prisma.appointments.updateMany({
+      where: {
+        id,
+        doctor_id: doctorId,
+        patient_id: null,
+        status: { in: LINKABLE },
+      },
+      data: { patient_id: patientId },
+    });
+    return count === 0 ? null : this.findForDoctor(id, doctorId);
   }
 
   async reschedule(

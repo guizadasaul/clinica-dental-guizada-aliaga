@@ -27,6 +27,7 @@ import type {
   PatientFieldOptions,
 } from '../../models/patient.model';
 import { EMPTY_FIELD_OPTIONS } from '../../models/patient.model';
+import type { PatientPrefill } from '../../models/patient-prefill';
 import type { DentalExam, DentalExamVersionSummary } from '../../models/dental-exam.model';
 import type { DiagnosisCategory } from '../../../diagnoses/models/diagnosis.model';
 import type { MedicalCondition } from '../../../medical-conditions/models/medical-condition.model';
@@ -108,6 +109,8 @@ export class PatientWizardComponent implements OnInit {
   /** Paciente ya cargado (viene de patients-list.html, que ya tiene el objeto completo en el
    * template) — permite precargar el paso 1 en vez de abrirlo en blanco sobre una ficha existente. */
   readonly existingPatient = input<Patient | null>(null);
+  /** Paciente nuevo: lo que ya se sabe de la persona (se anotó al darle hora). */
+  readonly prefill = input<PatientPrefill | null>(null);
   /** Paso donde arranca al editar un paciente existente — 4 (examen dental) por defecto. La agenda del doctor pasa 2 para abrir el historial clínico completo. */
   readonly startStep = input(4);
   /**
@@ -123,6 +126,8 @@ export class PatientWizardComponent implements OnInit {
   readonly finishLabel = input('Volver a la lista de pacientes');
   /** Al editar una ficha, su nombre bajo el título. */
   readonly patientName = input<string | null>(null);
+  /** La ficha nueva ya existe (al terminar el paso 3), aunque falte el examen dental: su id. */
+  readonly patientCreated = output<string>();
   /** Al terminar, con el id de la ficha (CLI-264: la agenda le crea la cita). */
   readonly wizardComplete = output<string | null>();
   readonly cancelled = output<void>();
@@ -409,6 +414,7 @@ export class PatientWizardComponent implements OnInit {
       );
       this.patientId.set(patient.id);
       this.pendingPatient = null;
+      this.patientCreated.emit(patient.id);
     }
     const id = this.patientId();
     if (id && this.pendingMedicalHistory) {

@@ -14,8 +14,8 @@ export function fakeReceipt(overrides: Partial<Receipt> = {}): Receipt {
     paymentMethod: 'cash',
     notes: null,
     lines: [
-      { treatmentName: 'Resina compuesta', toothNumbers: [14, 15], amount: 250 },
-      { treatmentName: 'Limpieza dental', toothNumbers: [], amount: 180 },
+      { treatmentName: 'Resina compuesta', toothNumbers: [14, 15], amount: 250, pendingAfter: 0 },
+      { treatmentName: 'Limpieza dental', toothNumbers: [], amount: 180, pendingAfter: 120 },
     ],
     balanceAfter: 120,
     collectedByName: 'Dr. Prueba Uno',

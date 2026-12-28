@@ -305,10 +305,10 @@ function cases(s: ReturnType<typeof services>): Case[] {
     },
     {
       name: 'finanzas: generar QR',
-      call: () => s.finances.createQrCharge('q1', ['line-1']),
+      call: () => s.finances.createQrCharge('q1', [{ key: 'line-1', amount: 50 }]),
       method: 'POST',
       url: `${API}/finances/quotes/q1/qr-charges`,
-      body: { lineKeys: ['line-1'] },
+      body: { lines: [{ key: 'line-1', amount: 50 }] },
     },
     {
       name: 'finanzas: verificar QR',
@@ -390,6 +390,19 @@ function cases(s: ReturnType<typeof services>): Case[] {
       method: 'POST',
       url: `${API}/appointments/doctor`,
       body,
+    },
+    {
+      name: 'agenda: una cita propia',
+      call: () => s.appointments.getOwn('appt-1'),
+      method: 'GET',
+      url: `${API}/appointments/doctor/appt-1`,
+    },
+    {
+      name: 'agenda: unir una cita sin ficha a su paciente',
+      call: () => s.appointments.linkPatient('appt-1', 'p-1'),
+      method: 'POST',
+      url: `${API}/appointments/doctor/appt-1/patient`,
+      body: { patientId: 'p-1' },
     },
     {
       name: 'agenda: reprogramar una cita propia (CLI-149)',

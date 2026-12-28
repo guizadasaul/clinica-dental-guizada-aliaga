@@ -1,4 +1,5 @@
 import { Component, ChangeDetectionStrategy, computed, input, output } from '@angular/core';
+import { PinchZoomDirective } from '../../directives/pinch-zoom.directive';
 import { ODONTOGRAM_CELLS, type OdontogramCell } from '../../constants/odontogram-cells';
 
 export interface OdontogramLegendItem {
@@ -20,12 +21,14 @@ interface OdontogramLegendGroup {
  * (treatments/register-treatment-odontogram), para que sean visualmente
  * idénticos (CLI-41). Sin conocimiento de dominio: quien lo usa decide qué
  * color pintar por diente y qué dientes están "seleccionados" — este
- * componente solo dibuja y emite clics.
+ * componente solo dibuja y emite clics. En pantallas táctiles se acerca con dos
+ * dedos o con los botones, igual en todos los lugares donde se usa.
  */
 @Component({
   selector: 'app-odontogram-chart',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [PinchZoomDirective],
   templateUrl: './odontogram-chart.html',
   styleUrl: './odontogram-chart.scss',
 })
