@@ -18,10 +18,17 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
     tasks: [
       task(
         'Agendar una cita',
-        'Entra a *Agenda* y busca el día.',
+        'Entra a *Agenda* y busca el día. En el celular también puedes deslizar con el dedo hacia los costados.',
         'Toca un horario libre.',
-        'Elige el paciente. Si es nuevo, toca *Paciente nuevo: registrar su ficha*.',
+        'Elige el paciente.',
         'Revisa la hora y la duración, y toca *Agendar cita*.',
+      ),
+      task(
+        'Dar hora a alguien que todavía no es paciente',
+        'En *Agenda*, toca un horario libre y elige *Paciente nuevo*.',
+        'Escribe su nombre, su apellido y su teléfono, y toca *Agendar cita*.',
+        'Cuando llegue, toca su cita y después *Registrar su ficha*.',
+        'Si resulta que ya era paciente, toca *Ya tiene ficha* y búscalo.',
       ),
       task(
         'Cambiar una cita de horario',
@@ -54,7 +61,7 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
         'Registrar un paciente',
         'Entra a *Pacientes* y toca *Nuevo paciente*.',
         'Completa sus datos, antecedentes e higiene bucal. Avanza con *Siguiente*.',
-        'Marca su diagnóstico en el odontograma y toca *Guardar examen dental*.',
+        'Marca su diagnóstico en el odontograma y toca *Guardar examen dental*. En el celular puedes acercar los dientes con dos dedos.',
       ),
       task(
         'Registrar a un niño',
@@ -99,6 +106,12 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
         'Entra a *Finanzas*, elige el paciente y toca *Cobrar*.',
         'Marca los tratamientos que paga.',
         'Toca *Registrar pago de Bs. … en efectivo*.',
+      ),
+      task(
+        'Cobrar solo una parte',
+        'Entra a *Finanzas*, elige el paciente y toca *Cobrar*.',
+        'Marca el tratamiento y cambia el monto por lo que paga hoy. Abajo dice cuánto queda debiendo.',
+        'Termina el cobro en efectivo o con QR. El recibo dice cuánto pagó y cuánto debe.',
       ),
       task(
         'Cobrar con QR',
