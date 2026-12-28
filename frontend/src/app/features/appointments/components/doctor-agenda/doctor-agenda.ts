@@ -18,7 +18,7 @@ import {
 import { Location, NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { filter, firstValueFrom, forkJoin, map } from 'rxjs';
+import { filter, firstValueFrom, forkJoin, map, type Observable } from 'rxjs';
 import { AppointmentsService } from '../../services/appointments.service';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { FALLBACK_DOCTOR_COLOR } from '../../../../shared/constants/doctor-colors';
@@ -38,10 +38,11 @@ import {
 import { TimeBlockDialogComponent } from '../time-block-dialog/time-block-dialog';
 import { AppointmentDetailDialogComponent } from '../appointment-detail-dialog/appointment-detail-dialog';
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
+import { AgendaDayStripComponent, type VisibleDays } from '../agenda-day-strip/agenda-day-strip';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PatientWizardComponent } from '../../../patients/components/patient-wizard/patient-wizard';
 import { UNSAVED_CHANGES_MESSAGE, type HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
-import { SwipeNavDirective } from '../../../../shared/directives/swipe-nav.directive';
+import { addDays, mondayOf } from '../../../../shared/utils/clinic-date.util';
 import { ViewportService } from '../../../../shared/services/viewport.service';
 import type { PatientPrefill } from '../../../patients/models/patient-prefill';
 import { PatientsService } from '../../../patients/services/patients.service';
@@ -69,22 +70,6 @@ const WEEKDAY_SHORT_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   weekday: 'short',
 });
 
-const WEEKDAY_INDEX_FORMATTER = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/La_Paz',
-  weekday: 'short',
-});
-
-// 0 = domingo, ..., 6 = sábado — igual numeración que Date#getDay.
-const WEEKDAY_INDEX: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-};
-
 const WEEKDAY_LONG_FORMATTER = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',
   weekday: 'long',
@@ -109,29 +94,8 @@ function laPazHourMinute(iso: string): { hour: number; minute: number } {
   return { hour: hour === 24 ? 0 : hour, minute: Number(get('minute')) };
 }
 
-// Bolivia es UTC-4 fijo, sin horario de verano — sumar días de calendario en
-// UTC es seguro (mismo truco que usa el backend, api/src/appointments).
-function addDaysToDateString(date: string, days: number): string {
-  const [year, month, day] = date.split('-').map(Number);
-  const next = new Date(Date.UTC(year, month - 1, day));
-  next.setUTCDate(next.getUTCDate() + days);
-  return next.toISOString().slice(0, 10);
-}
-
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1).replace(/\.$/, '');
-}
-
-function laPazWeekdayIndex(dateStr: string): number {
-  const label = WEEKDAY_INDEX_FORMATTER.format(new Date(`${dateStr}T12:00:00-04:00`));
-  return WEEKDAY_INDEX[label] ?? 0;
-}
-
-/** Lunes de la semana (Bolivia) a la que pertenece `dateStr`. */
-function mondayOf(dateStr: string): string {
-  const weekday = laPazWeekdayIndex(dateStr);
-  const offsetFromMonday = weekday === 0 ? -6 : 1 - weekday;
-  return addDaysToDateString(dateStr, offsetFromMonday);
 }
 
 interface WeekendPart {
@@ -260,7 +224,7 @@ function assignLanes(
     AppointmentDetailDialogComponent,
     PatientWizardComponent,
     NgTemplateOutlet,
-    SwipeNavDirective,
+    AgendaDayStripComponent,
   ],
   templateUrl: './doctor-agenda.html',
   styleUrl: './doctor-agenda.scss',
@@ -367,6 +331,21 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
 
   protected readonly appointments = signal<AppointmentAgendaItem[]>([]);
   protected readonly loading = signal(false);
+  /** La semana (su lunes) de las citas que se están mostrando. */
+  private readonly loadedWeek = signal<string | null>(null);
+  /** La semana a la vista todavía no llegó: sin sus citas, los horarios parecerían libres. */
+  protected readonly weekPending = computed(
+    () => this.loading() && this.loadedWeek() !== this.selectedDate(),
+  );
+  /** Días con citas, para los puntos de la tira. */
+  protected readonly busyDates = signal<ReadonlySet<string>>(new Set<string>());
+  /** Semanas (sus lunes) cuyos puntos ya se pidieron. */
+  private readonly markedWeeks = new Set<string>();
+  /** Cambia cuando lo pedido antes ya no vale: otra agenda, o una cita que cambió. */
+  private marksVersion = 0;
+  private loadVersion = 0;
+  private readonly stripVisible = signal<VisibleDays | null>(null);
+  private readonly dayStrip = viewChild(AgendaDayStripComponent);
   protected readonly error = signal<string | null>(null);
 
   protected readonly treatmentPatientId = signal<string | null>(null);
@@ -438,7 +417,7 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
   protected readonly focusDate = signal(laPazDateString(new Date()));
 
   protected readonly visibleDates = computed(() =>
-    Array.from({ length: this.VIEW_DAYS }, (_, i) => addDaysToDateString(this.selectedDate(), i)),
+    Array.from({ length: this.VIEW_DAYS }, (_, i) => addDays(this.selectedDate(), i)),
   );
 
   protected readonly dayHeaders = computed<DayHeader[]>(() => {
@@ -470,22 +449,19 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
     () => this.selectedDate() === mondayOf(laPazDateString(new Date())),
   );
 
-  /** La tira de días de la vista de celular. */
-  protected readonly dayStrip = computed(() => {
-    const today = laPazDateString(new Date());
-    const byDate = this.appointmentsByDate();
-    return this.visibleDates().map((date) => ({
-      date,
-      ...this.dayHeaderParts(date),
-      isToday: date === today,
-      isSelected: date === this.focusDate(),
-      hasAppointments: (byDate.get(date)?.length ?? 0) > 0,
-    }));
-  });
-
   protected readonly focusIsToday = computed(
     () => this.focusDate() === laPazDateString(new Date()),
   );
+
+  /** «Hoy» vuelve al día actual, también si solo se alejó la tira. */
+  protected readonly showToday = computed(() => {
+    if (!this.dayView()) {
+      return !this.isCurrentWeekVisible();
+    }
+    const visible = this.stripVisible();
+    const today = laPazDateString(new Date());
+    return !this.focusIsToday() || (!!visible && (today < visible.first || today > visible.last));
+  });
 
   /** "Miércoles 7 de octubre": el título de la vista de un día. */
   protected readonly focusLabel = computed(() => {
@@ -653,12 +629,14 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
   }
 
   constructor() {
-    // Al abrir la agenda y al cambiar de semana, la vista queda en las 09:00
-    // (la grilla es de 24 horas). La grilla solo existe tras cargar; el efecto
-    // vuelve a correr cuando aparece y cuando cambian los días visibles.
+    // Al abrir la agenda, la vista queda en las 09:00 (la grilla es de 24
+    // horas). En escritorio, también al cambiar de semana; en el celular no: al
+    // pasar de un día a otro se siguen viendo las mismas horas.
     effect(() => {
       const grid = this.gridRef();
-      this.visibleDates();
+      if (!this.dayView()) {
+        this.visibleDates();
+      }
       if (!grid) {
         return;
       }
@@ -673,7 +651,11 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
       () => {
         this.doctorId();
         this.effectiveScope();
-        untracked(() => void this.load());
+        untracked(() => {
+          this.loadedWeek.set(null);
+          this.busyDates.set(new Set());
+          void this.load();
+        });
       },
       { allowSignalWrites: true },
     );
@@ -1012,52 +994,120 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
     };
   }
 
-  private async load(): Promise<void> {
+  /** Trae la semana a la vista. `navigating`: solo cambió la semana, los puntos de la tira siguen valiendo. */
+  private async load({ navigating = false } = {}): Promise<void> {
+    const version = ++this.loadVersion;
+    const from = this.selectedDate();
+    const to = addDays(from, this.VIEW_DAYS);
+    if (!navigating) {
+      this.marksVersion++;
+      this.markedWeeks.clear();
+    }
+    this.markedWeeks.add(from);
     this.loading.set(true);
     this.error.set(null);
+    // Aparte de las citas: no demora ni rompe la carga de la agenda.
+    void this.loadTimeBlocks(from, to, version);
+    const visible = this.stripVisible();
+    if (this.dayView() && visible) {
+      void this.loadMarks(visible);
+    }
     try {
-      const from = this.selectedDate();
-      const to = addDaysToDateString(from, this.VIEW_DAYS);
-      // Aparte de las citas: no demora ni rompe la carga de la agenda.
-      void this.loadTimeBlocks(from, to);
-      const filters = {
-        from,
-        to,
-        doctorId: this.doctorId() ?? undefined,
-        scope: this.effectiveScope() === 'all' ? ('all' as const) : undefined,
-      };
-      // CLI-208: las "No asistió" siguen en la agenda (atenuadas) para poder deshacerlo.
-      const result = await firstValueFrom(
-        forkJoin([
-          this.appointmentsService.getAgenda({ ...filters, status: 'confirmed' }),
-          this.appointmentsService.getAgenda({ ...filters, status: 'no_show' }),
-        ]).pipe(
-          map(([confirmed, noShow]) =>
-            [...confirmed, ...noShow].sort((a, b) =>
-              a.appointmentDatetime.localeCompare(b.appointmentDatetime),
-            ),
-          ),
-        ),
-      );
+      const result = await firstValueFrom(this.agendaBetween(from, to));
+      if (version !== this.loadVersion) {
+        return; // Ya se está mirando otra semana.
+      }
       this.appointments.set(result);
+      this.loadedWeek.set(from);
+      this.markBusy(from, to, result);
     } catch {
-      this.error.set('No pudimos cargar la agenda.');
+      this.markedWeeks.delete(from);
+      if (version === this.loadVersion) {
+        this.error.set('No pudimos cargar la agenda.');
+      }
     } finally {
-      this.loading.set(false);
-      this.loadedOnce.set(true);
+      if (version === this.loadVersion) {
+        this.loading.set(false);
+        this.loadedOnce.set(true);
+      }
     }
   }
 
-  /** CLI-195: solo en la agenda propia; si falla, la agenda se ve igual (el backend igual los respeta). */
-  private async loadTimeBlocks(from: string, to: string): Promise<void> {
-    if (!this.canBook()) {
-      this.timeBlocks.set([]);
+  /** Las citas entre dos días (`to` no entra), de la agenda que se está mirando. */
+  private agendaBetween(from: string, to: string): Observable<AppointmentAgendaItem[]> {
+    const filters = {
+      from,
+      to,
+      doctorId: this.doctorId() ?? undefined,
+      scope: this.effectiveScope() === 'all' ? ('all' as const) : undefined,
+    };
+    // CLI-208: las "No asistió" siguen en la agenda (atenuadas) para poder deshacerlo.
+    return forkJoin([
+      this.appointmentsService.getAgenda({ ...filters, status: 'confirmed' }),
+      this.appointmentsService.getAgenda({ ...filters, status: 'no_show' }),
+    ]).pipe(
+      map(([confirmed, noShow]) =>
+        [...confirmed, ...noShow].sort((a, b) =>
+          a.appointmentDatetime.localeCompare(b.appointmentDatetime),
+        ),
+      ),
+    );
+  }
+
+  /** La tira se quedó quieta en otros días. */
+  protected onStripVisible(visible: VisibleDays): void {
+    this.stripVisible.set(visible);
+    void this.loadMarks(visible);
+  }
+
+  /** Los puntos de las semanas que muestra la tira, y de una más a cada lado. */
+  private async loadMarks({ first, last }: VisibleDays): Promise<void> {
+    const weeks: string[] = [];
+    for (let week = addDays(mondayOf(first), -7); week <= addDays(last, 7); week = addDays(week, 7)) {
+      if (!this.markedWeeks.has(week)) {
+        weeks.push(week);
+      }
+    }
+    if (weeks.length === 0) {
       return;
     }
+    weeks.forEach((week) => this.markedWeeks.add(week));
+    const version = this.marksVersion;
+    const from = weeks[0];
+    const to = addDays(weeks.at(-1)!, 7);
     try {
-      this.timeBlocks.set(await firstValueFrom(this.appointmentsService.getTimeBlocks(from, to)));
+      const result = await firstValueFrom(this.agendaBetween(from, to));
+      if (version === this.marksVersion) {
+        this.markBusy(from, to, result);
+      }
     } catch {
-      this.timeBlocks.set([]);
+      // Es solo un aviso: se vuelve a pedir la próxima vez que se vean esos días.
+      if (version === this.marksVersion) {
+        weeks.forEach((week) => this.markedWeeks.delete(week));
+      }
+    }
+  }
+
+  private markBusy(from: string, to: string, appointments: readonly AppointmentAgendaItem[]): void {
+    this.busyDates.update((dates) => {
+      const outside = [...dates].filter((date) => date < from || date >= to);
+      const inside = appointments.map((a) => laPazDateString(new Date(a.appointmentDatetime)));
+      return new Set([...outside, ...inside]);
+    });
+  }
+
+  /** CLI-195: solo en la agenda propia; si falla, la agenda se ve igual (el backend igual los respeta). */
+  private async loadTimeBlocks(from: string, to: string, version: number): Promise<void> {
+    let blocks: TimeBlock[] = [];
+    if (this.canBook()) {
+      try {
+        blocks = await firstValueFrom(this.appointmentsService.getTimeBlocks(from, to));
+      } catch {
+        // Sin ellos la agenda se ve igual.
+      }
+    }
+    if (version === this.loadVersion) {
+      this.timeBlocks.set(blocks);
     }
   }
 
@@ -1171,32 +1221,32 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
 
   protected onPrevPage(): void {
     if (this.dayView()) {
-      this.showDay(addDaysToDateString(this.focusDate(), -1));
+      this.showDay(addDays(this.focusDate(), -1));
       return;
     }
-    this.showWeek(addDaysToDateString(this.selectedDate(), -7));
+    this.showWeek(addDays(this.selectedDate(), -7));
   }
 
   protected onNextPage(): void {
     if (this.dayView()) {
-      this.showDay(addDaysToDateString(this.focusDate(), 1));
+      this.showDay(addDays(this.focusDate(), 1));
       return;
     }
-    this.showWeek(addDaysToDateString(this.selectedDate(), 7));
+    this.showWeek(addDays(this.selectedDate(), 7));
   }
 
   protected onToday(): void {
-    this.showDay(laPazDateString(new Date()));
+    const today = laPazDateString(new Date());
+    if (this.focusDate() === today) {
+      // Ya es el día a la vista: solo se había alejado la tira.
+      this.dayStrip()?.reveal(today);
+    }
+    this.showDay(today);
   }
 
   /** Vista de celular: elegir un día de la tira. */
   protected onSelectDay(date: string): void {
     this.showDay(date);
-  }
-
-  /** Deslizar la tira: el mismo día de la semana anterior o de la siguiente. */
-  protected onSwipeWeek(direction: 1 | -1): void {
-    this.showDay(addDaysToDateString(this.focusDate(), direction * 7));
   }
 
   /** Muestra ese día y, si cae en otra semana, carga esa semana. */
@@ -1206,7 +1256,7 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
     const monday = mondayOf(date);
     if (monday !== this.selectedDate()) {
       this.selectedDate.set(monday);
-      void this.load();
+      void this.load({ navigating: true });
     }
   }
 
@@ -1230,7 +1280,7 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
     this.focusDate.set(day);
     this.rememberDay(day);
     this.selectedDate.set(monday);
-    void this.load();
+    void this.load({ navigating: true });
   }
 
   protected onOpenDetail(a: AppointmentAgendaItem): void {
@@ -1268,7 +1318,7 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
         this.appointmentsService.getAgenda({
           status: 'confirmed',
           from: today,
-          to: addDaysToDateString(today, 365),
+          to: addDays(today, 365),
         }),
       );
       const now = Date.now();
@@ -1302,7 +1352,7 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
     this.followUpPick.set(offer.origin);
     // El mismo día de la semana siguiente. Antes solo cambiaba la semana y, en
     // el celular, el día a la vista quedaba fuera de ella: sin franjas para tocar.
-    this.showDay(addDaysToDateString(laPazDateString(new Date(offer.origin.appointmentDatetime)), 7));
+    this.showDay(addDays(laPazDateString(new Date(offer.origin.appointmentDatetime)), 7));
   }
 
   protected onDismissFollowUp(): void {

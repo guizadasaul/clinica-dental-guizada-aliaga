@@ -289,6 +289,7 @@
 // ─── Time grid ────────────────────────────────────────────────────────────────
 
 .agenda-grid-wrap {
+  position: relative;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
   overflow: hidden;
@@ -306,6 +307,35 @@
   max-height: calc(100dvh - 130px); // iOS Safari: sin la barra del navegador
   overflow: auto;
   position: relative;
+}
+
+// Un día a la vez (celular y tablet en vertical): las horas solo se mueven hacia
+// arriba y hacia abajo. De día se cambia en la tira o con las flechas.
+.agenda-grid--day {
+  overflow: hidden auto;
+  touch-action: pan-y pinch-zoom;
+}
+
+// Mientras llegan las citas de otra semana. Espera un momento antes de
+// aparecer: con buena conexión no llega a verse.
+.agenda-grid__pending {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-var);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  animation: agenda-pending 160ms var(--ease-out-strong) 200ms both;
+}
+
+@keyframes agenda-pending {
+  from {
+    opacity: 0;
+  }
 }
 
 .agenda-grid__corner {
@@ -701,6 +731,11 @@
 // "Reservar horario" pasa a su propia fila para que la fecha no se aplaste.
 
 @include bp.down(md) {
+  // Más junto, para que las horas empiecen lo más arriba posible.
+  .agenda {
+    gap: var(--space-3);
+  }
+
   .agenda__nav {
     flex-wrap: wrap;
     gap: var(--space-2);
@@ -746,73 +781,6 @@
 
   .agenda-grid--day .agenda-slot__patient {
     font-size: var(--font-size-sm);
-  }
-}
-
-// La tira se desliza de semana en semana: lo que sale se recorta, sin cortar
-// el contorno de foco de los días.
-.agenda-strip-wrap {
-  margin: -4px;
-  padding: 4px;
-  overflow: hidden;
-}
-
-.agenda-strip {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--space-1);
-
-  &__day {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.125rem;
-    min-height: 3.5rem;
-    padding: var(--space-1) 0;
-    border: 1px solid transparent;
-    border-radius: var(--radius-lg);
-    background: transparent;
-    font-family: var(--font-body);
-    color: var(--color-text);
-    cursor: pointer;
-
-    &--today {
-      border-color: var(--color-primary);
-    }
-
-    &--selected {
-      background: var(--color-navy);
-      border-color: var(--color-navy);
-      color: #fff;
-    }
-
-    &:focus-visible {
-      outline: 3px solid var(--color-primary);
-      outline-offset: 2px;
-    }
-  }
-
-  &__weekday {
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-  }
-
-  &__num {
-    font-family: var(--font-headline);
-    font-size: 1.125rem;
-    line-height: 1;
-  }
-
-  // Siempre ocupa su lugar: así los números no saltan entre días con y sin citas.
-  &__dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-
-    &--on {
-      background: var(--color-primary);
-    }
   }
 }
 

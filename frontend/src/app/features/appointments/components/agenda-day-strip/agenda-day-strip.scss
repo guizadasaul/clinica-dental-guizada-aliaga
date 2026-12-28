@@ -1,0 +1,100 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+// Se desplaza con el scroll del propio navegador. Entran siete días y medio: el
+// que asoma cortado avisa que hay más. El relleno de 4 px deja entero el
+// contorno de foco, que si no lo recorta el scroll.
+.strip {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto;
+  grid-auto-columns: calc((100% - 7 * var(--space-1)) / 7.5);
+  grid-auto-flow: column;
+  gap: var(--space-1);
+  margin: -4px;
+  padding: 4px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 4px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  &__month {
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  // El nombre queda a la vista mientras se recorren los días de ese mes.
+  &__month-name {
+    position: sticky;
+    left: 0;
+    display: inline-block;
+    padding-inline: var(--space-1);
+    font-family: var(--font-body);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+
+  &__day {
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+    min-height: 3.5rem;
+    padding: var(--space-1) 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-lg);
+    background: transparent;
+    font-family: var(--font-body);
+    color: var(--color-text);
+    cursor: pointer;
+    scroll-snap-align: start;
+
+    &--today {
+      border-color: var(--color-primary);
+    }
+
+    &--selected {
+      background: var(--color-navy);
+      border-color: var(--color-navy);
+      color: #fff;
+    }
+
+    &:focus-visible {
+      outline: 3px solid var(--color-primary);
+      outline-offset: 1px;
+    }
+  }
+
+  &__weekday {
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  &__num {
+    font-family: var(--font-headline);
+    font-size: 1.125rem;
+    line-height: 1;
+  }
+
+  // Siempre ocupa su lugar: así los números no saltan entre días con y sin citas.
+  &__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+
+    &--on {
+      background: var(--color-primary);
+    }
+  }
+}

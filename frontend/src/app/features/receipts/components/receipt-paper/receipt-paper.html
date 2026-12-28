@@ -4,6 +4,9 @@
     @case ('rule') {
       <hr class="paper__rule" />
     }
+    @case ('gap') {
+      <div class="paper__gap"></div>
+    }
     @case ('item') {
       <p class="paper__row">
         <span class="paper__label">
@@ -12,7 +15,9 @@
             <span class="paper__detail">{{ row.detail }}</span>
           }
         </span>
-        <span class="paper__value">{{ row.value }}</span>
+        @if (row.value !== null) {
+          <span class="paper__value">{{ row.value }}</span>
+        }
       </p>
     }
     @case ('pair') {
