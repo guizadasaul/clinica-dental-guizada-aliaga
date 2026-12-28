@@ -1,0 +1,25 @@
+<div #strip class="strip" role="tablist" aria-label="Días" (keydown)="onKeydown($event)">
+  @for (month of months(); track month.key) {
+    <div class="strip__month" aria-hidden="true" [style.grid-column]="month.column">
+      <span class="strip__month-name">{{ month.label }}</span>
+    </div>
+  }
+  @for (day of days(); track day.date) {
+    <button
+      type="button"
+      role="tab"
+      class="strip__day"
+      [class.strip__day--today]="day.date === today()"
+      [class.strip__day--selected]="day.date === selected()"
+      [attr.data-date]="day.date"
+      [attr.aria-selected]="day.date === selected()"
+      [attr.tabindex]="day.date === selected() ? 0 : -1"
+      [attr.aria-label]="day.label + (busyDates().has(day.date) ? ', con citas' : '')"
+      (click)="daySelected.emit(day.date)"
+    >
+      <span class="strip__weekday">{{ day.weekday }}</span>
+      <span class="strip__num">{{ day.dayNum }}</span>
+      <span class="strip__dot" [class.strip__dot--on]="busyDates().has(day.date)" aria-hidden="true"></span>
+    </button>
+  }
+</div>

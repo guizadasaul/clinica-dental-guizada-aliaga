@@ -337,8 +337,9 @@ $bottom-nav-h: 64px;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    height: $topbar-h;
-    padding: 0 var(--space-2) 0 var(--space-4);
+    // Instalada en el iPhone, la página llega hasta detrás del reloj.
+    height: calc(#{$topbar-h} + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) var(--space-2) 0 var(--space-4);
     background: var(--color-navy);
   }
 }

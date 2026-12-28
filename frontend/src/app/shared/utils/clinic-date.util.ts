@@ -27,3 +27,24 @@ export function relativeDayLabel(iso: string, now: Date = new Date()): string {
   if (diff === -1) { return 'Ayer'; }
   return diff > 0 ? `En ${diff} días` : `Hace ${-diff} días`;
 }
+
+/** El mediodía UTC de un día de calendario: para sumar y restar días sin zonas horarias. */
+function calendarNoon(date: string): Date {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day, 12));
+}
+
+/** El día de calendario (YYYY-MM-DD) que cae `days` días después; antes, si es negativo. */
+export function addDays(date: string, days: number): string {
+  return new Date(calendarNoon(date).getTime() + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Días de calendario desde `from` hasta `to`; negativo si `to` es anterior. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((calendarNoon(to).getTime() - calendarNoon(from).getTime()) / DAY_MS);
+}
+
+/** El lunes de la semana de ese día. */
+export function mondayOf(date: string): string {
+  return addDays(date, -((calendarNoon(date).getUTCDay() + 6) % 7));
+}

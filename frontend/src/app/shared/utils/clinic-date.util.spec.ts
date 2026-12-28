@@ -1,4 +1,4 @@
-import { clinicToday, relativeDayLabel } from './clinic-date.util';
+import { addDays, clinicToday, daysBetween, mondayOf, relativeDayLabel } from './clinic-date.util';
 
 describe('clinicToday', () => {
   it('a las 21:00 de Bolivia sigue siendo el mismo día (en UTC ya es el siguiente)', () => {
@@ -24,5 +24,24 @@ describe('relativeDayLabel (CLI-267)', () => {
   it('hacia atrás: ayer y hace N días', () => {
     expect(relativeDayLabel('2026-10-04T20:00:00Z', NOW)).toBe('Ayer');
     expect(relativeDayLabel('2026-10-01T20:00:00Z', NOW)).toBe('Hace 4 días');
+  });
+});
+
+describe('días de calendario', () => {
+  it('suma y resta días pasando de mes y de año', () => {
+    expect(addDays('2026-12-28', 7)).toBe('2027-01-04');
+    expect(addDays('2027-01-04', -7)).toBe('2026-12-28');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+  });
+
+  it('cuenta los días entre dos fechas, en los dos sentidos', () => {
+    expect(daysBetween('2026-12-28', '2027-01-04')).toBe(7);
+    expect(daysBetween('2027-01-04', '2026-12-28')).toBe(-7);
+  });
+
+  it('la semana empieza el lunes: el domingo es de la anterior', () => {
+    expect(mondayOf('2026-12-28')).toBe('2026-12-28');
+    expect(mondayOf('2027-01-03')).toBe('2026-12-28');
+    expect(mondayOf('2027-01-04')).toBe('2027-01-04');
   });
 });
