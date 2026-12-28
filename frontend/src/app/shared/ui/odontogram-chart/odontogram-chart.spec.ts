@@ -53,6 +53,24 @@ describe('OdontogramChartComponent', () => {
     expect(paint(fixture, 21).classList).not.toContain('odontogram-chart__cell-paint--diagnosed');
   });
 
+  it('se puede acercar con botones, además de con dos dedos; tocar un diente sigue igual', () => {
+    const fixture = setup();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const names = [...root.querySelectorAll('.odontogram-chart__zoom-btn')].map(
+      (b) => b.getAttribute('aria-label') ?? b.textContent?.trim(),
+    );
+    const clicked: number[] = [];
+    fixture.componentInstance.toothClick.subscribe((n) => clicked.push(n));
+
+    expect(names).toEqual(['Alejar', 'Acercar', 'Ver toda la boca']);
+    root.querySelector<HTMLButtonElement>('[aria-label="Acercar"]')!.click();
+    fixture.detectChanges();
+    cell(fixture, 36).dispatchEvent(new Event('click'));
+
+    expect(clicked).toEqual([36]);
+  });
+
   it('emite el número del diente al hacer clic', () => {
     const fixture = setup();
     fixture.detectChanges();
