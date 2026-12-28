@@ -65,9 +65,19 @@ export class AppointmentsService {
     return this.http.delete<void>(`${this.base}/blocks/${id}`);
   }
 
-  /** CLI-148: el doctor agenda una cita para un paciente con ficha. */
+  /** CLI-148: el doctor agenda una cita para un paciente, o para alguien que todavía no tiene ficha. */
   createByDoctor(request: CreateDoctorAppointmentRequest): Observable<AppointmentAgendaItem> {
     return this.http.post<AppointmentAgendaItem>(`${this.base}/doctor`, request);
+  }
+
+  /** Una cita propia, para empezar la ficha de quien la pidió. */
+  getOwn(id: string): Observable<AppointmentAgendaItem> {
+    return this.http.get<AppointmentAgendaItem>(`${this.base}/doctor/${id}`);
+  }
+
+  /** Une una cita propia sin ficha al paciente. */
+  linkPatient(id: string, patientId: string): Observable<AppointmentAgendaItem> {
+    return this.http.post<AppointmentAgendaItem>(`${this.base}/doctor/${id}/patient`, { patientId });
   }
 
   /** CLI-149: mueve una cita confirmada propia a otro horario. */

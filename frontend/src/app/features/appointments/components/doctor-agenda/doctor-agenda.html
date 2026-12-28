@@ -53,6 +53,9 @@
         @if (appt.status === 'no_show') {
           <span class="agenda-slot__badge">No asistió</span>
         }
+        @if (!appt.patientId) {
+          <span class="agenda-slot__badge agenda-slot__badge--no-record">Sin ficha</span>
+        }
         @if (appt.treatmentName) {
           <span class="agenda-slot__treatment">· {{ appt.treatmentName }}</span>
         }
@@ -144,6 +147,7 @@
       (reschedule)="onStartReschedule($event)"
       (cancelled)="onCancelled($event)"
       (attendanceChanged)="onAttendanceChanged($event)"
+      (linked)="onLinked($event)"
       (closed)="onDetailClosed()"
     />
   }
@@ -187,10 +191,11 @@
       (done)="onTreatmentDone()"
       (cancelled)="onTreatmentClosed()"
     />
-  } @else if (walkInDraft()) {
+  } @else if (walkInDraft(); as draft) {
     <!-- CLI-264: ficha completa del paciente nuevo; al terminar queda su cita en el horario elegido -->
     <app-patient-wizard
       [startStep]="1"
+      [prefill]="draft.prefill"
       backLabel="Volver a la agenda"
       finishLabel="Ver su cita en la agenda"
       (wizardComplete)="onWalkInRegistered($event)"

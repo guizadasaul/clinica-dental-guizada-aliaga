@@ -161,7 +161,7 @@ export function patientNotFound(scope: PatientScope) {
     note:
       scope === 'assigned'
         ? 'Ningún paciente asignado a este odontólogo coincide con ese nombre. Por este medio solo se buscan sus pacientes asignados.'
-        : 'Ningún paciente con ficha coincide con ese nombre. Revisa cómo está escrito; si es nuevo, se registra desde el panel.',
+        : 'Ningún paciente con ficha coincide con ese nombre. Revisa cómo está escrito; si es nuevo, el doctor le da hora o hace su ficha desde la Agenda del panel.',
   };
 }
 

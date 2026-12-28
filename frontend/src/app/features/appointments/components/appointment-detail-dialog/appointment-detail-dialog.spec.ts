@@ -4,6 +4,7 @@ import { of, throwError } from 'rxjs';
 import { AppointmentDetailDialogComponent } from './appointment-detail-dialog';
 import { AppointmentsService } from '../../services/appointments.service';
 import { PatientsService } from '../../../patients/services/patients.service';
+import { AuthService } from '../../../../auth/application/auth.service';
 import type { AppointmentAgendaItem } from '../../models/appointment.model';
 
 const FUTURE = new Date(Date.now() + 7 * 86_400_000).toISOString();
@@ -35,6 +36,11 @@ function appointment(overrides: Partial<AppointmentAgendaItem> = {}): Appointmen
   };
 }
 
+const PATIENTS = [
+  { phone: null, patient: { id: 'p-9', firstName: 'Zoe', lastNamePaternal: 'Arias', lastNameMaternal: null, phone: null, dni: null, assignedDoctorId: null } },
+  { phone: null, patient: { id: 'p-2', firstName: 'Lucía', lastNamePaternal: 'Vargas', lastNameMaternal: null, phone: '+59170012345', dni: null, assignedDoctorId: 'doctor-a' } },
+];
+
 function setup(
   appt: AppointmentAgendaItem = appointment(),
   cancelResult?: unknown,
@@ -43,16 +49,20 @@ function setup(
   const appointmentsService = {
     cancelByDoctor: vi.fn().mockReturnValue(cancelResult ?? of({ ...appt, status: 'cancelled' })),
     markNoShow: vi.fn().mockReturnValue(of({ ...appt, status: 'no_show' })),
+    linkPatient: vi.fn().mockReturnValue(of({ ...appt, patientId: 'p-2' })),
     undoNoShow: vi.fn().mockReturnValue(of({ ...appt, status: 'confirmed' })),
   };
+  const getAll = vi.fn().mockReturnValue(of(PATIENTS));
   TestBed.configureTestingModule({
     imports: [AppointmentDetailDialogComponent],
     providers: [
       provideRouter([]),
+      { provide: AuthService, useValue: { currentUser: () => ({ id: 'doctor-a' }) } },
       { provide: AppointmentsService, useValue: appointmentsService },
       {
         provide: PatientsService,
         useValue: {
+          getAll,
           getCurrentDentalExam: () =>
             currentExam instanceof Error ? throwError(() => currentExam) : of(currentExam),
         },
@@ -62,7 +72,7 @@ function setup(
   const fixture = TestBed.createComponent(AppointmentDetailDialogComponent);
   fixture.componentRef.setInput('appointment', appt);
   fixture.detectChanges();
-  return { fixture, appointmentsService };
+  return { fixture, appointmentsService, getAll };
 }
 
 function button(fixture: ComponentFixture<AppointmentDetailDialogComponent>, label: string) {
@@ -278,6 +288,96 @@ describe('AppointmentDetailDialogComponent (CLI-151)', () => {
 
       expect(changed).not.toHaveBeenCalled();
       expect(fixture.nativeElement.textContent).toContain('No pudimos guardar el cambio');
+    });
+  });
+
+  describe('cita de alguien sin ficha', () => {
+    const guest = appointment({
+      patientId: null,
+      patientFirstName: null,
+      patientLastNamePaternal: null,
+      patientPhone: null,
+      guestFirstName: 'Lucía',
+      guestLastNamePaternal: 'Vargas',
+      guestPhone: '+59170012345',
+    });
+    const flush = async (fixture: ComponentFixture<AppointmentDetailDialogComponent>) => {
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('lo dice, y la acción principal es registrar su ficha con los datos de la cita', () => {
+      const { fixture } = setup(guest);
+      const root = fixture.nativeElement as HTMLElement;
+
+      expect(root.textContent).toContain('Todavía no tiene ficha');
+      const register = root.querySelector<HTMLAnchorElement>('a.detail-modal__btn--primary')!;
+      expect(register.textContent).toContain('Registrar su ficha');
+      expect(register.getAttribute('href')).toBe('/dashboard/pacientes/nuevo?cita=appt-1');
+      expect(button(fixture, 'Registrar tratamiento')).toBeUndefined();
+    });
+
+    it('con ficha no aparece nada de eso', () => {
+      const { fixture } = setup();
+
+      expect(fixture.nativeElement.textContent).not.toContain('Todavía no tiene ficha');
+      expect(button(fixture, 'Ya tiene ficha')).toBeUndefined();
+    });
+
+    it('«Ya tiene ficha» propone al paciente con ese teléfono y une la cita', async () => {
+      const { fixture, appointmentsService } = setup(guest);
+      const linked = vi.fn();
+      fixture.componentInstance.linked.subscribe(linked);
+
+      button(fixture, 'Ya tiene ficha')!.click();
+      await flush(fixture);
+      expect(fixture.nativeElement.textContent).toContain('Lucía Vargas');
+      button(fixture, 'Usar esta ficha')!.click();
+      await flush(fixture);
+
+      expect(appointmentsService.linkPatient).toHaveBeenCalledWith('appt-1', 'p-2');
+      expect(linked).toHaveBeenCalledWith(expect.objectContaining({ patientId: 'p-2' }));
+    });
+
+    it('sin nadie con ese teléfono hay que elegir antes; «Volver» no cambia nada', async () => {
+      const { fixture, appointmentsService } = setup({ ...guest, guestPhone: '+59179999999' });
+
+      button(fixture, 'Ya tiene ficha')!.click();
+      await flush(fixture);
+      expect(button(fixture, 'Usar esta ficha')!.disabled).toBe(true);
+      button(fixture, 'Volver')!.click();
+      await flush(fixture);
+
+      expect(button(fixture, 'Ya tiene ficha')).toBeDefined();
+      expect(appointmentsService.linkPatient).not.toHaveBeenCalled();
+    });
+
+    it('si no se puede unir lo dice y no emite', async () => {
+      const { fixture, appointmentsService } = setup(guest);
+      appointmentsService.linkPatient.mockReturnValue(throwError(() => ({ status: 500 })));
+      const linked = vi.fn();
+      fixture.componentInstance.linked.subscribe(linked);
+
+      button(fixture, 'Ya tiene ficha')!.click();
+      await flush(fixture);
+      button(fixture, 'Usar esta ficha')!.click();
+      await flush(fixture);
+
+      expect(fixture.nativeElement.textContent).toContain('No pudimos unir la cita a su ficha');
+      expect(linked).not.toHaveBeenCalled();
+    });
+
+    it('si los pacientes no cargan, se puede reintentar', async () => {
+      const { fixture, getAll } = setup(guest);
+      getAll.mockReturnValueOnce(throwError(() => new Error('sin red')));
+
+      button(fixture, 'Ya tiene ficha')!.click();
+      await flush(fixture);
+      expect(fixture.nativeElement.textContent).toContain('No pudimos cargar los pacientes');
+      button(fixture, 'Reintentar')!.click();
+      await flush(fixture);
+
+      expect(button(fixture, 'Usar esta ficha')!.disabled).toBe(false);
     });
   });
 });

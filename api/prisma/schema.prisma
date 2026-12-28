@@ -98,7 +98,9 @@ model appointments {
   guest_first_name         String?      @db.VarChar(100)
   guest_last_name_paternal String?      @db.VarChar(100)
   guest_last_name_maternal String?      @db.VarChar(100)
-  guest_phone              String?      @unique(map: "idx_one_active_appointment_guest_phone", where: raw("((((status)::text = 'held'::text) OR ((status)::text = 'confirmed'::text)) AND (guest_phone IS NOT NULL))")) @db.VarChar(20)
+  /// Una sola reserva web activa por teléfono; las citas que agenda el doctor
+  /// a alguien sin ficha no cuentan (una mamá pide hora para sus dos hijos).
+  guest_phone              String?      @unique(map: "idx_one_active_appointment_guest_phone", where: raw("((((status)::text = 'held'::text) OR ((status)::text = 'confirmed'::text)) AND (guest_phone IS NOT NULL) AND ((source)::text <> 'doctor'::text))")) @db.VarChar(20)
   guest_email              String?      @db.VarChar(255)
   baneco_qr_id             String?      @unique @db.VarChar(50)
   baneco_transaction_id    String?      @unique @db.VarChar(50)

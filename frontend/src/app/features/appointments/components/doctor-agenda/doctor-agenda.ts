@@ -41,6 +41,7 @@ import { appointmentPatientLabel } from '../../models/appointment-patient-label'
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PatientWizardComponent } from '../../../patients/components/patient-wizard/patient-wizard';
 import { ViewportService } from '../../../../shared/services/viewport.service';
+import type { PatientPrefill } from '../../../patients/models/patient-prefill';
 import { PatientsService } from '../../../patients/services/patients.service';
 import type { PatientWithUser } from '../../../patients/models/patient.model';
 import {
@@ -193,6 +194,7 @@ interface PendingBooking {
 
 /** CLI-264: dónde queda la cita del paciente nuevo cuando termine su ficha. */
 interface WalkInDraft {
+  readonly prefill: PatientPrefill;
   readonly date: string;
   readonly minutes: number;
   readonly durationMinutes: number;
@@ -948,6 +950,12 @@ export class DoctorAgendaComponent implements OnInit {
         ? `Marcada como "No asistió": ${this.patientLabel(updated)}`
         : `Se deshizo "No asistió": ${this.patientLabel(updated)}`,
     );
+  }
+
+  /** La cita ya tiene ficha: la hoja sigue abierta, con lo que ahora se puede hacer. */
+  protected onLinked(updated: AppointmentAgendaItem): void {
+    this.appointments.update((list) => list.map((a) => (a.id === updated.id ? updated : a)));
+    this.detailAppointment.set(updated);
   }
 
   protected onCancelled(cancelled: AppointmentAgendaItem): void {

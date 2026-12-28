@@ -557,6 +557,11 @@
   font-size: 0.625rem;
   font-weight: 700;
   white-space: nowrap;
+
+  &--no-record {
+    background: #fff;
+    color: var(--color-text);
+  }
 }
 
 // CLI-150: franjas de 30 min detrás de los turnos; las libres se clickean para

@@ -32,6 +32,10 @@ import {
 } from '../../../../shared/ui/catalog-picker/catalog-picker';
 import type { AppointmentAgendaItem, DoctorScheduleBlock } from '../../models/appointment.model';
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
+import { patientPickerOptions } from '../../models/patient-picker-options';
+import type { AppointmentGuest } from '../../models/appointment.request';
+import { prefillFromGuest, type PatientPrefill } from '../../../patients/models/patient-prefill';
+import { GuestPatientFieldsComponent } from '../guest-patient-fields/guest-patient-fields';
 import { clinicSlotIso, isWithinSchedule, minutesToHhmm } from '../../models/clinic-schedule.util';
 
 /** Horario clickeado en la grilla: día de Bolivia + minutos desde la medianoche. */
@@ -54,7 +58,12 @@ const MINUTES_OPTIONS = Array.from({ length: 60 / STEP_MINUTES }, (_, i) => i * 
 export interface NewPatientSlot {
   readonly minutes: number;
   readonly durationMinutes: number;
+  /** Lo que ya se escribió de la persona, para no pedirlo otra vez en su ficha. */
+  readonly prefill: PatientPrefill;
 }
+
+/** Para quién es la cita: un paciente con ficha o alguien que todavía no la tiene. */
+type BookingFor = 'patient' | 'guest';
 
 /** Otra cita del día, en minutos desde la medianoche, para avisar si la nueva la pisa. */
 export interface BusyInterval {
@@ -131,7 +140,7 @@ function backendMessage(err: unknown): string | null {
   selector: 'app-book-appointment-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CatalogPickerComponent],
+  imports: [CatalogPickerComponent, GuestPatientFieldsComponent],
   templateUrl: './book-appointment-dialog.html',
   styleUrl: './book-appointment-dialog.scss',
 })
@@ -173,12 +182,13 @@ export class BookAppointmentDialogComponent implements OnInit {
   readonly closed = output<void>();
 
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
+  private readonly guestFields = viewChild(GuestPatientFieldsComponent);
 
   protected readonly minDuration = MIN_DURATION;
   protected readonly hoursOptions = HOURS_OPTIONS;
   protected readonly minutesOptions = MINUTES_OPTIONS;
 
-  private readonly patients = toSignal(
+  protected readonly patients = toSignal(
     this.patientsService.getAll().pipe(catchError(() => of(null))),
     { initialValue: undefined },
   );
@@ -212,25 +222,14 @@ export class BookAppointmentDialogComponent implements OnInit {
   protected readonly patientsFailed = computed(() => this.patients() === null);
   protected readonly treatmentsLoading = computed(() => this.treatments() === undefined);
 
-  protected readonly patientOptions = computed<CatalogPickerItem[]>(() => {
-    const me = this.authService.currentUser()?.id ?? null;
-    return (this.patients() ?? [])
-      .flatMap((p) => (p.patient ? [p.patient] : []))
-      .map((p) => {
-        const mine = p.assignedDoctorId !== null && p.assignedDoctorId === me;
-        const name = [p.firstName, p.lastNamePaternal, p.lastNameMaternal]
-          .filter(Boolean)
-          .join(' ');
-        return {
-          id: p.id,
-          label: p.dni ? `${name} · ${p.dni}` : name,
-          groupId: mine ? 'mine' : 'others',
-          groupLabel: mine ? 'Mis pacientes' : 'Otros pacientes',
-        };
-      })
-      .sort((a, b) => a.label.localeCompare(b.label, 'es'));
-  });
+  protected readonly patientOptions = computed<CatalogPickerItem[]>(() =>
+    patientPickerOptions(this.patients() ?? [], this.authService.currentUser()?.id ?? null),
+  );
 
+  /** «Ya es paciente» o «Paciente nuevo». */
+  protected readonly bookingFor = signal<BookingFor>('patient');
+  /** Se eligió «Paciente nuevo» alguna vez: sus campos quedan, para no perder lo escrito al ir y volver. */
+  protected readonly guestOpened = signal(false);
   protected readonly patientId = signal<string | null>(null);
   protected readonly treatmentId = signal<string | null>(null);
   /** Lo elegido en el selector: un tratamiento del catálogo o un pendiente del presupuesto (`plan:<línea>`). */
@@ -242,7 +241,7 @@ export class BookAppointmentDialogComponent implements OnInit {
    * ayuda: lo que no se pueda cargar queda vacío y sigue el catálogo.
    */
   private readonly patientContext = toSignal(
-    toObservable(this.patientId).pipe(
+    toObservable(computed(() => (this.bookingFor() === 'patient' ? this.patientId() : null))).pipe(
       switchMap((id) =>
         id
           ? forkJoin({
@@ -399,7 +398,7 @@ export class BookAppointmentDialogComponent implements OnInit {
 
   protected readonly canSubmit = computed(
     () =>
-      (this.isReschedule() || !!this.patientId()) &&
+      (this.isReschedule() || this.bookingFor() === 'guest' || !!this.patientId()) &&
       this.durationValid() &&
       !this.crossesMidnight() &&
       !this.overlapsNext() &&
@@ -430,21 +429,45 @@ export class BookAppointmentDialogComponent implements OnInit {
   }
 
   protected onPatientChange(id: string): void {
-    if (id !== this.patientId() && this.suggestionTargets().has(this.treatmentChoice() ?? '')) {
-      // El pendiente o la sugerencia era del paciente anterior.
-      this.treatmentChoice.set(null);
-      this.treatmentId.set(null);
+    if (id !== this.patientId()) {
+      this.dropSuggestion();
     }
     this.patientId.set(id);
     this.error.set(null);
   }
 
-  /** CLI-264: no hay ficha todavía; se registra y la cita se crea al terminar. */
+  protected onBookingForChange(value: BookingFor): void {
+    this.dropSuggestion();
+    this.bookingFor.set(value);
+    this.guestOpened.update((opened) => opened || value === 'guest');
+    this.error.set(null);
+  }
+
+  /** El teléfono ya era de un paciente: la cita va con su ficha. */
+  protected onUseRecord(patientId: string): void {
+    this.onBookingForChange('patient');
+    this.patientId.set(patientId);
+  }
+
+  /** El pendiente o la sugerencia elegida era del paciente anterior. */
+  private dropSuggestion(): void {
+    if (this.suggestionTargets().has(this.treatmentChoice() ?? '')) {
+      this.treatmentChoice.set(null);
+      this.treatmentId.set(null);
+    }
+  }
+
+  /** CLI-264: registrar ahora la ficha completa; la cita se crea al terminarla. */
   protected onNewPatient(): void {
-    if (this.crossesMidnight() || this.overlapsNext() || !this.durationValid()) {
+    const guest = this.guestFields()?.draft();
+    if (!guest || this.crossesMidnight() || this.overlapsNext() || !this.durationValid()) {
       return;
     }
-    this.newPatient.emit({ minutes: this.startMinutes(), durationMinutes: this.duration() });
+    this.newPatient.emit({
+      minutes: this.startMinutes(),
+      durationMinutes: this.duration(),
+      prefill: prefillFromGuest(guest, this.patients() ?? []),
+    });
   }
 
   protected onTreatmentChange(id: string): void {
@@ -490,10 +513,15 @@ export class BookAppointmentDialogComponent implements OnInit {
     if (!this.canSubmit()) {
       return;
     }
+    const forGuest = !this.isReschedule() && this.bookingFor() === 'guest';
+    const guest = forGuest ? (this.guestFields()?.submit() ?? null) : null;
+    if (forGuest && !guest) {
+      return;
+    }
     this.submitting.set(true);
     this.error.set(null);
     try {
-      this.booked.emit(await firstValueFrom(this.save()));
+      this.booked.emit(await firstValueFrom(this.save(guest)));
     } catch (err) {
       const status = (err as { status?: number } | null)?.status;
       this.error.set(
@@ -506,8 +534,8 @@ export class BookAppointmentDialogComponent implements OnInit {
     }
   }
 
-  /** Crea la cita nueva, o mueve la existente al horario clickeado (CLI-151). */
-  private save() {
+  /** Crea la cita nueva (de un paciente o de `guest`), o mueve la existente al horario clickeado (CLI-151). */
+  private save(guest: AppointmentGuest | null) {
     const { date } = this.slot();
     const appointmentDatetime = clinicSlotIso(date, this.startMinutes());
     const appointment = this.appointment();
@@ -519,7 +547,7 @@ export class BookAppointmentDialogComponent implements OnInit {
       });
     }
     return this.appointmentsService.createByDoctor({
-      patientId: this.patientId()!,
+      ...(guest ? { guest } : { patientId: this.patientId()! }),
       appointmentDatetime,
       treatmentId: this.treatmentId() ?? undefined,
       durationMinutes: this.duration(),

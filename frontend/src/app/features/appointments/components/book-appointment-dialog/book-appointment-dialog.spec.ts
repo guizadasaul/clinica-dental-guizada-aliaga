@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { provideTranslateService } from '@ngx-translate/core';
 import { of, throwError } from 'rxjs';
 import { BookAppointmentDialogComponent } from './book-appointment-dialog';
 import { AppointmentsService } from '../../services/appointments.service';
@@ -79,13 +80,14 @@ function setup(options: { createResult?: unknown; recentIds?: unknown } = {}) {
   TestBed.configureTestingModule({
     imports: [BookAppointmentDialogComponent],
     providers: [
+      provideTranslateService({ defaultLanguage: 'es' }),
       { provide: AppointmentsService, useValue: appointmentsService },
       {
         provide: PatientsService,
         useValue: {
           getAll: () =>
             of([
-              patient('p-2', 'Zoe', 'doctor-b'),
+              { ...patient('p-2', 'Zoe', 'doctor-b'), phone: '+59171234567' },
               patient('p-1', 'Ana', 'doctor-a', '1234567'),
               { ...patient('x', 'Sin ficha', null), patient: null },
             ]),
@@ -164,6 +166,20 @@ type Internals = {
 };
 const internals = (fixture: ComponentFixture<BookAppointmentDialogComponent>) =>
   fixture.componentInstance as unknown as Internals;
+/** Elige «Ya es paciente» o «Paciente nuevo». */
+function choose(fixture: ComponentFixture<BookAppointmentDialogComponent>, label: string): void {
+  const option = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.book-modal__who-option')].find((o) =>
+    o.textContent?.includes(label),
+  )!;
+  option.querySelector('input')!.dispatchEvent(new Event('change'));
+  fixture.detectChanges();
+}
+function type(fixture: ComponentFixture<BookAppointmentDialogComponent>, selector: string, value: string): void {
+  const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(selector)!;
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+  fixture.detectChanges();
+}
 const eventWith = (value: string) => ({ target: { value } }) as unknown as Event;
 
 describe('BookAppointmentDialogComponent (CLI-150)', () => {
@@ -564,22 +580,29 @@ describe('BookAppointmentDialogComponent (CLI-150)', () => {
       expect(appointmentsService.createByDoctor.mock.calls[0][0]).not.toHaveProperty('walkIn');
     });
 
-    it('"Paciente nuevo" pasa la hora y la duración elegidas para registrar su ficha', () => {
+    it('registrar la ficha completa ahora pasa la hora, la duración y lo ya escrito', () => {
       const { fixture } = setup();
       const emitted: unknown[] = [];
       fixture.componentInstance.newPatient.subscribe((e) => emitted.push(e));
       fixture.detectChanges();
       internals(fixture).onStartChange(eventWith('10:15'));
       internals(fixture).onDurationHoursChange(eventWith('1'));
-      fixture.detectChanges();
+      choose(fixture, 'Paciente nuevo');
+      type(fixture, '#guest-first-name', 'lucía');
 
       (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.book-modal__new-patient')!.click();
 
       // 1 h + los 30 min que ya tenía.
-      expect(emitted).toEqual([{ minutes: 10 * 60 + 15, durationMinutes: 90 }]);
+      expect(emitted).toEqual([
+        {
+          minutes: 10 * 60 + 15,
+          durationMinutes: 90,
+          prefill: { firstName: 'Lucía', lastNamePaternal: '', phone: '', emergencyContactPhone: '' },
+        },
+      ]);
     });
 
-    it('al reprogramar no se ofrece registrar un paciente nuevo', () => {
+    it('al reprogramar no se pregunta si es nuevo', () => {
       const { fixture } = setup();
       fixture.componentRef.setInput('appointment', {
         id: 'a-1',
@@ -592,7 +615,102 @@ describe('BookAppointmentDialogComponent (CLI-150)', () => {
       });
       fixture.detectChanges();
 
-      expect((fixture.nativeElement as HTMLElement).querySelector('.book-modal__new-patient')).toBeNull();
+      expect((fixture.nativeElement as HTMLElement).querySelector('.book-modal__who')).toBeNull();
+    });
+  });
+
+  describe('alguien que todavía no tiene ficha', () => {
+    const LUCIA = { firstName: 'Lucía', lastNamePaternal: 'Vargas', phone: '+59170012345' };
+    const errors = (fixture: ComponentFixture<BookAppointmentDialogComponent>) =>
+      [...(fixture.nativeElement as HTMLElement).querySelectorAll('.guest__error')].map((e) => e.textContent?.trim());
+    function fill(fixture: ComponentFixture<BookAppointmentDialogComponent>, phone = '70012345'): void {
+      choose(fixture, 'Paciente nuevo');
+      type(fixture, '#guest-first-name', ' lucía ');
+      type(fixture, '#guest-last-name', 'vargas');
+      type(fixture, '.phone-input__national', phone);
+    }
+
+    it('empieza en «Ya es paciente»; con nombre, apellido y teléfono se agenda sin ficha', async () => {
+      const { fixture, appointmentsService } = setup();
+      fixture.detectChanges();
+      expect(internals(fixture).canSubmit()).toBe(false);
+      fill(fixture);
+      internals(fixture).onTreatmentChange('t-1');
+
+      await internals(fixture).onSubmit();
+
+      expect(appointmentsService.createByDoctor).toHaveBeenCalledWith({
+        guest: LUCIA,
+        appointmentDatetime: `${MONDAY}T10:00:00-04:00`,
+        treatmentId: 't-1',
+        durationMinutes: 45,
+        notes: undefined,
+      });
+    });
+
+    it('si falta algo dice qué, lleva el foco ahí y no guarda', async () => {
+      const { fixture, appointmentsService } = setup();
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      choose(fixture, 'Paciente nuevo');
+      type(fixture, '#guest-first-name', 'Lucía');
+
+      await internals(fixture).onSubmit();
+      fixture.detectChanges();
+
+      expect(errors(fixture)).toEqual([
+        'El apellido es obligatorio.',
+        'Escribe su teléfono completo, para poder avisarle de la cita.',
+      ]);
+      expect(document.activeElement?.id).toBe('guest-last-name');
+      expect(appointmentsService.createByDoctor).not.toHaveBeenCalled();
+      fixture.nativeElement.remove();
+    });
+
+    it('si el teléfono ya es de un paciente lo dice, sin impedir agendar a la persona nueva', async () => {
+      const { fixture, appointmentsService } = setup();
+      fixture.detectChanges();
+      fill(fixture, '71234567');
+      expect((fixture.nativeElement as HTMLElement).querySelector('.guest__owner')!.textContent).toContain(
+        'Este número es de Zoe Perez',
+      );
+
+      await internals(fixture).onSubmit();
+
+      expect(appointmentsService.createByDoctor.mock.calls[0][0].guest.phone).toBe('+59171234567');
+    });
+
+    it('«Agendar con su ficha» pasa a ese paciente', async () => {
+      const { fixture, appointmentsService } = setup();
+      fixture.detectChanges();
+      fill(fixture, '71234567');
+
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.guest__owner-btn')!.click();
+      fixture.detectChanges();
+      await internals(fixture).onSubmit();
+
+      const request = appointmentsService.createByDoctor.mock.calls[0][0];
+      expect(request.patientId).toBe('p-2');
+      expect(request).not.toHaveProperty('guest');
+    });
+
+    it('ir a «Ya es paciente» y volver no borra lo escrito, y suelta el pendiente del otro paciente', async () => {
+      const { fixture } = setup();
+      fixture.detectChanges();
+      internals(fixture).onPatientChange('p-1');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const pending = internals(fixture).treatmentOptions().find((o) => o.groupLabel === 'Del presupuesto')!;
+      internals(fixture).onTreatmentChange(pending.id);
+
+      fill(fixture);
+      expect((fixture.componentInstance as unknown as { treatmentId: () => string | null }).treatmentId()).toBeNull();
+      expect(internals(fixture).treatmentOptions().some((o) => o.groupLabel === 'Del presupuesto')).toBe(false);
+      choose(fixture, 'Ya es paciente');
+      choose(fixture, 'Paciente nuevo');
+
+      const first = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#guest-first-name')!;
+      expect(first.value.trim()).toBe('lucía');
     });
   });
 

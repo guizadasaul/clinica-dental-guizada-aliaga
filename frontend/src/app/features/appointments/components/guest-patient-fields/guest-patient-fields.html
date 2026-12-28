@@ -1,0 +1,55 @@
+<div class="guest__names">
+  <div class="guest__field">
+    <label class="guest__label" for="guest-first-name">Nombre</label>
+    <input
+      id="guest-first-name"
+      class="guest__input"
+      [class.guest__input--invalid]="firstName.showError()"
+      type="text"
+      autocomplete="off"
+      [attr.maxlength]="nameMaxLength"
+      [value]="firstName.value()"
+      (input)="onInput(firstName, $event)"
+      (blur)="onBlur(firstName)"
+      [attr.aria-invalid]="firstName.showError() || null"
+      [attr.aria-describedby]="firstName.showError() ? 'guest-first-name-err' : null"
+    />
+    @if (firstName.showError()) {
+      <p class="guest__error" id="guest-first-name-err" role="alert">{{ firstName.error() }}</p>
+    }
+  </div>
+  <div class="guest__field">
+    <label class="guest__label" for="guest-last-name">Apellido paterno</label>
+    <input
+      id="guest-last-name"
+      class="guest__input"
+      [class.guest__input--invalid]="lastName.showError()"
+      type="text"
+      autocomplete="off"
+      [attr.maxlength]="nameMaxLength"
+      [value]="lastName.value()"
+      (input)="onInput(lastName, $event)"
+      (blur)="onBlur(lastName)"
+      [attr.aria-invalid]="lastName.showError() || null"
+      [attr.aria-describedby]="lastName.showError() ? 'guest-last-name-err' : null"
+    />
+    @if (lastName.showError()) {
+      <p class="guest__error" id="guest-last-name-err" role="alert">{{ lastName.error() }}</p>
+    }
+  </div>
+</div>
+<div class="guest__field">
+  <span class="guest__label">Teléfono</span>
+  <app-phone-input [value]="phone()" (changed)="onPhone($event)" />
+  @if (phoneMissing()) {
+    <p class="guest__error" role="alert">Escribe su teléfono completo, para poder avisarle de la cita.</p>
+  }
+  @if (owner(); as patient) {
+    <output class="guest__owner">
+      <span>Este número es de <strong>{{ patient.name }}</strong>.</span>
+      <button type="button" class="guest__owner-btn" (click)="useRecord.emit(patient.id)">
+        Agendar con su ficha
+      </button>
+    </output>
+  }
+</div>

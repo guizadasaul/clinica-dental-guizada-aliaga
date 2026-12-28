@@ -22,6 +22,7 @@ import type { User } from '../../../auth/domain/User.js';
 import type { DoctorScheduleBlock } from '../../../doctors/domain/DoctorScheduleRepository.js';
 import { ListAppointmentsQueryDto } from './dto/list-appointments-query.dto.js';
 import { CreateDoctorAppointmentDto } from './dto/create-doctor-appointment.dto.js';
+import { LinkAppointmentPatientDto } from './dto/link-appointment-patient.dto.js';
 import { RescheduleDoctorAppointmentDto } from './dto/reschedule-doctor-appointment.dto.js';
 import { CancelDoctorAppointmentDto } from './dto/cancel-doctor-appointment.dto.js';
 import { CreateTimeBlockDto } from './dto/create-time-block.dto.js';
@@ -79,6 +80,28 @@ export class DoctorAppointmentsController {
     @Body() dto: CreateDoctorAppointmentDto,
   ): Promise<AppointmentWithPatient> {
     return this.appointmentsService.createByDoctor(appUser.id, dto);
+  }
+
+  @Get('doctor/:id')
+  @Roles(UserRole.ODONTOLOGIST)
+  findOwn(
+    @CurrentAppUser() appUser: User,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AppointmentWithPatient> {
+    return this.appointmentsService.findOwnAppointment(appUser.id, id);
+  }
+
+  // La persona a la que se le dio hora sin ficha ya la tiene: la cita pasa a
+  // ser de ese paciente.
+  @Post('doctor/:id/patient')
+  @HttpCode(200)
+  @Roles(UserRole.ODONTOLOGIST)
+  linkPatient(
+    @CurrentAppUser() appUser: User,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: LinkAppointmentPatientDto,
+  ): Promise<AppointmentWithPatient> {
+    return this.appointmentsService.linkPatient(appUser.id, id, dto.patientId);
   }
 
   // CLI-149: reprogramar/cancelar solo citas propias — una de otro doctor

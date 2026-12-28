@@ -110,6 +110,45 @@
           </button>
         </div>
       </fieldset>
+    } @else if (linking()) {
+      <fieldset class="detail-modal__link">
+        <legend class="detail-modal__link-title">¿De qué paciente es esta cita?</legend>
+        @if (patientsLoading()) {
+          <p class="detail-modal__link-hint">Cargando pacientes...</p>
+        } @else if (patientsFailed()) {
+          <p class="detail-modal__error" role="alert">
+            No pudimos cargar los pacientes.
+            <button type="button" class="detail-modal__retry" (click)="startLinking()">Reintentar</button>
+          </p>
+        } @else {
+          <app-catalog-picker
+            noun="paciente"
+            [items]="patientOptions()"
+            [selectedId]="linkPatientId()"
+            (selectedChange)="linkPatientId.set($event)"
+          />
+        }
+        @if (error()) {
+          <p class="detail-modal__error" role="alert">{{ error() }}</p>
+        }
+        <div class="detail-modal__actions">
+          <button
+            type="button"
+            class="detail-modal__btn detail-modal__btn--ghost"
+            (click)="stopLinking()"
+          >
+            Volver
+          </button>
+          <button
+            type="button"
+            class="detail-modal__btn detail-modal__btn--primary"
+            [disabled]="!linkPatientId() || savingLink()"
+            (click)="confirmLink()"
+          >
+            {{ savingLink() ? 'Guardando...' : 'Usar esta ficha' }}
+          </button>
+        </div>
+      </fieldset>
     } @else {
       @if (error()) {
         <p class="detail-modal__error" role="alert">{{ error() }}</p>
@@ -130,6 +169,14 @@
         <p class="detail-modal__error" role="alert">
           No se pudo verificar el diagnóstico del paciente. Cierra y vuelve a abrir la cita.
         </p>
+      }
+      @if (!appointment().patientId) {
+        <div class="detail-modal__no-record">
+          <p><strong>Todavía no tiene ficha.</strong> Regístrala cuando venga, o usa la que ya tenía.</p>
+          <button type="button" class="detail-modal__btn detail-modal__btn--ghost" (click)="startLinking()">
+            Ya tiene ficha
+          </button>
+        </div>
       }
       <div class="detail-modal__actions">
         @if (canMarkNoShow() || isNoShow()) {
@@ -175,6 +222,14 @@
           >
             Registrar tratamiento
           </button>
+        } @else {
+          <a
+            class="detail-modal__btn detail-modal__btn--primary"
+            routerLink="/dashboard/pacientes/nuevo"
+            [queryParams]="{ cita: appointment().id }"
+          >
+            Registrar su ficha
+          </a>
         }
       </div>
     }

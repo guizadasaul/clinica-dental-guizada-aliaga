@@ -6,6 +6,7 @@ import { signal } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { of, throwError, type Observable } from 'rxjs';
 import { DoctorAgendaComponent } from './doctor-agenda';
+import type { NewPatientSlot } from '../book-appointment-dialog/book-appointment-dialog';
 import { AppointmentsService } from '../../services/appointments.service';
 import type {
   AppointmentAgendaItem,
@@ -598,7 +599,7 @@ describe('DoctorAgendaComponent', () => {
         cellsFor: (date: string) => { minutes: number; bookable: boolean; walkIn: boolean }[];
         onBookSlot: (date: string, cell: { minutes: number; bookable: boolean; walkIn: boolean }) => void;
         bookingWalkIn: () => boolean;
-        onNewPatient: (choice: { minutes: number; durationMinutes: number }) => void;
+        onNewPatient: (choice: NewPatientSlot) => void;
         walkInDraft: () => unknown;
         onWalkInRegistered: (patientId: string | null) => Promise<void>;
         detailAppointment: () => AppointmentAgendaItem | null;
@@ -607,6 +608,7 @@ describe('DoctorAgendaComponent', () => {
         fixture.componentInstance as unknown as WalkIn;
       // Miércoles 07/10/2026, 15:00 en La Paz. Solo se fija Date.
       const TODAY = '2026-10-07';
+      const PREFILL = { firstName: 'Lucía', lastNamePaternal: 'Vargas', phone: '', emergencyContactPhone: '' };
       function atWednesday3pm(): void {
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(new Date(`${TODAY}T15:00:00-04:00`));
@@ -639,9 +641,11 @@ describe('DoctorAgendaComponent', () => {
         appointmentsService.createByDoctor.mockReturnValue(of(created));
         const nine = walk(fixture).cellsFor(TODAY).find((c) => c.minutes === 9 * 60)!;
         walk(fixture).onBookSlot(TODAY, nine);
-        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 45 });
+        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 45, prefill: PREFILL });
         await settle(fixture);
-        expect((fixture.nativeElement as HTMLElement).querySelector('app-patient-wizard')).not.toBeNull();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector('app-patient-wizard')).not.toBeNull();
+        expect(root.querySelector<HTMLInputElement>('#firstName')!.value).toBe('Lucía');
 
         await walk(fixture).onWalkInRegistered('nuevo');
 
@@ -660,7 +664,7 @@ describe('DoctorAgendaComponent', () => {
         const { fixture, appointmentsService } = setup([]);
         await settle(fixture);
         walk(fixture).onBookSlot(TODAY, walk(fixture).cellsFor(TODAY).find((c) => c.minutes === 9 * 60)!);
-        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 30 });
+        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 30, prefill: PREFILL });
 
         await walk(fixture).onWalkInRegistered(null);
 
@@ -941,6 +945,24 @@ describe('DoctorAgendaComponent', () => {
   });
 
   // CLI-208
+  it('una cita sin ficha lleva su marca; al unirla a un paciente la pierde y la hoja sigue abierta', async () => {
+    const guest = fakeAppointment({ patientId: null, patientFirstName: null, guestFirstName: 'Lucía', source: 'doctor' });
+    const { fixture } = setup([guest]);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.agenda-slot')!.textContent).toContain('Sin ficha');
+
+    const component = fixture.componentInstance as unknown as {
+      onLinked: (a: AppointmentAgendaItem) => void;
+      detailAppointment: () => AppointmentAgendaItem | null;
+    };
+    component.onLinked({ ...guest, patientId: 'p-2', patientFirstName: 'Lucía' });
+    fixture.detectChanges();
+
+    expect(root.querySelector('.agenda-slot')!.textContent).not.toContain('Sin ficha');
+    expect(component.detailAppointment()?.patientId).toBe('p-2');
+  });
+
   describe('"No asistió"', () => {
     it('pide también las "No asistió" y las dibuja atenuadas con su etiqueta', async () => {
       const noShow = fakeAppointment({ id: 'appt-ns', status: 'no_show' });
