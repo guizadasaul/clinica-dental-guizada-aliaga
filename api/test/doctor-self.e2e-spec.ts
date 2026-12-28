@@ -102,7 +102,7 @@ describe('Configuración del doctor (e2e) — CLI-191', () => {
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = moduleFixture.get(PrismaService);
     await cleanup();
     doctorA = await createDoctor('doctora');

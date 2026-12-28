@@ -112,7 +112,7 @@ describe('Chatbot: identidad por WhatsApp (e2e) — CLI-100 y CLI-146', () => {
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
     prisma = app.get(PrismaService);
     linking = app.get(ChannelLinkingService);

@@ -144,7 +144,7 @@ describe('Consulta web en el presupuesto (e2e) — CLI-257', () => {
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = moduleFixture.get(PrismaService);
     confirmations = moduleFixture.get(BookingConfirmationRepository);
     webConsultations = moduleFixture.get(WebConsultationRepository);

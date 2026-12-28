@@ -90,7 +90,7 @@ describe('Lista de pacientes de Finanzas (e2e) — CLI-190', () => {
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = moduleFixture.get(PrismaService);
     await cleanup();
     doctorId = await createUser('doctor', 'odontologist');
