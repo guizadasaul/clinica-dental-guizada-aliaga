@@ -333,7 +333,7 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
   protected readonly loading = signal(false);
   /** La semana (su lunes) de las citas que se están mostrando. */
   private readonly loadedWeek = signal<string | null>(null);
-  /** La semana a la vista todavía no llegó: sin sus citas, todo parecería libre. */
+  /** La semana a la vista todavía no llegó: sin sus citas, los horarios parecerían libres. */
   protected readonly weekPending = computed(
     () => this.loading() && this.loadedWeek() !== this.selectedDate(),
   );
