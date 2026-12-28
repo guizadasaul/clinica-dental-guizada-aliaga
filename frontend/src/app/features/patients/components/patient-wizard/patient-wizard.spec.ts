@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { NEVER, of, throwError } from 'rxjs';
@@ -8,25 +8,28 @@ import { ChatActionEvents } from '../../../chatbot/services/chat-action-events.s
 import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service';
 import { MedicalConditionsService } from '../../../medical-conditions/services/medical-conditions.service';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import { UNSAVED_CHANGES_MESSAGE } from '../../../../core/guards/unsaved-changes.guard';
 
 // Cada paso tiene su propio spec; acá se prueba el recorrido del wizard.
-@Component({ selector: 'app-step-patient-data', standalone: true, template: 'paso 1' })
+@Component({ selector: 'app-step-patient-data', standalone: true, template: '<input class="s1" />' })
 class Step1Stub {
   readonly loading = input(false);
   readonly existingPatient = input<unknown>(null);
   readonly prefill = input<unknown>(null);
   readonly fieldOptions = input<unknown>(null);
   readonly submitStep = output<unknown>();
+  readonly edited = output<void>();
 }
-@Component({ selector: 'app-step-medical-history', standalone: true, template: 'paso 2' })
+@Component({ selector: 'app-step-medical-history', standalone: true, template: '<input class="s2" />' })
 class Step2Stub {
   readonly loading = input(false);
   readonly catalog = input<unknown[]>([]);
   readonly initial = input<unknown>(null);
   readonly submitStep = output<unknown>();
+  readonly edited = output<void>();
   readonly back = output<void>();
 }
-@Component({ selector: 'app-step-oral-hygiene', standalone: true, template: 'paso 3' })
+@Component({ selector: 'app-step-oral-hygiene', standalone: true, template: '<input class="s3" />' })
 class Step3Stub {
   readonly loading = input(false);
   readonly initialHygiene = input<unknown>(null);
@@ -46,6 +49,10 @@ class Step4Stub {
   readonly submitStep = output<unknown>();
   readonly closeWithoutChanges = output<void>();
   readonly back = output<void>();
+  readonly pending = signal(false);
+  hasUnsavedChanges(): boolean {
+    return this.pending();
+  }
 }
 
 function httpError(message: unknown) {
@@ -111,12 +118,24 @@ function step<T>(
   return fixture.debugElement.query(By.directive(type)).componentInstance as T;
 }
 
-/** Recorre el asistente de un paciente nuevo hasta quedar parado en el paso 3, sin enviarlo. */
-async function advanceToStep3(fixture: ReturnType<typeof setup>['fixture']): Promise<void> {
+/** Envía el paso 1 de un paciente nuevo: queda en el paso 2, sin nada guardado. */
+async function advanceToStep2(fixture: ReturnType<typeof setup>['fixture']): Promise<void> {
   step(fixture, Step1Stub).submitStep.emit({ firstName: 'Ana' });
   await settle(fixture);
+}
+
+/** Envía también el paso 2: ahí se crea la ficha y, si nada falla, queda en el paso 3. */
+async function advanceToStep3(fixture: ReturnType<typeof setup>['fixture']): Promise<void> {
+  await advanceToStep2(fixture);
   step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
   await settle(fixture);
+}
+
+/** Escribir en un campo del paso `n` (los eventos suben desde el campo). */
+function typeIn(fixture: ReturnType<typeof setup>['fixture'], n: 1 | 2 | 3): void {
+  (fixture.nativeElement as HTMLElement)
+    .querySelector(`.s${n}`)!
+    .dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 const HYGIENE = { hygieneHabits: { a: 1 }, clinicalExam: { b: 2 } };
@@ -140,11 +159,9 @@ describe('PatientWizardComponent', () => {
       await settle(fixture);
 
       await advanceToStep3(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
 
       expect(patients.createPatient).toHaveBeenCalledWith({ firstName: 'Ana' });
-      expect(text(fixture)).toContain('Paso 4 de 4');
+      expect(text(fixture)).toContain('Paso 3 de 4');
     });
 
     it('si el backend dice que ya existe (409), muestra el motivo y vuelve al paso 1 para corregirlo', async () => {
@@ -155,34 +172,32 @@ describe('PatientWizardComponent', () => {
       await settle(fixture);
 
       await advanceToStep3(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
 
-      expect(text(fixture)).toContain('Ya existe Beto Bravo con ese documento');
+      // En el encabezado fijo: a la vista aunque el doctor esté al pie del formulario.
+      expect((fixture.nativeElement as HTMLElement).querySelector('.wizard__header')!.textContent).toContain(
+        'Ya existe Beto Bravo con ese documento',
+      );
       expect(text(fixture)).toContain('Paso 1 de 4');
-      expect(patients.createHygieneHabits).not.toHaveBeenCalled();
+      expect(patients.createMedicalHistory).not.toHaveBeenCalled();
     });
   });
 
-  // CLI-182: el paciente nuevo se crea recién al terminar el paso 3.
-  describe('el paciente nuevo se crea al terminar el paso 3 (CLI-182)', () => {
-    it('los pasos 1 y 2 no crean nada: cerrar el asistente ahí no deja ningún paciente', async () => {
+  // CLI-182: antes de eso, cerrar el asistente no deja nada creado.
+  describe('el paciente nuevo se crea al llegar al paso 3', () => {
+    it('el paso 1 no crea nada: cerrar el asistente en el paso 2 no deja ningún paciente', async () => {
       const { fixture, patients, events } = setup({});
       await settle(fixture);
 
-      step(fixture, Step1Stub).submitStep.emit({ firstName: 'Ana' });
-      await settle(fixture);
-      step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
-      await settle(fixture);
+      await advanceToStep2(fixture);
       (fixture.componentInstance as unknown as { onCancel(): void }).onCancel();
 
-      expect(text(fixture)).toContain('Paso 3 de 4');
+      expect(text(fixture)).toContain('Paso 2 de 4');
       expect(patients.createPatient).not.toHaveBeenCalled();
       expect(patients.createMedicalHistory).not.toHaveBeenCalled();
       expect(events.cancelled).toBe(1);
     });
 
-    it('al terminar el paso 3 crea el paciente, sus antecedentes y la higiene bucal, en ese orden', async () => {
+    it('al llegar al paso 3 ya están el paciente y sus antecedentes, en ese orden, y lo avisa', async () => {
       const { fixture, patients } = setup({});
       const calls: string[] = [];
       patients.createPatient.mockImplementation(() => {
@@ -193,25 +208,42 @@ describe('PatientWizardComponent', () => {
         calls.push('antecedentes');
         return of({});
       });
-      patients.createHygieneHabits.mockImplementation(() => {
-        calls.push('higiene');
-        return of({});
-      });
+      const created = vi.fn();
+      fixture.componentInstance.patientCreated.subscribe(created);
       await settle(fixture);
 
       await advanceToStep3(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
 
-      expect(calls).toEqual(['paciente', 'antecedentes', 'higiene']);
+      expect(text(fixture)).toContain('Paso 3 de 4');
+      expect(calls).toEqual(['paciente', 'antecedentes']);
       expect(patients.createMedicalHistory).toHaveBeenCalledWith('patient-new', { conditions: [] });
+      expect(patients.createHygieneHabits).not.toHaveBeenCalled();
+      expect(created.mock.calls).toEqual([['patient-new']]);
     });
 
-    it('si falla algo a medias, reintentar no duplica al paciente ni sus antecedentes', async () => {
+    it('si fallan los antecedentes tras crear al paciente, reintentar no lo duplica', async () => {
       const { fixture, patients } = setup({});
-      patients.createHygieneHabits.mockReturnValueOnce(throwError(() => new Error('500')));
+      patients.createMedicalHistory.mockReturnValueOnce(httpError('Condición desconocida'));
       const created = vi.fn();
       fixture.componentInstance.patientCreated.subscribe(created);
+      await settle(fixture);
+
+      await advanceToStep3(fixture);
+      expect(text(fixture)).toContain('Condición desconocida');
+      expect(text(fixture)).toContain('Paso 2 de 4');
+
+      step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
+      await settle(fixture);
+
+      expect(patients.createPatient).toHaveBeenCalledTimes(1);
+      expect(patients.createMedicalHistory).toHaveBeenCalledTimes(2);
+      expect(created).toHaveBeenCalledTimes(1);
+      expect(text(fixture)).toContain('Paso 3 de 4');
+    });
+
+    it('si falla la higiene, reintentar no duplica al paciente ni sus antecedentes', async () => {
+      const { fixture, patients } = setup({});
+      patients.createHygieneHabits.mockReturnValueOnce(throwError(() => new Error('500')));
       await settle(fixture);
 
       await advanceToStep3(fixture);
@@ -226,43 +258,33 @@ describe('PatientWizardComponent', () => {
       expect(patients.createPatient).toHaveBeenCalledTimes(1);
       expect(patients.createMedicalHistory).toHaveBeenCalledTimes(1);
       expect(text(fixture)).toContain('Paso 4 de 4');
-      // Avisa que la ficha ya existe, una sola vez y sin esperar al examen dental.
-      expect(created.mock.calls).toEqual([['patient-new']]);
     });
 
-    it('si falla un antecedente tras crear al paciente, reintenta solo los antecedentes', async () => {
-      const { fixture, patients } = setup({});
-      patients.createMedicalHistory.mockReturnValueOnce(httpError('Condición desconocida'));
-      await settle(fixture);
-
-      await advanceToStep3(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
-      expect(text(fixture)).toContain('Condición desconocida');
-      expect(patients.createHygieneHabits).not.toHaveBeenCalled();
-
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
-
-      expect(patients.createPatient).toHaveBeenCalledTimes(1);
-      expect(patients.createMedicalHistory).toHaveBeenCalledTimes(2);
-      expect(patients.createHygieneHabits).toHaveBeenCalledTimes(1);
-    });
-
-    it('un error de red al crear se queda en el paso 3 para reintentar', async () => {
+    it('un error de red al crear se queda en el paso 2 para reintentar', async () => {
       const { fixture, patients } = setup({});
       patients.createPatient.mockReturnValueOnce(throwError(() => ({ status: 0 })));
       await settle(fixture);
 
       await advanceToStep3(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
-      expect(text(fixture)).toContain('Paso 3 de 4');
+      expect(text(fixture)).toContain('Paso 2 de 4');
+      expect(patients.createMedicalHistory).not.toHaveBeenCalled();
 
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
+      step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
       await settle(fixture);
       expect(patients.createPatient).toHaveBeenCalledTimes(2);
-      expect(text(fixture)).toContain('Paso 4 de 4');
+      expect(text(fixture)).toContain('Paso 3 de 4');
+    });
+
+    it('volver al paso 1 con la ficha ya creada la corrige, no crea otra', async () => {
+      const { fixture, patients } = setup({});
+      await settle(fixture);
+      await advanceToStep3(fixture);
+
+      step(fixture, Step1Stub).submitStep.emit({ firstName: 'Ana María' });
+      await settle(fixture);
+
+      expect(patients.updatePatient).toHaveBeenCalledWith('patient-new', { firstName: 'Ana María' });
+      expect(patients.createPatient).toHaveBeenCalledTimes(1);
     });
 
     it('volver atrás no vacía los pasos anteriores (quedan montados, solo ocultos)', async () => {
@@ -287,18 +309,112 @@ describe('PatientWizardComponent', () => {
       );
       await settle(fixture);
       await advanceToStep3(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
 
       step(fixture, Step1Stub).submitStep.emit({ firstName: 'Ana', dni: '999' });
       await settle(fixture);
       step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
       await settle(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
 
       expect(patients.createPatient).toHaveBeenLastCalledWith({ firstName: 'Ana', dni: '999' });
-      expect(text(fixture)).toContain('Paso 4 de 4');
+      expect(text(fixture)).toContain('Paso 3 de 4');
+    });
+  });
+
+  // El aviso al salir dice lo que de verdad se pierde.
+  describe('cambios sin guardar', () => {
+    const lost = (steps: string) =>
+      `La ficha ya está guardada. Si sales, solo se pierde lo que no guardaste en ${steps}. ¿Salir de todos modos?`;
+
+    it('sin escribir nada no hay nada que perder', async () => {
+      const { fixture } = setup({});
+      await settle(fixture);
+
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+    });
+
+    it('en los pasos 1 y 2 de un paciente nuevo se pierde todo', async () => {
+      const { fixture } = setup({});
+      await settle(fixture);
+      typeIn(fixture, 1);
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+      await advanceToStep2(fixture);
+
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+      expect(fixture.componentInstance.unsavedChangesMessage()).toBe(UNSAVED_CHANGES_MESSAGE);
+    });
+
+    it('recién llegado al paso 3 ya está todo guardado; después solo se pierde ese paso', async () => {
+      const { fixture } = setup({});
+      const wizard = fixture.componentInstance;
+      await settle(fixture);
+      typeIn(fixture, 1);
+      await advanceToStep2(fixture);
+      typeIn(fixture, 2);
+      step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
+      await settle(fixture);
+      expect(wizard.hasUnsavedChanges()).toBe(false);
+
+      typeIn(fixture, 3);
+      expect(wizard.hasUnsavedChanges()).toBe(true);
+      expect(wizard.unsavedChangesMessage()).toBe(lost('«Higiene bucal»'));
+
+      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
+      await settle(fixture);
+      expect(wizard.hasUnsavedChanges()).toBe(false);
+    });
+
+    it('en el paso 4 lo dice el examen dental, y al guardarlo ya no falta nada', async () => {
+      const { fixture } = setup({});
+      const wizard = fixture.componentInstance;
+      await settle(fixture);
+      await advanceToStep3(fixture);
+      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
+      await settle(fixture);
+      expect(wizard.hasUnsavedChanges()).toBe(false);
+
+      step(fixture, Step4Stub).pending.set(true);
+      expect(wizard.unsavedChangesMessage()).toBe(lost('«Examen dental»'));
+
+      step(fixture, Step4Stub).submitStep.emit({ findings: [] });
+      await settle(fixture);
+      expect(wizard.hasUnsavedChanges()).toBe(false);
+    });
+
+    it('si fallan los antecedentes, el paciente ya no cuenta como perdido', async () => {
+      const { fixture, patients } = setup({});
+      patients.createMedicalHistory.mockReturnValueOnce(httpError('Condición desconocida'));
+      await settle(fixture);
+      typeIn(fixture, 1);
+      await advanceToStep2(fixture);
+      typeIn(fixture, 2);
+      step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
+      await settle(fixture);
+
+      expect(fixture.componentInstance.unsavedChangesMessage()).toBe(lost('«Antecedentes personales»'));
+    });
+
+    it('volver atrás y cambiar algo con un toque también cuenta, y nombra cada paso en orden', async () => {
+      const { fixture } = setup({});
+      await settle(fixture);
+      await advanceToStep3(fixture);
+      typeIn(fixture, 3);
+
+      step(fixture, Step2Stub).edited.emit();
+      step(fixture, Step1Stub).edited.emit();
+
+      expect(fixture.componentInstance.unsavedChangesMessage()).toBe(
+        lost('«Datos personales», «Antecedentes personales», «Higiene bucal»'),
+      );
+    });
+
+    it('al corregir un diagnóstico, el aviso es el general', async () => {
+      const { fixture } = setup({ existingPatientId: 'patient-1' });
+      await settle(fixture);
+      step(fixture, Step4Stub).pending.set(true);
+
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+      expect(fixture.componentInstance.unsavedChangesMessage()).toBe(UNSAVED_CHANGES_MESSAGE);
     });
   });
 
@@ -317,12 +433,11 @@ describe('PatientWizardComponent', () => {
 
       step(fixture, Step2Stub).submitStep.emit({ conditions: [] });
       await settle(fixture);
-      expect(patients.createMedicalHistory).not.toHaveBeenCalled();
+      expect(patients.createPatient).toHaveBeenCalledWith({ firstName: 'Ana', userId: 'user-1' });
+      expect(patients.createMedicalHistory).toHaveBeenCalledWith('patient-new', { conditions: [] });
 
       step(fixture, Step3Stub).submitStep.emit({ hygieneHabits: { a: 1 }, clinicalExam: { b: 2 } });
       await settle(fixture);
-      expect(patients.createPatient).toHaveBeenCalledWith({ firstName: 'Ana', userId: 'user-1' });
-      expect(patients.createMedicalHistory).toHaveBeenCalledWith('patient-new', { conditions: [] });
       expect(patients.createHygieneHabits).toHaveBeenCalledWith('patient-new', { a: 1 });
       expect(patients.createClinicalExam).toHaveBeenCalledWith('patient-new', { b: 2 });
       expect(step(fixture, Step4Stub).catalog()).toEqual([{ id: 'cat-1' }]);
@@ -408,13 +523,11 @@ describe('PatientWizardComponent', () => {
       await settle(fixture);
 
       await advanceToStep3(fixture);
-      step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-      await settle(fixture);
 
       expect(
         (fixture.nativeElement as HTMLElement).querySelector('.wizard__error')?.textContent,
       ).toContain(expected);
-      expect(text(fixture)).toContain('Paso 3 de 4');
+      expect(text(fixture)).toContain('Paso 2 de 4');
     });
 
     it.each([[null], ['texto plano'], [{ error: null }], [{ error: { sinMessage: true } }]])(
@@ -425,8 +538,6 @@ describe('PatientWizardComponent', () => {
         await settle(fixture);
 
         await advanceToStep3(fixture);
-        step(fixture, Step3Stub).submitStep.emit(HYGIENE);
-        await settle(fixture);
 
         expect(text(fixture)).toContain('Error al guardar los datos del paciente');
       },

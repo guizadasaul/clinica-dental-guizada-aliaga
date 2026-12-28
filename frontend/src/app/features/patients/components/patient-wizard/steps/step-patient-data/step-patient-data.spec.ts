@@ -92,6 +92,26 @@ function fillRequiredFields(fixture: ReturnType<typeof setup>): void {
 }
 
 describe('StepPatientDataComponent', () => {
+  it('cambiar un teléfono, el suyo o el de emergencia, avisa que hay un cambio; abrir la ficha no', async () => {
+    const fixture = setup();
+    const edited = vi.fn();
+    fixture.componentInstance.edited.subscribe(edited);
+    fixture.componentRef.setInput('prefill', {
+      firstName: 'Lucía',
+      lastNamePaternal: 'Vargas',
+      phone: '+59170012345',
+      emergencyContactPhone: '',
+    });
+    await settle(fixture);
+    expect(edited).not.toHaveBeenCalled();
+
+    const [own, emergency] = elAll<HTMLInputElement>(fixture, PHONE_NATIONAL_INPUTS);
+    type(own, '70012346');
+    type(emergency, '77777777');
+
+    expect(edited).toHaveBeenCalledTimes(2);
+  });
+
   it('marca en rojo los campos obligatorios vacíos al enviar, sin emitir', async () => {
     const fixture = setup();
     await settle(fixture);

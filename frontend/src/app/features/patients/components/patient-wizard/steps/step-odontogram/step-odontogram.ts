@@ -319,6 +319,11 @@ export class StepOdontogramComponent {
     return 'General';
   }
 
+  /** Hallazgos distintos de los guardados, o uno a medio cargar en el panel: es lo que se pierde al salir. */
+  hasUnsavedChanges(): boolean {
+    return this.hasChanges() || (this.panelOpen() && this.panelDiagnosisCode() !== '');
+  }
+
   // ── Chart ────────────────────────────────────────────────────────────────
 
   protected onToothClick(toothNumber: number): void {

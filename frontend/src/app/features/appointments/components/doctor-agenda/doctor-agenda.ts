@@ -40,6 +40,7 @@ import { AppointmentDetailDialogComponent } from '../appointment-detail-dialog/a
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { PatientWizardComponent } from '../../../patients/components/patient-wizard/patient-wizard';
+import { UNSAVED_CHANGES_MESSAGE, type HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
 import { SwipeNavDirective } from '../../../../shared/directives/swipe-nav.directive';
 import { ViewportService } from '../../../../shared/services/viewport.service';
 import type { PatientPrefill } from '../../../patients/models/patient-prefill';
@@ -264,7 +265,7 @@ function assignLanes(
   templateUrl: './doctor-agenda.html',
   styleUrl: './doctor-agenda.scss',
 })
-export class DoctorAgendaComponent implements OnInit {
+export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly authService = inject(AuthService);
   private readonly patientsService = inject(PatientsService);
@@ -393,6 +394,9 @@ export class DoctorAgendaComponent implements OnInit {
   protected readonly bookingWalkIn = signal(false);
   /** CLI-264: paciente nuevo que se está registrando para un horario de la agenda. */
   protected readonly walkInDraft = signal<WalkInDraft | null>(null);
+  /** Su ficha ya quedó guardada, aunque falte terminarla. */
+  protected readonly walkInSaved = signal(false);
+  private readonly walkInWizard = viewChild<PatientWizardComponent>('walkInWizard');
   /** CLI-151: turno propio clickeado — con valor, el detalle está abierto. */
   protected readonly detailAppointment = signal<AppointmentAgendaItem | null>(null);
   /** CLI-151: cita que se está reprogramando — la agenda espera el click en el horario nuevo. */
@@ -879,12 +883,28 @@ export class DoctorAgendaComponent implements OnInit {
     if (!slot) {
       return;
     }
+    this.walkInSaved.set(false);
     this.walkInDraft.set({ date: slot.date, ...choice, walkIn: this.bookingWalkIn() });
     this.bookingSlot.set(null);
   }
 
+  /** Solo hay algo sin guardar mientras se registra al paciente nuevo encima de la agenda. */
+  hasUnsavedChanges(): boolean {
+    return this.walkInWizard()?.hasUnsavedChanges() ?? false;
+  }
+
+  unsavedChangesMessage(): string {
+    return this.walkInWizard()?.unsavedChangesMessage() ?? UNSAVED_CHANGES_MESSAGE;
+  }
+
   protected onWalkInCancelled(): void {
+    if (this.hasUnsavedChanges() && !globalThis.confirm(this.unsavedChangesMessage())) {
+      return;
+    }
     this.walkInDraft.set(null);
+    if (this.walkInSaved()) {
+      this.showNotice('La ficha quedó registrada, pero la cita no. Toca el horario en la agenda para agendarla.');
+    }
   }
 
   /** Ficha terminada: queda su cita en el horario elegido y se abre para registrar el tratamiento. */

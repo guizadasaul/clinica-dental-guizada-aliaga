@@ -111,7 +111,7 @@ describe('Baja lógica de pacientes (e2e) — CLI-184', () => {
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = moduleFixture.get(PrismaService);
     await cleanup();
     doctor = await createUser('doctor', 'odontologist');

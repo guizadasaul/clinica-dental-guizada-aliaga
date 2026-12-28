@@ -38,7 +38,7 @@ describe('Public forms security (e2e) — CLI-36', () => {
     // Misma configuración que producción (helmet, CORS, límite de body,
     // ValidationPipe endurecido) — ver api/src/app.config.ts.
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
     prisma = moduleFixture.get(PrismaService);
   });

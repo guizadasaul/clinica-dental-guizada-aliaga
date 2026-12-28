@@ -3,6 +3,8 @@ import type { CanDeactivateFn } from '@angular/router';
 /** Pantallas con un formulario que se puede abandonar a la mitad. */
 export interface HasUnsavedChanges {
   hasUnsavedChanges(): boolean;
+  /** Qué se pierde, si la pantalla ya guardó una parte; sin esto, el aviso general. */
+  unsavedChangesMessage?(): string;
 }
 
 export const UNSAVED_CHANGES_MESSAGE =
@@ -13,4 +15,5 @@ export const UNSAVED_CHANGES_MESSAGE =
  * pantalla tiene cambios sin guardar, pregunta antes de salir.
  */
 export const unsavedChangesGuard: CanDeactivateFn<Partial<HasUnsavedChanges>> = (component) =>
-  !component?.hasUnsavedChanges?.() || globalThis.confirm(UNSAVED_CHANGES_MESSAGE);
+  !component?.hasUnsavedChanges?.() ||
+  globalThis.confirm(component.unsavedChangesMessage?.() ?? UNSAVED_CHANGES_MESSAGE);

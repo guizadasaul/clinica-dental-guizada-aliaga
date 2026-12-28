@@ -14,6 +14,7 @@ import { QuoteBuilderComponent } from '../../../quotes/components/quote-builder/
 import { PatientWizardComponent } from '../patient-wizard/patient-wizard';
 import { PatientInvitePanelComponent } from '../patient-invite-panel/patient-invite-panel';
 import { of, throwError } from 'rxjs';
+import { UNSAVED_CHANGES_MESSAGE } from '../../../../core/guards/unsaved-changes.guard';
 import { AppointmentsService } from '../../../appointments/services/appointments.service';
 import { PatientsService } from '../../services/patients.service';
 import { ToastService } from '../../../../shared/services/toast.service';
@@ -53,6 +54,8 @@ class WizardStub {
   readonly patientCreated = output<string>();
   readonly wizardComplete = output<string | null>();
   readonly cancelled = output<void>();
+  readonly hasUnsavedChanges = vi.fn(() => false);
+  readonly unsavedChangesMessage = vi.fn(() => 'Solo se pierde «Higiene bucal».');
 }
 
 @Component({ selector: 'app-patient-invite-panel', standalone: true, template: '' })
@@ -144,15 +147,15 @@ describe('pantallas de un paciente', () => {
       expect(corregir.child.examMode()).toBe('correct');
     });
 
-    it('avisa de cambios sin guardar después de escribir; al terminar ya no', () => {
+    it('si falta guardar algo, y qué, lo dice el asistente; al terminar vuelve a la ficha', () => {
       const { fixture, child, navigate } = mount(PatientDiagnosisPageComponent, PatientWizardComponent, WizardStub);
       expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
 
-      (fixture.nativeElement as HTMLElement).querySelector('input')!.dispatchEvent(new Event('input', { bubbles: true }));
+      child.hasUnsavedChanges.mockReturnValue(true);
       expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+      expect(fixture.componentInstance.unsavedChangesMessage()).toBe('Solo se pierde «Higiene bucal».');
 
       child.wizardComplete.emit('patient-1');
-      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
       expect(navigate).toHaveBeenCalledWith(['/dashboard/pacientes', 'patient-1']);
     });
   });
@@ -189,12 +192,14 @@ describe('pantallas de un paciente', () => {
       expect(navigate.mock.calls).toEqual([[['/dashboard/pacientes']], [['/dashboard/pacientes']]]);
     });
 
-    it('avisa de cambios sin guardar después de escribir', () => {
-      const { fixture } = mount(NewPatientPageComponent, PatientWizardComponent, WizardStub, {});
+    it('si falta guardar algo, y qué, lo dice el asistente', () => {
+      const { fixture, child } = mount(NewPatientPageComponent, PatientWizardComponent, WizardStub, {});
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
 
-      (fixture.nativeElement as HTMLElement).querySelector('input')!.dispatchEvent(new Event('change', { bubbles: true }));
+      child.hasUnsavedChanges.mockReturnValue(true);
 
       expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+      expect(fixture.componentInstance.unsavedChangesMessage()).toBe('Solo se pierde «Higiene bucal».');
     });
 
     describe('con ?cita=, alguien a quien ya se le dio hora', () => {
@@ -266,6 +271,9 @@ describe('pantallas de un paciente', () => {
         const root = fixture.nativeElement as HTMLElement;
         expect(child).toBeUndefined();
         expect(root.textContent).toContain('No pudimos cargar la cita');
+        // Sin formulario a la vista no hay nada que perder.
+        expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+        expect(fixture.componentInstance.unsavedChangesMessage()).toBe(UNSAVED_CHANGES_MESSAGE);
 
         root.querySelector<HTMLButtonElement>('.new-patient__retry')!.click();
         await fixture.whenStable();

@@ -221,7 +221,7 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
 
     app = moduleFixture.createNestApplication<NestExpressApplication>();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
     prisma = moduleFixture.get(PrismaService);
     reports = moduleFixture.get(ReportsService);

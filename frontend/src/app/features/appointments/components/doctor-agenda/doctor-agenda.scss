@@ -213,6 +213,18 @@
     color: #166534;
     font-size: 0.875rem;
     font-weight: 600;
+    // Sin esto, por el left: 50%, un texto largo se parte en la mitad del ancho.
+    width: max-content;
+    max-width: min(32rem, calc(100% - 2 * var(--space-4)));
+
+    // En el celular, encima de la barra de navegación y a la izquierda del
+    // botón del chat (3.5rem), que si no le tapa el texto.
+    @media (max-width: 767px) {
+      bottom: calc(var(--panel-bottom-nav-h, 0px) + var(--space-3));
+      left: var(--space-4);
+      max-width: calc(100% - 3.5rem - 2.5 * var(--space-4));
+      transform: none;
+    }
 
     .material-symbols-outlined {
       font-size: 1.125rem;

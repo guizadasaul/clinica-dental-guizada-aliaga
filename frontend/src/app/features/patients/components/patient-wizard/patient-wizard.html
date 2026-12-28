@@ -28,15 +28,15 @@
         }
       </ol>
     }
-  </div>
 
-  <!-- Error banner -->
-  @if (error()) {
-    <div class="wizard__error" role="alert">
-      <span class="material-symbols-outlined">error</span>
-      {{ error() }}
-    </div>
-  }
+    <!-- Dentro del encabezado fijo: se guarda desde el pie de un formulario largo, y el motivo tiene que verse igual -->
+    @if (error()) {
+      <div class="wizard__error" role="alert">
+        <span class="material-symbols-outlined">error</span>
+        {{ error() }}
+      </div>
+    }
+  </div>
 
   <!-- Step content -->
   <div class="wizard__body">
@@ -74,29 +74,31 @@
       }
 
       @if (visitedSteps().includes(1)) {
-        <div [hidden]="currentStep() !== 1">
+        <div [hidden]="currentStep() !== 1" (input)="markEdited(1)" (change)="markEdited(1)">
           <app-step-patient-data
             [loading]="loading()"
             [existingPatient]="existingPatient()"
             [prefill]="prefill()"
             [fieldOptions]="fieldOptions()"
+            (edited)="markEdited(1)"
             (submitStep)="onStep1Submit($event)"
           />
         </div>
       }
       @if (visitedSteps().includes(2)) {
-        <div [hidden]="currentStep() !== 2">
+        <div [hidden]="currentStep() !== 2" (input)="markEdited(2)" (change)="markEdited(2)">
           <app-step-medical-history
             [loading]="loading()"
             [catalog]="medicalConditionsCatalog()"
             [initial]="savedMedicalHistory()"
+            (edited)="markEdited(2)"
             (submitStep)="onStep2Submit($event)"
             (back)="goBack()"
           />
         </div>
       }
       @if (visitedSteps().includes(3)) {
-        <div [hidden]="currentStep() !== 3">
+        <div [hidden]="currentStep() !== 3" (input)="markEdited(3)" (change)="markEdited(3)">
           <app-step-oral-hygiene
             [loading]="loading()"
             [initialHygiene]="savedHygieneHabits()"
@@ -108,6 +110,7 @@
       }
       @if (currentStep() === 4) {
         <app-step-odontogram
+          #dentalExamStep
           [loading]="loading()"
           [mode]="examMode()"
           [catalog]="diagnosisCatalog()"

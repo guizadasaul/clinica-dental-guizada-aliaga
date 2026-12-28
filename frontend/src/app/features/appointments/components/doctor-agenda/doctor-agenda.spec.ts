@@ -4,6 +4,7 @@ import { Location } from '@angular/common';
 import type { PatientWithUser } from '../../../patients/models/patient.model';
 import { signal } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { of, throwError, type Observable } from 'rxjs';
 import { DoctorAgendaComponent } from './doctor-agenda';
 import type { NewPatientSlot } from '../book-appointment-dialog/book-appointment-dialog';
@@ -15,6 +16,8 @@ import type {
 } from '../../models/appointment.model';
 import { AuthService } from '../../../../auth/application/auth.service';
 import { PatientsService } from '../../../patients/services/patients.service';
+import { PatientWizardComponent } from '../../../patients/components/patient-wizard/patient-wizard';
+import { UNSAVED_CHANGES_MESSAGE } from '../../../../core/guards/unsaved-changes.guard';
 import { TreatmentsService } from '../../../treatments/services/treatments.service';
 import { DiagnosesService } from '../../../diagnoses/services/diagnoses.service';
 import { MedicalConditionsService } from '../../../medical-conditions/services/medical-conditions.service';
@@ -669,6 +672,55 @@ describe('DoctorAgendaComponent', () => {
         await walk(fixture).onWalkInRegistered(null);
 
         expect(appointmentsService.createByDoctor).not.toHaveBeenCalled();
+      });
+
+      /** Con la ficha del paciente nuevo abierta encima de la agenda. */
+      async function openWizard() {
+        atWednesday3pm();
+        const { fixture } = setup([]);
+        await settle(fixture);
+        walk(fixture).onBookSlot(TODAY, walk(fixture).cellsFor(TODAY).find((c) => c.minutes === 9 * 60)!);
+        walk(fixture).onNewPatient({ minutes: 9 * 60, durationMinutes: 30, prefill: PREFILL });
+        await settle(fixture);
+        const root = fixture.nativeElement as HTMLElement;
+        const back = () => root.querySelector<HTMLButtonElement>('app-patient-wizard app-page-header button')!.click();
+        return { fixture, root, back };
+      }
+
+      it('volver sin haber escrito nada no pregunta', async () => {
+        const { fixture, back } = await openWizard();
+        const confirm = vi.spyOn(globalThis, 'confirm');
+
+        back();
+
+        expect(confirm).not.toHaveBeenCalled();
+        expect(walk(fixture).walkInDraft()).toBeNull();
+        expect(fixture.componentInstance.unsavedChangesMessage()).toBe(UNSAVED_CHANGES_MESSAGE);
+        confirm.mockRestore();
+      });
+
+      it('volver con algo escrito pregunta antes, y respeta la respuesta', async () => {
+        const { fixture, root, back } = await openWizard();
+        const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        root.querySelector('#firstName')!.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+        back();
+        expect(walk(fixture).walkInDraft()).not.toBeNull();
+        back();
+        expect(walk(fixture).walkInDraft()).toBeNull();
+        expect(confirm.mock.calls).toEqual([[UNSAVED_CHANGES_MESSAGE], [UNSAVED_CHANGES_MESSAGE]]);
+        confirm.mockRestore();
+      });
+
+      it('si la ficha ya se había guardado, avisa que la cita no quedó', async () => {
+        const { fixture, root, back } = await openWizard();
+        fixture.debugElement.query(By.directive(PatientWizardComponent)).componentInstance.patientCreated.emit('nuevo');
+
+        back();
+        await settle(fixture);
+
+        expect(root.textContent).toContain('La ficha quedó registrada, pero la cita no.');
       });
     });
 
