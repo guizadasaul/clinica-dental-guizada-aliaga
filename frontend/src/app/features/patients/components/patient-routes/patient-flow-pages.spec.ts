@@ -13,6 +13,9 @@ import { RegisterTreatmentComponent } from '../../../treatments/components/regis
 import { QuoteBuilderComponent } from '../../../quotes/components/quote-builder/quote-builder';
 import { PatientWizardComponent } from '../patient-wizard/patient-wizard';
 import { PatientInvitePanelComponent } from '../patient-invite-panel/patient-invite-panel';
+import { of, throwError } from 'rxjs';
+import { AppointmentsService } from '../../../appointments/services/appointments.service';
+import { PatientsService } from '../../services/patients.service';
 import { ToastService } from '../../../../shared/services/toast.service';
 import type { Patient, PatientWithUser } from '../../models/patient.model';
 import type { DentalExamMode } from '../patient-wizard/steps/step-odontogram/step-odontogram';
@@ -46,6 +49,8 @@ class WizardStub {
   readonly backLabel = input('');
   readonly finishLabel = input('');
   readonly patientName = input<string | null>(null);
+  readonly prefill = input<unknown>(null);
+  readonly patientCreated = output<string>();
   readonly wizardComplete = output<string | null>();
   readonly cancelled = output<void>();
 }
@@ -71,15 +76,25 @@ const PATIENT = {
 } as Patient;
 const RECORD = { userId: 'user-1', email: 'ana@correo.com', phone: null, patient: PATIENT } as unknown as PatientWithUser;
 
+const appointments = { getOwn: vi.fn(), linkPatient: vi.fn() };
+const patients = { getAll: vi.fn() };
+
 function mount<T, S>(page: Type<T>, real: Type<unknown>, stub: Type<S>, inputs: Record<string, unknown> = { record: RECORD }) {
-  TestBed.configureTestingModule({ imports: [page], providers: [provideRouter([])] });
+  TestBed.configureTestingModule({
+    imports: [page],
+    providers: [
+      provideRouter([]),
+      { provide: AppointmentsService, useValue: appointments },
+      { provide: PatientsService, useValue: patients },
+    ],
+  });
   TestBed.overrideComponent(page, { remove: { imports: [real] }, add: { imports: [stub] } });
   const fixture = TestBed.createComponent(page);
   for (const [key, value] of Object.entries(inputs)) {
     fixture.componentRef.setInput(key, value);
   }
   fixture.detectChanges();
-  const child = fixture.debugElement.query(By.directive(stub)).componentInstance as S;
+  const child = fixture.debugElement.query(By.directive(stub))?.componentInstance as S;
   const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   return { fixture, child, navigate };
 }
@@ -180,6 +195,97 @@ describe('pantallas de un paciente', () => {
       (fixture.nativeElement as HTMLElement).querySelector('input')!.dispatchEvent(new Event('change', { bubbles: true }));
 
       expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    });
+
+    describe('con ?cita=, alguien a quien ya se le dio hora', () => {
+      const GUEST = {
+        id: 'cita-1',
+        appointmentDatetime: '2026-10-06T00:30:00.000Z',
+        patientId: null,
+        guestFirstName: 'Lucía',
+        guestLastNamePaternal: 'Vargas',
+        guestPhone: '+59170012345',
+      };
+      const IN_AGENDA = [['/dashboard/agenda'], { queryParams: { dia: '2026-10-05', cita: 'cita-1' } }];
+      /** Con la cita ya cargada (o fallida). */
+      async function open() {
+        const page = mount(NewPatientPageComponent, PatientWizardComponent, WizardStub, { cita: 'cita-1' });
+        await page.fixture.whenStable();
+        page.fixture.detectChanges();
+        const wizard = () => page.fixture.debugElement.query(By.directive(WizardStub))?.componentInstance as WizardStub;
+        return { ...page, wizard, child: wizard() };
+      }
+
+      beforeEach(() => {
+        appointments.getOwn.mockReset().mockReturnValue(of(GUEST));
+        appointments.linkPatient.mockReset().mockReturnValue(of(GUEST));
+        patients.getAll.mockReset().mockReturnValue(of([RECORD]));
+      });
+
+      it('empieza con lo anotado; la cita se une apenas existe la ficha, y al final vuelve a ella', async () => {
+        const { child, navigate } = await open();
+
+        expect(child.prefill()).toEqual({
+          firstName: 'Lucía',
+          lastNamePaternal: 'Vargas',
+          phone: '+59170012345',
+          emergencyContactPhone: '',
+        });
+        child.patientCreated.emit('p-nueva');
+        expect(appointments.linkPatient).toHaveBeenCalledWith('cita-1', 'p-nueva');
+        expect(navigate).not.toHaveBeenCalled();
+
+        child.wizardComplete.emit('p-nueva');
+        // El día de la cita es el de Bolivia, no el de UTC.
+        expect(navigate.mock.calls).toEqual([IN_AGENDA]);
+      });
+
+      it('si el teléfono ya es de otro paciente, va como contacto de emergencia', async () => {
+        appointments.getOwn.mockReturnValue(of({ ...GUEST, guestPhone: '+59170000000' }));
+
+        expect((await open()).child.prefill()).toMatchObject({ phone: '', emergencyContactPhone: '+59170000000' });
+      });
+
+      it('sin la lista de pacientes igual se puede registrar', async () => {
+        patients.getAll.mockReturnValue(throwError(() => new Error('sin red')));
+
+        expect((await open()).child.prefill()).toMatchObject({ phone: '+59170012345' });
+      });
+
+      it('si la cita ya tiene ficha, la abre en vez de crear otra', async () => {
+        appointments.getOwn.mockReturnValue(of({ ...GUEST, patientId: 'p-ya' }));
+        const { child, navigate } = await open();
+
+        expect(child).toBeUndefined();
+        expect(navigate).toHaveBeenCalledWith(['/dashboard/pacientes', 'p-ya'], { replaceUrl: true });
+      });
+
+      it('si la cita no carga no deja registrar a ciegas: se reintenta', async () => {
+        appointments.getOwn.mockReturnValueOnce(throwError(() => new Error('sin red')));
+        const { fixture, child, wizard } = await open();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(child).toBeUndefined();
+        expect(root.textContent).toContain('No pudimos cargar la cita');
+
+        root.querySelector<HTMLButtonElement>('.new-patient__retry')!.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(wizard().prefill()).toMatchObject({ firstName: 'Lucía' });
+      });
+
+      it('si la cita no se pudo unir, avisa cómo hacerlo; volver sin terminar lleva a la cita', async () => {
+        appointments.linkPatient.mockReturnValue(throwError(() => new Error('sin red')));
+        const { fixture, child, navigate } = await open();
+        const show = vi.spyOn(TestBed.inject(ToastService), 'show');
+
+        child.patientCreated.emit('p-nueva');
+        await fixture.whenStable();
+
+        expect(show).toHaveBeenCalledWith(expect.stringContaining('«Ya tiene ficha»'));
+        child.cancelled.emit();
+        expect(navigate.mock.calls).toEqual([IN_AGENDA]);
+      });
     });
   });
 });

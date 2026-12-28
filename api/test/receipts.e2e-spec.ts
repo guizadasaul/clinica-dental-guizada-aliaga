@@ -37,7 +37,12 @@ interface ReceiptBody {
   patientDocument: string | null;
   amount: number;
   paymentMethod: string;
-  lines: { treatmentName: string; toothNumbers: number[]; amount: number }[];
+  lines: {
+    treatmentName: string;
+    toothNumbers: number[];
+    amount: number;
+    pendingAfter: number | null;
+  }[];
   balanceAfter: number | null;
   collectedByName: string | null;
 }
@@ -396,6 +401,83 @@ describe('Recibos (e2e)', () => {
         .set(as('doctor'))
         .expect(404);
     }
+  });
+
+  describe('pagar solo una parte de un tratamiento', () => {
+    let partial: string;
+    let line: QuoteBody['lines'][number];
+
+    const readLine = async () => {
+      const res = await http()
+        .get(`/quotes/${partial}`)
+        .set(as('doctor'))
+        .expect(200);
+      return (res.body as QuoteBody).lines[0];
+    };
+    const payCash = (amount: number) =>
+      http()
+        .post(`/quotes/${partial}/payments`)
+        .set(as('doctor'))
+        .send({ lines: [{ key: line.key, amount }] });
+
+    beforeAll(async () => {
+      partial = await createQuote(patientId, 500, new Date());
+      line = await readLine();
+    });
+
+    it('en efectivo: el recibo dice cuánto pagó y cuánto debe de ese tratamiento', async () => {
+      const res = await payCash(200.5).expect(201);
+      const [payment] = (res.body as QuoteBody).payments;
+
+      const receipt = await receiptOf(payment.id);
+      expect(receipt).toMatchObject({
+        amount: 200.5,
+        lines: [
+          {
+            treatmentName: TREATMENT_NAME,
+            amount: 200.5,
+            pendingAfter: 299.5,
+          },
+        ],
+      });
+      // Debe también lo de los otros presupuestos compartidos.
+      expect(receipt.balanceAfter).toBeGreaterThanOrEqual(299.5);
+      expect(await readLine()).toMatchObject({ pending: 299.5 });
+    });
+
+    it('no acepta más de lo que debe, ni cero', async () => {
+      const res = await payCash(299.51).expect(422);
+      expect((res.body as { message: string }).message).toContain('299.50');
+      await payCash(0).expect(400);
+      expect(await readLine()).toMatchObject({ pending: 299.5 });
+    });
+
+    it('con QR se cobra otra parte, y el último pago lo termina', async () => {
+      const charge = await http()
+        .post(`/finances/quotes/${partial}/qr-charges`)
+        .set(as('doctor'))
+        .send({ lines: [{ key: line.key, amount: 99.5 }] })
+        .expect(201);
+      const { chargeId, amount } = charge.body as {
+        chargeId: string;
+        amount: number;
+      };
+      expect(amount).toBe(99.5);
+      const verified = await http()
+        .post(`/finances/qr-charges/${chargeId}/verify`)
+        .set(as('doctor'))
+        .expect(200);
+      const { quote } = verified.body as { quote: QuoteBody };
+      const byQr = quote.payments.find((p) => p.amount === 99.5)!;
+      expect((await receiptOf(byQr.id)).lines).toMatchObject([
+        { amount: 99.5, pendingAfter: 200 },
+      ]);
+
+      const last = await pay(partial, [line.key]);
+      expect((await receiptOf(last.id)).lines).toMatchObject([
+        { amount: 200, pendingAfter: 0 },
+      ]);
+    });
   });
 
   it('los pagos anteriores reciben el suyo una sola vez, sin inventar saldo', async () => {

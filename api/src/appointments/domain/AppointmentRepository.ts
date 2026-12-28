@@ -57,11 +57,20 @@ export interface CreateHoldData {
   source: string;
 }
 
-/** CLI-148: cita que agenda el doctor para un paciente con ficha. */
+/** Alguien que todavía no tiene ficha: lo que hace falta para darle hora. */
+export interface AppointmentGuest {
+  firstName: string;
+  lastNamePaternal: string;
+  phone: string;
+}
+
+/** CLI-148: cita que agenda el doctor, para un paciente con ficha o para alguien que todavía no la tiene. */
 export interface CreateByDoctorData {
   /** Siempre el doctor autenticado — nunca un dato del body. */
   doctorId: string;
-  patientId: string;
+  /** null = todavía sin ficha: van los datos de `guest`. */
+  patientId: string | null;
+  guest: AppointmentGuest | null;
   treatmentId: string | null;
   appointmentDatetime: Date;
   durationMinutes: number;
@@ -137,6 +146,12 @@ export interface IAppointmentRepository {
   findForDoctor(
     id: string,
     doctorId: string,
+  ): Promise<AppointmentWithPatient | null>;
+  /** Une una cita sin ficha a la del paciente: UPDATE condicional (WHERE id AND doctor_id AND patient_id IS NULL AND confirmada, atendida o "No asistió"). null si ya tenía ficha o cambió de estado. Lanza PatientNotFoundError si el paciente no existe. */
+  linkPatient(
+    id: string,
+    doctorId: string,
+    patientId: string,
   ): Promise<AppointmentWithPatient | null>;
   /** CLI-149: UPDATE condicional (WHERE id AND doctor_id AND status='confirmed'). null si ya no está confirmada. Lanza SlotUnavailableError ante choque en el índice único. */
   reschedule(

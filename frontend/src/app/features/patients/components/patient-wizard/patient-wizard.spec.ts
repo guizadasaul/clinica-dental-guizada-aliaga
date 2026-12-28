@@ -14,6 +14,7 @@ import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-head
 class Step1Stub {
   readonly loading = input(false);
   readonly existingPatient = input<unknown>(null);
+  readonly prefill = input<unknown>(null);
   readonly fieldOptions = input<unknown>(null);
   readonly submitStep = output<unknown>();
 }
@@ -209,6 +210,8 @@ describe('PatientWizardComponent', () => {
     it('si falla algo a medias, reintentar no duplica al paciente ni sus antecedentes', async () => {
       const { fixture, patients } = setup({});
       patients.createHygieneHabits.mockReturnValueOnce(throwError(() => new Error('500')));
+      const created = vi.fn();
+      fixture.componentInstance.patientCreated.subscribe(created);
       await settle(fixture);
 
       await advanceToStep3(fixture);
@@ -223,6 +226,8 @@ describe('PatientWizardComponent', () => {
       expect(patients.createPatient).toHaveBeenCalledTimes(1);
       expect(patients.createMedicalHistory).toHaveBeenCalledTimes(1);
       expect(text(fixture)).toContain('Paso 4 de 4');
+      // Avisa que la ficha ya existe, una sola vez y sin esperar al examen dental.
+      expect(created.mock.calls).toEqual([['patient-new']]);
     });
 
     it('si falla un antecedente tras crear al paciente, reintenta solo los antecedentes', async () => {

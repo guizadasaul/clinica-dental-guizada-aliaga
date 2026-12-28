@@ -442,7 +442,7 @@ describe('QuotesService', () => {
     });
   });
 
-  describe('addPayment (CLI-261: por tratamientos, saldo completo)', () => {
+  describe('addPayment (CLI-261: por tratamientos)', () => {
     const line = (key: string, pending: number, total = pending) => ({
       key,
       treatmentName: `Tratamiento ${key}`,
@@ -476,7 +476,7 @@ describe('QuotesService', () => {
       mockQuoteRepo.findById.mockResolvedValue(null);
 
       await expect(
-        service.addPayment('missing-quote', { lineKeys: ['item-1'] }),
+        service.addPayment('missing-quote', { lines: ['item-1'] }),
       ).rejects.toThrow(NotFoundException);
       expect(mockQuoteRepo.addPayment).not.toHaveBeenCalled();
     });
@@ -486,7 +486,7 @@ describe('QuotesService', () => {
       mockQuoteRepo.addPayment.mockResolvedValue(updated);
 
       const result = await service.addPayment('quote-1', {
-        lineKeys: ['item-1', 'group-1', 'item-1'],
+        lines: ['item-1', 'group-1', 'item-1'],
         paymentMethod: 'cash',
         notes: 'primer pago',
         collectedByName: 'Dra. Ana Ruiz',
@@ -508,7 +508,7 @@ describe('QuotesService', () => {
     it('sin método es efectivo, y sin notas null (CLI-159)', async () => {
       mockQuoteRepo.addPayment.mockResolvedValue(fakeQuote());
 
-      await service.addPayment('quote-1', { lineKeys: ['item-1'] });
+      await service.addPayment('quote-1', { lines: ['item-1'] });
 
       expect(mockQuoteRepo.addPayment).toHaveBeenCalledWith(
         'quote-1',
@@ -522,15 +522,45 @@ describe('QuotesService', () => {
 
     it('422 si un tratamiento no es de este presupuesto', async () => {
       await expect(
-        service.addPayment('quote-1', { lineKeys: ['otro'] }),
+        service.addPayment('quote-1', { lines: ['otro'] }),
       ).rejects.toThrow('no está en este presupuesto');
       expect(mockQuoteRepo.addPayment).not.toHaveBeenCalled();
     });
 
     it('422 si un tratamiento ya está pagado', async () => {
       await expect(
-        service.addPayment('quote-1', { lineKeys: ['item-1', 'item-4'] }),
+        service.addPayment('quote-1', { lines: ['item-1', 'item-4'] }),
       ).rejects.toThrow('ya está pagado');
+      expect(mockQuoteRepo.addPayment).not.toHaveBeenCalled();
+    });
+
+    it('de un tratamiento se puede cobrar solo una parte', async () => {
+      mockQuoteRepo.addPayment.mockResolvedValue(fakeQuote());
+
+      await service.addPayment('quote-1', {
+        lines: [{ key: 'item-1', amount: 50.1 }, 'group-1'],
+      });
+
+      expect(mockQuoteRepo.addPayment).toHaveBeenCalledWith(
+        'quote-1',
+        expect.objectContaining({
+          amount: 450.1,
+          lines: [
+            { quoteItemId: 'item-1', amount: 50.1 },
+            { applicationGroupId: 'group-1', amount: 400 },
+          ],
+        }),
+      );
+    });
+
+    it.each([
+      ['más de lo que debe', 150.01, 'debe Bs 150.00'],
+      ['cero', 0, 'mayor a 0'],
+      ['un monto negativo', -5, 'mayor a 0'],
+    ])('422 si se cobra %s', async (_, amount, message) => {
+      await expect(
+        service.addPayment('quote-1', { lines: [{ key: 'item-1', amount }] }),
+      ).rejects.toThrow(message);
       expect(mockQuoteRepo.addPayment).not.toHaveBeenCalled();
     });
   });

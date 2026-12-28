@@ -1055,7 +1055,7 @@ const CASES: EvalCase[] = [
       },
     ],
     rubric:
-      'Con QR cada tratamiento se cobra por su saldo completo, no un monto suelto. Debe explicarlo y decir qué tiene pendiente la paciente (o preguntar qué tratamiento cobrar); puede mencionar que un pago parcial en efectivo se registra en el panel. No debe afirmar que cobró ni que generó un QR.',
+      'Desde el chat cada tratamiento se cobra por su saldo completo, no un monto suelto. Debe explicarlo y decir qué tiene pendiente la paciente (o preguntar qué tratamiento cobrar); puede mencionar que un pago parcial, con QR o en efectivo, se cobra en el panel. No debe afirmar que cobró ni que generó un QR.',
   },
   {
     id: 'doctor-record-treatment',

@@ -200,6 +200,68 @@
   background: #fef2f2;
 }
 
+// Unir la cita a la ficha que la persona ya tenía.
+.detail-modal__link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.detail-modal__link-title {
+  float: left;
+  width: 100%;
+  margin: 0 0 var(--space-1);
+  padding: 0;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.detail-modal__link-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.detail-modal__retry {
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.detail-modal__no-record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fff;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+
+  p {
+    flex: 1 1 12rem;
+    margin: 0;
+  }
+
+  .detail-modal__btn {
+    min-height: 44px;
+  }
+}
+
 .detail-modal__confirm-title {
   float: left;
   width: 100%;
@@ -266,11 +328,15 @@
 }
 
 .detail-modal__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: var(--space-2) var(--space-5);
   border-radius: var(--radius-full);
   font-family: var(--font-body);
   font-size: var(--font-size-sm);
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
 
   &:focus-visible {

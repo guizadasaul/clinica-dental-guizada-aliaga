@@ -21,11 +21,13 @@ import {
   dniFormatMessage,
   DNI_MAX_LENGTH,
 } from '../../../../../../shared/validation/dni.validator';
+import { requiredPersonNameError } from '../../../../../../shared/validation/person-name-error';
 import { normalizeEmail, isValidEmail } from '../../../../../../shared/validation/email.validator';
 import { normalizeText, optionalTextError } from '../../../../../../shared/validation/text.validator';
 import { isNotFutureDate, isAgeWithin, isNotBefore } from '../../../../../../shared/validation/date.validator';
 import type { Patient, PatientFieldOptions } from '../../../../models/patient.model';
 import { EMPTY_FIELD_OPTIONS } from '../../../../models/patient.model';
+import type { PatientPrefill } from '../../../../models/patient-prefill';
 import { SuggestInputComponent } from '../../../../../../shared/ui/suggest-input/suggest-input';
 import type { CreatePatientRequest } from '../../../../models/patient.request';
 import { DOCUMENT_TYPES } from '../../../../../../shared/validation/clinical-options';
@@ -33,17 +35,6 @@ import { DOCUMENT_TYPES } from '../../../../../../shared/validation/clinical-opt
 // Mínimo general de texto libre del wizard — una sola letra o un solo
 // número no alcanzan como respuesta real en ningún campo.
 const MIN_TEXT_LENGTH = 3;
-
-function requiredPersonNameError(value: string, label: string): string | null {
-  const err = validatePersonName(value);
-  if (err === 'empty') return `${label} es obligatorio.`;
-  if (err === 'invalid-chars') return `${label} solo puede tener letras.`;
-  if (err === 'too-long') return `${label} no puede superar los ${PERSON_NAME_MAX_LENGTH} caracteres.`;
-  if (normalizeFullName(value).length < MIN_TEXT_LENGTH) {
-    return `${label} tiene que tener al menos ${MIN_TEXT_LENGTH} caracteres.`;
-  }
-  return null;
-}
 
 function optionalPersonNameError(value: string, label: string): string | null {
   if (!value.trim()) return null;
@@ -99,6 +90,8 @@ export class StepPatientDataComponent {
    * ("Registrar diagnóstico" en step 1) — precarga los campos en vez de
    * obligar a retipear nombre/apellido/fecha de nacimiento. */
   readonly existingPatient = input<Patient | null>(null);
+  /** Paciente nuevo: lo que se anotó de la persona al darle hora. */
+  readonly prefill = input<PatientPrefill | null>(null);
   /** Lugares de nacimiento, zonas y ciudades ya usados, para sugerirlos (CLI-178). */
   readonly fieldOptions = input<PatientFieldOptions>(EMPTY_FIELD_OPTIONS);
   readonly submitStep = output<Omit<CreatePatientRequest, 'userId'>>();
@@ -229,6 +222,21 @@ export class StepPatientDataComponent {
         // validó al crearlo) quedaría bloqueado en el submit hasta que el
         // doctor re-toque el campo sin necesidad.
         this.emergencyContactPhoneOk.set(!!patient.emergencyContactPhone);
+      },
+      { allowSignalWrites: true },
+    );
+    effect(
+      () => {
+        const prefill = this.prefill();
+        if (this.patientLoaded || !prefill) {
+          return;
+        }
+        this.patientLoaded = true;
+        this.firstName.reset(prefill.firstName);
+        this.lastNamePaternal.reset(prefill.lastNamePaternal);
+        this.phoneE164.set(prefill.phone);
+        this.emergencyContactPhoneE164.set(prefill.emergencyContactPhone);
+        this.emergencyContactPhoneOk.set(prefill.emergencyContactPhone !== '');
       },
       { allowSignalWrites: true },
     );

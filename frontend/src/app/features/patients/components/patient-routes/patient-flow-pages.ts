@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, Directive, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Directive, computed, inject, input, signal, type OnInit } from '@angular/core';
 import { Router } from '@angular/router';
+import { catchError, firstValueFrom, forkJoin, of } from 'rxjs';
 import { RegisterTreatmentComponent } from '../../../treatments/components/register-treatment/register-treatment';
 import { QuoteBuilderComponent } from '../../../quotes/components/quote-builder/quote-builder';
 import { PatientWizardComponent } from '../patient-wizard/patient-wizard';
@@ -7,9 +8,15 @@ import type { DentalExamMode } from '../patient-wizard/steps/step-odontogram/ste
 import { PatientInvitePanelComponent } from '../patient-invite-panel/patient-invite-panel';
 import type { PatientWithUser } from '../../models/patient.model';
 import { recordName } from '../../models/patient-name';
+import { prefillFromGuest, type PatientPrefill } from '../../models/patient-prefill';
+import { PatientsService } from '../../services/patients.service';
+import { AppointmentsService } from '../../../appointments/services/appointments.service';
+import type { AppointmentAgendaItem } from '../../../appointments/models/appointment.model';
 import type { HasUnsavedChanges } from '../../../../core/guards/unsaved-changes.guard';
 import type { InviteChannel } from '../../../patient-invites/services/patient-invites.service';
 import { ToastService } from '../../../../shared/services/toast.service';
+import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
+import { clinicToday } from '../../../../shared/utils/clinic-date.util';
 
 /**
  * Las pantallas de un paciente que antes se abrían encima de la lista con un
@@ -149,28 +156,90 @@ export class PatientInvitePageComponent extends PatientFlowPage {
 
 /**
  * Paciente nuevo (/dashboard/pacientes/nuevo). Con ?usuario= completa la ficha
- * de alguien que ya reservó o tiene cuenta pero todavía no tiene ficha.
+ * de alguien que ya reservó o tiene cuenta pero todavía no tiene ficha. Con
+ * ?cita= es alguien a quien el doctor le dio hora sin ficha: empieza con lo que
+ * se anotó, la cita se une a la ficha apenas existe, y al final se vuelve a ella.
  */
 @Component({
   selector: 'app-new-patient-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PatientWizardComponent],
+  imports: [PatientWizardComponent, PageHeaderComponent],
   host: { '(input)': 'markDirty()', '(change)': 'markDirty()' },
-  template: `<app-patient-wizard
-    [userId]="usuario() ?? ''"
-    [startStep]="1"
-    backLabel="Volver a la lista"
-    finishLabel="Ver su ficha"
-    (wizardComplete)="finish($event)"
-    (cancelled)="backToList()"
-  />`,
+  templateUrl: './new-patient-page.html',
+  styleUrl: './new-patient-page.scss',
 })
-export class NewPatientPageComponent implements HasUnsavedChanges {
+export class NewPatientPageComponent implements HasUnsavedChanges, OnInit {
   private readonly router = inject(Router);
+  private readonly appointmentsService = inject(AppointmentsService);
+  private readonly patientsService = inject(PatientsService);
+  private readonly toasts = inject(ToastService);
   private readonly dirty = signal(false);
   /** ?usuario= de la URL. */
   readonly usuario = input<string | undefined>(undefined);
+  /** ?cita= de la URL. */
+  readonly cita = input<string | undefined>(undefined);
+
+  protected readonly state = signal<'ready' | 'loading' | 'error'>('ready');
+  protected readonly prefill = signal<PatientPrefill | null>(null);
+  private readonly appointment = signal<AppointmentAgendaItem | null>(null);
+  protected readonly backLabel = computed(() => (this.cita() ? 'Volver a la cita' : 'Volver a la lista'));
+  protected readonly finishLabel = computed(() => (this.cita() ? 'Volver a la cita' : 'Ver su ficha'));
+
+  ngOnInit(): void {
+    if (this.cita()) {
+      void this.loadAppointment();
+    }
+  }
+
+  protected async loadAppointment(): Promise<void> {
+    const id = this.cita();
+    if (!id) {
+      return;
+    }
+    this.state.set('loading');
+    try {
+      const { appointment, patients } = await firstValueFrom(
+        forkJoin({
+          appointment: this.appointmentsService.getOwn(id),
+          // Solo para saber si el teléfono ya es de otro paciente.
+          patients: this.patientsService.getAll().pipe(catchError(() => of([] as PatientWithUser[]))),
+        }),
+      );
+      if (appointment.patientId) {
+        // La ficha ya se hizo (se volvió atrás, o desde otra pantalla): no se repite.
+        void this.router.navigate(['/dashboard/pacientes', appointment.patientId], { replaceUrl: true });
+        return;
+      }
+      this.appointment.set(appointment);
+      this.prefill.set(
+        prefillFromGuest(
+          {
+            firstName: appointment.guestFirstName ?? '',
+            lastNamePaternal: appointment.guestLastNamePaternal ?? '',
+            phone: appointment.guestPhone ?? '',
+          },
+          patients,
+        ),
+      );
+      this.state.set('ready');
+    } catch {
+      this.state.set('error');
+    }
+  }
+
+  /** La ficha ya existe: la cita pasa a ser suya, aunque el doctor deje el examen dental para después. */
+  protected async linkAppointment(patientId: string): Promise<void> {
+    const id = this.cita();
+    if (!id) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.appointmentsService.linkPatient(id, patientId));
+    } catch {
+      this.toasts.show('La ficha quedó registrada, pero la cita no se unió. En la cita, elige «Ya tiene ficha».');
+    }
+  }
 
   protected markDirty(): void {
     this.dirty.set(true);
@@ -182,10 +251,23 @@ export class NewPatientPageComponent implements HasUnsavedChanges {
 
   protected finish(patientId: string | null): void {
     this.dirty.set(false);
+    if (this.cita()) {
+      this.goBack();
+      return;
+    }
     void this.router.navigate(patientId ? ['/dashboard/pacientes', patientId] : ['/dashboard/pacientes']);
   }
 
-  protected backToList(): void {
-    void this.router.navigate(['/dashboard/pacientes']);
+  /** A la lista de pacientes o, si vino de una cita, a esa cita en la agenda. */
+  protected goBack(): void {
+    const id = this.cita();
+    if (!id) {
+      void this.router.navigate(['/dashboard/pacientes']);
+      return;
+    }
+    const start = this.appointment()?.appointmentDatetime;
+    void this.router.navigate(['/dashboard/agenda'], {
+      queryParams: { ...(start && { dia: clinicToday(new Date(start)) }), cita: id },
+    });
   }
 }

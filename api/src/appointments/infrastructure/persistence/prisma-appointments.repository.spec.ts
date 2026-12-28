@@ -389,6 +389,7 @@ describe('PrismaAppointmentsRepository', () => {
     const data = {
       doctorId: 'doctor-1',
       patientId: 'patient-1',
+      guest: null,
       treatmentId: 'treatment-1',
       appointmentDatetime: SLOT,
       durationMinutes: 60,
@@ -443,6 +444,48 @@ describe('PrismaAppointmentsRepository', () => {
       });
     });
 
+    it('sin ficha todavía: guarda el nombre y el teléfono en la cita, sin buscar paciente', async () => {
+      prismaMock.appointments.create.mockResolvedValue(
+        fakeAppointmentRecord({
+          status: 'confirmed',
+          source: 'doctor',
+          patient_id: null,
+          guest_first_name: 'Lucía',
+          guest_last_name_paternal: 'Vargas',
+          guest_phone: '+59170012345',
+          patients: null,
+          users: { display_name: 'Dr. Saul', doctor_profiles: null },
+          treatments: null,
+        }),
+      );
+
+      const result = await repo.createByDoctor({
+        ...data,
+        patientId: null,
+        guest: {
+          firstName: 'Lucía',
+          lastNamePaternal: 'Vargas',
+          phone: '+59170012345',
+        },
+      });
+
+      expect(prismaMock.patients.findUnique).not.toHaveBeenCalled();
+      const [[{ data: written }]] = prismaMock.appointments.create.mock
+        .calls as [[{ data: Record<string, unknown> }]];
+      expect(written).toMatchObject({
+        patient_id: null,
+        guest_first_name: 'Lucía',
+        guest_last_name_paternal: 'Vargas',
+        guest_phone: '+59170012345',
+        source: 'doctor',
+      });
+      expect(result).toMatchObject({
+        patientId: null,
+        guestFirstName: 'Lucía',
+        guestPhone: '+59170012345',
+      });
+    });
+
     it('lanza PatientNotFoundError sin crear nada si el paciente no existe', async () => {
       prismaMock.patients.findUnique.mockResolvedValue(null);
 
@@ -468,6 +511,62 @@ describe('PrismaAppointmentsRepository', () => {
   });
 
   // CLI-149
+  describe('linkPatient', () => {
+    it('une la cita solo si es de ese doctor, no tenía ficha y no se canceló', async () => {
+      prismaMock.patients.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prismaMock.appointments.updateMany.mockResolvedValue({ count: 1 });
+      prismaMock.appointments.findFirst.mockResolvedValue(
+        fakeAppointmentRecord({
+          status: 'confirmed',
+          patient_id: 'patient-1',
+          patients: {
+            first_name: 'Lucía',
+            last_name_paternal: 'Vargas',
+            users: { phone: null, email: null },
+          },
+          users: { display_name: 'Dr. Saul', doctor_profiles: null },
+          treatments: null,
+        }),
+      );
+
+      const result = await repo.linkPatient('appt-1', 'doctor-1', 'patient-1');
+
+      expect(prismaMock.appointments.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'appt-1',
+          doctor_id: 'doctor-1',
+          patient_id: null,
+          status: { in: ['confirmed', 'attended', 'no_show'] },
+        },
+        data: { patient_id: 'patient-1' },
+      });
+      expect(result).toMatchObject({ patientId: 'patient-1' });
+    });
+
+    it('null si ya tenía ficha o cambió de estado', async () => {
+      prismaMock.patients.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prismaMock.appointments.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        repo.linkPatient('appt-1', 'doctor-1', 'patient-1'),
+      ).resolves.toBeNull();
+    });
+
+    it('lanza PatientNotFoundError si la ficha no existe o se eliminó', async () => {
+      prismaMock.patients.findUnique.mockResolvedValue(null);
+
+      await expect(
+        repo.linkPatient('appt-1', 'doctor-1', 'patient-x'),
+      ).rejects.toBeInstanceOf(PatientNotFoundError);
+      expect(prismaMock.patients.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'patient-x', deleted_at: null },
+        }),
+      );
+      expect(prismaMock.appointments.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findForDoctor', () => {
     it('busca la cita solo dentro de la agenda de ese doctor', async () => {
       prismaMock.appointments.findFirst.mockResolvedValue(null);

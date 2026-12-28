@@ -19,6 +19,12 @@ import { PatientsService } from '../../../patients/services/patients.service';
 import { ScrollLockService } from '../../../../shared/services/scroll-lock.service';
 import type { AppointmentAgendaItem } from '../../models/appointment.model';
 import { appointmentPatientLabel } from '../../models/appointment-patient-label';
+import { patientPickerOptions } from '../../models/patient-picker-options';
+import { findPatientByPhone } from '../../../patients/models/patient-prefill';
+import type { PatientWithUser } from '../../../patients/models/patient.model';
+import { AuthService } from '../../../../auth/application/auth.service';
+import { CatalogPickerComponent } from '../../../../shared/ui/catalog-picker/catalog-picker';
+import { apiMessage } from '../../../../shared/utils/api-message.util';
 import { telHref, whatsappHref } from '../../../../shared/utils/contact-links.util';
 import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
 
@@ -53,18 +59,21 @@ const SOURCE_LABELS: Record<string, string> = {
  * backend también lo exige), reprogramar (lo resuelve la agenda con un click
  * en el horario nuevo) y cancelar (con confirmación y motivo). Una cita
  * pasada permite registrar el tratamiento y marcar "No asistió" (CLI-208).
+ * Si la persona todavía no tiene ficha, se registra desde acá o se une a la
+ * que ya tenía.
  */
 @Component({
   selector: 'app-appointment-detail-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, WhatsappIconComponent],
+  imports: [RouterLink, WhatsappIconComponent, CatalogPickerComponent],
   templateUrl: './appointment-detail-dialog.html',
   styleUrl: './appointment-detail-dialog.scss',
 })
 export class AppointmentDetailDialogComponent {
   private readonly appointmentsService = inject(AppointmentsService);
   private readonly patientsService = inject(PatientsService);
+  private readonly authService = inject(AuthService);
   private readonly scrollLock = inject(ScrollLockService);
 
   readonly appointment = input.required<AppointmentAgendaItem>();
@@ -74,6 +83,8 @@ export class AppointmentDetailDialogComponent {
   readonly cancelled = output<AppointmentAgendaItem>();
   /** CLI-208: se marcó o se deshizo "No asistió". */
   readonly attendanceChanged = output<AppointmentAgendaItem>();
+  /** La cita, que no tenía ficha, ya es de un paciente. */
+  readonly linked = output<AppointmentAgendaItem>();
   readonly closed = output<void>();
 
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
@@ -123,6 +134,18 @@ export class AppointmentDetailDialogComponent {
   /** Si el paciente ya tiene diagnóstico: sin él no se puede registrar un tratamiento. */
   protected readonly diagnosis = signal<'loading' | 'ready' | 'missing' | 'error'>('loading');
 
+  /** «Ya tiene ficha»: se está eligiendo de qué paciente es la cita. */
+  protected readonly linking = signal(false);
+  protected readonly savingLink = signal(false);
+  protected readonly linkPatientId = signal<string | null>(null);
+  /** null: no se pudieron cargar; undefined: cargando. */
+  private readonly patients = signal<readonly PatientWithUser[] | null | undefined>(undefined);
+  protected readonly patientsLoading = computed(() => this.patients() === undefined);
+  protected readonly patientsFailed = computed(() => this.patients() === null);
+  protected readonly patientOptions = computed(() =>
+    patientPickerOptions(this.patients() ?? [], this.authService.currentUser()?.id ?? null),
+  );
+
   constructor() {
     effect(() => {
       const patientId = this.appointment().patientId;
@@ -146,6 +169,45 @@ export class AppointmentDetailDialogComponent {
       if (this.appointment().patientId === patientId) {
         this.diagnosis.set('error');
       }
+    }
+  }
+
+  /** Abre la lista de pacientes, con el que ya tiene ese teléfono elegido. */
+  protected async startLinking(): Promise<void> {
+    this.linking.set(true);
+    this.error.set(null);
+    this.patients.set(undefined);
+    try {
+      const patients = await firstValueFrom(this.patientsService.getAll());
+      this.patients.set(patients);
+      this.linkPatientId.set(findPatientByPhone(patients, this.phone() ?? '')?.patient?.id ?? null);
+    } catch {
+      this.patients.set(null);
+    }
+  }
+
+  protected stopLinking(): void {
+    this.linking.set(false);
+    this.error.set(null);
+  }
+
+  protected async confirmLink(): Promise<void> {
+    const patientId = this.linkPatientId();
+    if (!patientId || this.savingLink()) {
+      return;
+    }
+    this.savingLink.set(true);
+    this.error.set(null);
+    try {
+      const updated = await firstValueFrom(
+        this.appointmentsService.linkPatient(this.appointment().id, patientId),
+      );
+      this.linking.set(false);
+      this.linked.emit(updated);
+    } catch (err) {
+      this.error.set(apiMessage(err) ?? 'No pudimos unir la cita a su ficha. Prueba de nuevo.');
+    } finally {
+      this.savingLink.set(false);
     }
   }
 

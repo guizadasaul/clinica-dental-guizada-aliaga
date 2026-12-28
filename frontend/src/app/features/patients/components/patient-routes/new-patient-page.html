@@ -1,0 +1,22 @@
+@if (state() === 'ready') {
+  <app-patient-wizard
+    [userId]="usuario() ?? ''"
+    [startStep]="1"
+    [prefill]="prefill()"
+    [backLabel]="backLabel()"
+    [finishLabel]="finishLabel()"
+    (patientCreated)="linkAppointment($event)"
+    (wizardComplete)="finish($event)"
+    (cancelled)="goBack()"
+  />
+} @else {
+  <app-page-header title="Registro de nuevo paciente" [backLabel]="backLabel()" (back)="goBack()" />
+  @if (state() === 'loading') {
+    <p class="new-patient__status" aria-busy="true">Cargando los datos de la cita...</p>
+  } @else {
+    <div class="new-patient__error" role="alert">
+      <p>No pudimos cargar la cita.</p>
+      <button type="button" class="new-patient__retry" (click)="loadAppointment()">Reintentar</button>
+    </div>
+  }
+}

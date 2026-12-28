@@ -19,6 +19,7 @@ import type { User } from '../../../auth/domain/User.js';
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
 import { AddQuoteItemDto } from './dto/add-quote-item.dto.js';
 import { AddPaymentDto } from './dto/add-payment.dto.js';
+import { linesToCharge } from './dto/charge-lines.dto.js';
 
 @Controller('quotes')
 @UseGuards(SupabaseAuthGuard, RolesGuard)
@@ -66,7 +67,7 @@ export class QuotesController {
     @Body() dto: AddPaymentDto,
   ) {
     return this.quotesService.addPayment(id, {
-      lineKeys: dto.lineKeys,
+      lines: linesToCharge(dto),
       paymentMethod: dto.paymentMethod,
       notes: dto.notes,
       collectedByName: appUser.displayName,

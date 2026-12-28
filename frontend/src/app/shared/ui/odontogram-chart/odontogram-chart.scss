@@ -31,9 +31,9 @@
   // The overlay multiplies with the drawing underneath instead of covering it: on the
   // tooth's white body the paint shows its own color, while the drawing's black lines
   // (outline, roots, neck, grooves) stay black. That's what lets a selected tooth be
-  // painted at full intensity without hiding any of its details (CLI-106). The canvas
-  // must not become an isolated stacking context (no transform/opacity/isolation) or
-  // the blend would stop reaching the <img>.
+  // painted at full intensity without hiding any of its details (CLI-106). The <img> and
+  // the overlay must share the stacking context: a transform on the canvas (pinch zoom)
+  // keeps them together, isolating the overlay alone would stop the blend.
   &__canvas-overlay {
     position: absolute;
     inset: 0;
@@ -190,11 +190,65 @@
 // de tocar con precisión. Ahí el lienzo mide 760 px (dientes permanentes de
 // 32–44 px de ancho y más de 100 de alto) y se desliza de costado.
 
-.odontogram-chart__swipe-hint {
+.odontogram-chart__swipe-hint,
+.odontogram-chart__zoom {
   display: none;
 }
 
+// Los botones van donde se puede acercar con los dedos; con mouse no aparecen.
+@mixin zoom-buttons {
+  .odontogram-chart__zoom {
+    display: flex;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+
+@media (any-pointer: coarse) {
+  @include zoom-buttons;
+}
+
+.odontogram-chart__zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: #fff;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+
+  &--fit {
+    padding: 0 var(--space-4);
+  }
+
+  &:active:not(:disabled) {
+    background: var(--color-surface-dim);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
 @include bp.down(md) {
+  @include zoom-buttons;
+
   .odontogram-chart__scroll {
     overflow-x: auto;
     overscroll-behavior-x: contain;

@@ -15,6 +15,7 @@ import { SupabaseAuthGuard } from '../../../auth/infrastructure/SupabaseAuthGuar
 import { RolesGuard } from '../../../auth/infrastructure/RolesGuard.js';
 import { Roles } from '../../../auth/infrastructure/roles.decorator.js';
 import { UserRole } from '../../../auth/domain/value-objects/UserRole.js';
+import { linesToCharge } from '../../../quotes/infrastructure/http/dto/charge-lines.dto.js';
 import { CreateQrChargeDto } from './dto/create-qr-charge.dto.js';
 import { ListFinancePatientsQueryDto } from './dto/list-finance-patients-query.dto.js';
 
@@ -45,7 +46,7 @@ export class FinancesController {
     @Param('quoteId', ParseUUIDPipe) quoteId: string,
     @Body() dto: CreateQrChargeDto,
   ) {
-    return this.financesService.createQrCharge(quoteId, dto.lineKeys);
+    return this.financesService.createQrCharge(quoteId, linesToCharge(dto));
   }
 
   @Post('qr-charges/:chargeId/verify')

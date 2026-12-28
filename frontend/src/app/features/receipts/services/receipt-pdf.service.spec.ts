@@ -69,6 +69,7 @@ describe('ReceiptPdfService', () => {
             treatmentName: `Tratamiento con un nombre largo número ${i + 1}`,
             toothNumbers: [11, 12, 13],
             amount: 1250.5,
+            pendingAfter: 0,
           })),
         }),
       ),

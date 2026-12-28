@@ -557,6 +557,11 @@
   font-size: 0.625rem;
   font-weight: 700;
   white-space: nowrap;
+
+  &--no-record {
+    background: #fff;
+    color: var(--color-text);
+  }
 }
 
 // CLI-150: franjas de 30 min detrás de los turnos; las libres se clickean para
@@ -730,6 +735,14 @@
   .agenda-grid--day .agenda-slot__patient {
     font-size: var(--font-size-sm);
   }
+}
+
+// La tira se desliza de semana en semana: lo que sale se recorta, sin cortar
+// el contorno de foco de los días.
+.agenda-strip-wrap {
+  margin: -4px;
+  padding: 4px;
+  overflow: hidden;
 }
 
 .agenda-strip {

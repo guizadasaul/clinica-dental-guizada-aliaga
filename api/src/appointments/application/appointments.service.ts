@@ -22,6 +22,7 @@ import {
 } from '../domain/AppointmentRepository.js';
 import type {
   AgendaFilters,
+  AppointmentGuest,
   AttendanceStatus,
   IAppointmentRepository,
 } from '../domain/AppointmentRepository.js';
@@ -106,7 +107,9 @@ export interface AvailabilityRangeResult {
 
 /** CLI-148: datos de una cita que agenda el doctor (el doctorId viaja aparte, sale del token). */
 export interface DoctorAppointmentInput {
-  patientId: string;
+  /** Uno de los dos: un paciente con ficha, o los datos de alguien que todavía no la tiene. */
+  patientId?: string;
+  guest?: AppointmentGuest;
   appointmentDatetime: string;
   treatmentId?: string;
   durationMinutes?: number;
@@ -406,7 +409,9 @@ export class AppointmentsService {
 
   /**
    * CLI-148: el doctor agenda una cita (típicamente el control siguiente a
-   * un tratamiento) para un paciente con ficha. Nace confirmada y sin pago.
+   * un tratamiento) para un paciente con ficha, o para alguien que todavía no
+   * la tiene (nombre y teléfono): la ficha se le hace cuando llega y la cita
+   * se une a ella con linkPatient. Nace confirmada y sin pago.
    * A diferencia de holdSlot, NO exige que caiga dentro de su horario de
    * atención (la agenda permite emergencias fuera de horario; el front
    * avisa), pero nunca puede pisar otra cita activa del mismo doctor.
@@ -439,7 +444,8 @@ export class AppointmentsService {
     try {
       const created = await this.appointmentRepo.createByDoctor({
         doctorId,
-        patientId: input.patientId,
+        patientId: input.patientId ?? null,
+        guest: input.patientId ? null : (input.guest ?? null),
         treatmentId: input.treatmentId ?? null,
         appointmentDatetime: start,
         durationMinutes,
@@ -462,6 +468,51 @@ export class AppointmentsService {
       }
       throw error;
     }
+  }
+
+  /** Una cita propia; 404 si no existe o es de otro doctor. */
+  findOwnAppointment(
+    doctorId: string,
+    appointmentId: string,
+  ): Promise<AppointmentWithPatient> {
+    return this.requireOwnAppointment(doctorId, appointmentId);
+  }
+
+  /**
+   * La persona ya tiene ficha (se le hizo recién, o la tenía de antes): la cita
+   * que se le dio solo con su nombre queda en ella. Nunca cambia la de una cita
+   * que ya era de un paciente; repetirlo con el mismo no hace nada.
+   */
+  async linkPatient(
+    doctorId: string,
+    appointmentId: string,
+    patientId: string,
+  ): Promise<AppointmentWithPatient> {
+    const current = await this.requireOwnAppointment(doctorId, appointmentId);
+    if (current.patientId === patientId) {
+      return current;
+    }
+    let linked: AppointmentWithPatient | null;
+    try {
+      linked = await this.appointmentRepo.linkPatient(
+        appointmentId,
+        doctorId,
+        patientId,
+      );
+    } catch (error) {
+      if (error instanceof PatientNotFoundError) {
+        throw new NotFoundException(
+          `Paciente con id ${patientId} no encontrado`,
+        );
+      }
+      throw error;
+    }
+    if (!linked) {
+      throw new ConflictException(
+        'Esa cita ya es de otro paciente o se canceló',
+      );
+    }
+    return linked;
   }
 
   /**

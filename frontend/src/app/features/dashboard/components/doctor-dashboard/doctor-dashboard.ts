@@ -787,11 +787,21 @@ export class DoctorDashboardComponent implements OnInit {
     this.loadAgenda();
   }
 
-  protected onAttendanceChanged(appointment: AppointmentAgendaItem): void {
+  /** La cita ya tiene ficha: con la agenda se vuelven a pedir los antecedentes, ahora con ese paciente. */
+  protected onLinked(appointment: AppointmentAgendaItem): void {
+    this.replaceInAgenda(appointment);
+    this.loadAgenda();
+  }
+
+  private replaceInAgenda(appointment: AppointmentAgendaItem): void {
     this.agenda.update((slot) => ({
       ...slot,
       value: slot.value?.map((a) => (a.id === appointment.id ? appointment : a)) ?? null,
     }));
+  }
+
+  protected onAttendanceChanged(appointment: AppointmentAgendaItem): void {
+    this.replaceInAgenda(appointment);
     // Una recarga que salió antes del cambio lo pisaría: se descarta y se pide de nuevo.
     if (this.agenda().busy) {
       this.loadAgenda();

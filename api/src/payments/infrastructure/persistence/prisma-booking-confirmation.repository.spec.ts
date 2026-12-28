@@ -332,7 +332,7 @@ describe('PrismaBookingConfirmationRepository', () => {
           status: { in: ['held', 'confirmed'] },
           OR: [
             { doctor_id: 'doctor-1', appointment_datetime: NOW },
-            { guest_phone: '+59170011122' },
+            { guest_phone: '+59170011122', source: { not: 'doctor' } },
           ],
         },
         select: { id: true },

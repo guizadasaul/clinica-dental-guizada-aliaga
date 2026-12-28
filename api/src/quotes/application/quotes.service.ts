@@ -21,7 +21,7 @@ import type { IPatientRepository } from '../../patients/domain/PatientRepository
 import { ExchangeRateProvider } from '../../exchange-rate/domain/ExchangeRateProvider';
 import type { ExchangeRateProvider as IExchangeRateProvider } from '../../exchange-rate/domain/ExchangeRateProvider';
 import { buildQuoteLine, priceInBob } from './quote-pricing';
-import { chargedLines } from './charged-lines';
+import { chargedLines, type LineToCharge } from './charged-lines';
 import { NotificationEvents } from '../../notifications/application/notification-events.service';
 
 interface AddQuoteItemInput {
@@ -32,8 +32,8 @@ interface AddQuoteItemInput {
 }
 
 interface AddPaymentInput {
-  /** CLI-261: los tratamientos que se pagan, cada uno por su saldo completo. */
-  lineKeys: string[];
+  /** CLI-261: los tratamientos que se pagan, enteros o en parte. */
+  lines: LineToCharge[];
   paymentMethod?: string;
   notes?: string;
   /** El doctor que lo cobró: su nombre va en el recibo. */
@@ -137,7 +137,7 @@ export class QuotesService {
         `Presupuesto con id ${quoteId} no encontrado`,
       );
     }
-    const { lines, amount } = chargedLines(quote, data.lineKeys);
+    const { lines, amount } = chargedLines(quote, data.lines);
     return this.quoteRepo.addPayment(quoteId, {
       amount,
       paymentMethod: data.paymentMethod ?? PaymentMethod.CASH,
