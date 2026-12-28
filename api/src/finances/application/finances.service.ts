@@ -6,7 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { QuotesService } from '../../quotes/application/quotes.service';
-import { chargedLines } from '../../quotes/application/charged-lines';
+import {
+  chargedLines,
+  type LineToCharge,
+} from '../../quotes/application/charged-lines';
 import { QuoteRepository } from '../../quotes/domain/QuoteRepository';
 import type {
   IQuoteRepository,
@@ -106,13 +109,13 @@ export class FinancesService {
     return { patientId, patientName, quotes };
   }
 
-  /** CLI-261: el doctor cobra con QR los tratamientos que elige, por su saldo completo. */
+  /** CLI-261: el doctor cobra con QR los tratamientos que elige, enteros o en parte. */
   async createQrCharge(
     quoteId: string,
-    lineKeys: string[],
+    toCharge: LineToCharge[],
   ): Promise<QrChargeView> {
     const quote = await this.quotesService.findById(quoteId);
-    const { lines, amount } = chargedLines(quote, lineKeys);
+    const { lines, amount } = chargedLines(quote, toCharge);
     return toView(await this.issueQrCharge(quoteId, amount, lines, 'doctor'));
   }
 

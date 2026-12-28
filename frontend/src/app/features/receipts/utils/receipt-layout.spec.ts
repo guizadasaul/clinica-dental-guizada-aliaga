@@ -29,10 +29,11 @@ describe('receiptRows', () => {
       '---',
       'Resina compuesta [Piezas 14, 15] = 250,00',
       'Limpieza dental [null] = 180,00',
+      'Queda debiendo = 120,00',
       '---',
       'Total pagado = Bs. 430,00',
       'Forma de pago = Efectivo',
-      'Saldo pendiente = Bs. 120,00',
+      'Debe en total = Bs. 120,00',
       'Cobrado por = Dr. Prueba Uno',
       '---',
       'No es factura. Gracias por tu visita.',
@@ -48,7 +49,7 @@ describe('receiptRows', () => {
           balanceAfter: null,
           collectedByName: null,
           notes: 'Pagó su hermana',
-          lines: [{ treatmentName: 'Corona', toothNumbers: [36], amount: 1430 }],
+          lines: [{ treatmentName: 'Corona', toothNumbers: [36], amount: 1430, pendingAfter: null }],
           amount: 1430,
         }),
       ),
@@ -71,7 +72,7 @@ describe('receiptRows', () => {
 
   it('un saldo en cero sí se dice: no debe nada', () => {
     expect(text(receiptRows(fakeReceipt({ balanceAfter: 0 })))).toContain(
-      'Saldo pendiente = Bs. 0,00',
+      'Debe en total = Bs. 0,00',
     );
   });
 

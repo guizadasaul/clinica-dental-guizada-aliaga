@@ -1,10 +1,4 @@
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsUUID } from 'class-validator';
+import { ChargeLinesDto } from '../../../../quotes/infrastructure/http/dto/charge-lines.dto.js';
 
-/** CLI-261: los tratamientos que el doctor cobra con QR, cada uno por su saldo completo. */
-export class CreateQrChargeDto {
-  @IsArray()
-  @ArrayNotEmpty({ message: 'Elige al menos un tratamiento' })
-  @ArrayMaxSize(100)
-  @IsUUID('all', { each: true })
-  lineKeys!: string[];
-}
+/** CLI-261: los tratamientos que el doctor cobra con QR y cuánto de cada uno. */
+export class CreateQrChargeDto extends ChargeLinesDto {}

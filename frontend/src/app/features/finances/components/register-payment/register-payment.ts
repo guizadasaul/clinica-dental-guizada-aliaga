@@ -1,29 +1,57 @@
 import {
+  afterNextRender,
   Component,
   ChangeDetectionStrategy,
   computed,
+  ElementRef,
   inject,
+  Injector,
   input,
   linkedSignal,
+  LOCALE_ID,
   output,
   signal,
 } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, formatNumber } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { QuotesService } from '../../../quotes/services/quotes.service';
 import type { Quote, QuoteLine } from '../../../quotes/models/quote.model';
 import { FinancesService } from '../../services/finances.service';
 import type { QrCharge } from '../../models/finance.model';
+import type { ChargeLineRequest } from '../../../quotes/models/quote.request';
+import { apiMessage } from '../../../../shared/utils/api-message.util';
+import { parseAmount } from '../../../../shared/utils/money.util';
 
 type PaymentMode = 'cash' | 'qr';
+
+/** Un tratamiento con saldo y lo que se va a cobrar de él. */
+interface ChargeRow {
+  readonly line: QuoteLine;
+  readonly checked: boolean;
+  /** Lo que dice el campo; empieza con todo lo que debe. */
+  readonly text: string;
+  /** El monto entendido; null si no se puede cobrar así. */
+  readonly amount: number | null;
+  /** Lo que quedaría debiendo de este tratamiento. */
+  readonly remaining: number;
+  readonly error: string | null;
+}
+
+const toCents = (bs: number) => Math.round(bs * 100);
+
+/** Lo que dice la API cuando no acepta el cobro (otro pago cambió el saldo). */
+function rejection(err: unknown): string | null {
+  return err instanceof HttpErrorResponse && err.status === 422 ? apiMessage(err) : null;
+}
 
 /**
  * Registrar un pago del presupuesto (CLI-160): efectivo, o QR BANECO con un
  * botón "Verificar pago" que consulta al banco una sola vez — sin polling.
- * Desde CLI-261 se eligen los tratamientos que se pagan, cada uno por su
- * saldo completo, y el pago queda asignado a ellos (antes el monto se
- * escribía a mano y se repartía en orden).
+ * Desde CLI-261 se eligen los tratamientos que se pagan y el pago queda
+ * asignado a ellos. Cada uno empieza por todo lo que debe; si el paciente deja
+ * solo una parte, se baja su monto.
  * Emite el presupuesto actualizado cuando el pago quedó registrado.
  */
 @Component({
@@ -37,6 +65,9 @@ type PaymentMode = 'cash' | 'qr';
 export class RegisterPaymentComponent {
   private readonly quotesService = inject(QuotesService);
   private readonly financesService = inject(FinancesService);
+  private readonly locale = inject(LOCALE_ID);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly quoteId = input.required<string>();
   /** Los tratamientos del presupuesto con lo pagado y lo pendiente. */
@@ -55,10 +86,39 @@ export class RegisterPaymentComponent {
   protected readonly selected = linkedSignal<ReadonlySet<string>>(
     () => new Set(this.payable().filter((l) => l.performedAt).map((l) => l.key)),
   );
-  protected readonly selectedTotal = computed(() =>
-    this.payable()
-      .filter((l) => this.selected().has(l.key))
-      .reduce((sum, l) => sum + l.pending, 0),
+  /** Los montos escritos a mano, por tratamiento; sin tocar, es todo lo que debe. */
+  private readonly drafts = linkedSignal<QuoteLine[], ReadonlyMap<string, string>>({
+    source: this.payable,
+    computation: () => new Map(),
+  });
+  /** Campos de los que ya se salió (o se quiso cobrar): recién ahí se marca lo que falta. */
+  private readonly touched = signal<ReadonlySet<string>>(new Set());
+  protected readonly rows = computed<ChargeRow[]>(() =>
+    this.payable().map((line) => {
+      const text = this.drafts().get(line.key) ?? this.format(line.pending);
+      const value = parseAmount(text);
+      const cents = value === null ? 0 : toCents(value);
+      const tooMuch = cents > toCents(line.pending);
+      const valid = cents > 0 && !tooMuch;
+      let error: string | null = null;
+      if (tooMuch) {
+        error = `Debe Bs. ${this.format(line.pending)}: no se puede cobrar más.`;
+      } else if (!valid && this.touched().has(line.key)) {
+        error = 'Escribe cuánto paga, por ejemplo 150.';
+      }
+      return {
+        line,
+        checked: this.selected().has(line.key),
+        text,
+        amount: valid ? cents / 100 : null,
+        remaining: valid ? (toCents(line.pending) - cents) / 100 : 0,
+        error,
+      };
+    }),
+  );
+  private readonly chosen = computed(() => this.rows().filter((row) => row.checked));
+  protected readonly selectedTotal = computed(
+    () => this.chosen().reduce((cents, row) => cents + toCents(row.amount ?? 0), 0) / 100,
   );
   protected readonly allSelected = computed(
     () => this.payable().length > 0 && this.payable().every((l) => this.selected().has(l.key)),
@@ -80,6 +140,7 @@ export class RegisterPaymentComponent {
     const next = new Set(this.selected());
     if (next.has(key)) {
       next.delete(key);
+      this.resetAmount(key);
     } else {
       next.add(key);
     }
@@ -88,17 +149,44 @@ export class RegisterPaymentComponent {
   }
 
   protected toggleAll(): void {
-    this.selected.set(this.allSelected() ? new Set() : new Set(this.payable().map((l) => l.key)));
+    if (this.allSelected()) {
+      this.selected.set(new Set());
+      this.drafts.set(new Map());
+      this.touched.set(new Set());
+    } else {
+      this.selected.set(new Set(this.payable().map((l) => l.key)));
+    }
     this.error.set(null);
   }
 
+  protected writeAmount(key: string, text: string): void {
+    this.drafts.update((drafts) => new Map(drafts).set(key, text));
+    this.error.set(null);
+  }
+
+  /**
+   * Al salir del campo, el monto queda escrito como se entendió: "1250" →
+   * "1,250.00". Lee la señal y no lo que pintó la plantilla, que puede ir un
+   * paso atrás.
+   */
+  protected leaveAmount(key: string, input: HTMLInputElement): void {
+    const value = parseAmount(this.drafts().get(key) ?? '');
+    if (value !== null) {
+      input.value = this.format(value);
+      this.drafts.update((drafts) => new Map(drafts).set(key, input.value));
+    }
+    if (this.drafts().has(key)) {
+      this.touched.update((touched) => new Set(touched).add(key));
+    }
+  }
+
   protected async onRegisterCash(): Promise<void> {
-    const lineKeys = this.chosenKeys();
-    if (lineKeys === null) { return; }
+    const lines = this.linesToCharge();
+    if (lines === null) { return; }
     await this.run(async () => {
       const quote = await firstValueFrom(
         this.quotesService.addPayment(this.quoteId(), {
-          lineKeys,
+          lines,
           paymentMethod: 'cash',
           notes: this.notes().trim() || undefined,
         }),
@@ -108,10 +196,10 @@ export class RegisterPaymentComponent {
   }
 
   protected async onGenerateQr(): Promise<void> {
-    const lineKeys = this.chosenKeys();
-    if (lineKeys === null) { return; }
+    const lines = this.linesToCharge();
+    if (lines === null) { return; }
     await this.run(async () => {
-      this.charge.set(await firstValueFrom(this.financesService.createQrCharge(this.quoteId(), lineKeys)));
+      this.charge.set(await firstValueFrom(this.financesService.createQrCharge(this.quoteId(), lines)));
     }, 'No se pudo generar el QR de BANECO. Intenta de nuevo en un momento.');
   }
 
@@ -151,15 +239,35 @@ export class RegisterPaymentComponent {
     this.closed.emit();
   }
 
-  private chosenKeys(): string[] | null {
-    const keys = this.payable()
-      .filter((l) => this.selected().has(l.key))
-      .map((l) => l.key);
-    if (keys.length === 0) {
+  /** Lo elegido con su monto; null (y avisa) si no hay nada o algún monto no sirve. */
+  private linesToCharge(): ChargeLineRequest[] | null {
+    const chosen = this.chosen();
+    if (chosen.length === 0) {
       this.error.set('Elige al menos un tratamiento.');
       return null;
     }
-    return keys;
+    const lines = chosen.flatMap(({ line, amount }) =>
+      amount === null ? [] : [{ key: line.key, amount }],
+    );
+    if (lines.length === chosen.length) {
+      return lines;
+    }
+    this.touched.set(new Set(chosen.map(({ line }) => line.key)));
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(),
+      { injector: this.injector },
+    );
+    return null;
+  }
+
+  /** Al desmarcarlo, su monto vuelve a ser todo lo que debe. */
+  private resetAmount(key: string): void {
+    this.drafts.update((drafts) => new Map([...drafts].filter(([k]) => k !== key)));
+    this.touched.update((touched) => new Set([...touched].filter((k) => k !== key)));
+  }
+
+  private format(amount: number): string {
+    return formatNumber(amount, this.locale, '1.2-2');
   }
 
   private async run(action: () => Promise<void>, failure: string): Promise<void> {
@@ -167,8 +275,8 @@ export class RegisterPaymentComponent {
     this.error.set(null);
     try {
       await action();
-    } catch {
-      this.error.set(failure);
+    } catch (err) {
+      this.error.set(rejection(err) ?? failure);
     } finally {
       this.busy.set(false);
     }

@@ -169,6 +169,27 @@ describe('FinancesService', () => {
       });
     });
 
+    it('el QR puede ser por una parte de lo que debe', async () => {
+      quotesService.findById.mockResolvedValue(withLines());
+      gateway.generateQr.mockResolvedValue({
+        qrId: 'qr-1',
+        qrImageBase64: 'img',
+      });
+      quoteRepo.createQrCharge.mockResolvedValue(charge());
+
+      await service.createQrCharge('quote-1', [{ key: 'item-1', amount: 60 }]);
+
+      expect(gateway.generateQr).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 60 }),
+      );
+      expect(quoteRepo.createQrCharge).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amount: 60,
+          lines: [{ quoteItemId: 'item-1', amount: 60 }],
+        }),
+      );
+    });
+
     it('422 si el tratamiento no es de este presupuesto, sin llamar a BANECO', async () => {
       quotesService.findById.mockResolvedValue(withLines());
 

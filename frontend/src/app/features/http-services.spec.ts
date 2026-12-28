@@ -305,10 +305,10 @@ function cases(s: ReturnType<typeof services>): Case[] {
     },
     {
       name: 'finanzas: generar QR',
-      call: () => s.finances.createQrCharge('q1', ['line-1']),
+      call: () => s.finances.createQrCharge('q1', [{ key: 'line-1', amount: 50 }]),
       method: 'POST',
       url: `${API}/finances/quotes/q1/qr-charges`,
-      body: { lineKeys: ['line-1'] },
+      body: { lines: [{ key: 'line-1', amount: 50 }] },
     },
     {
       name: 'finanzas: verificar QR',

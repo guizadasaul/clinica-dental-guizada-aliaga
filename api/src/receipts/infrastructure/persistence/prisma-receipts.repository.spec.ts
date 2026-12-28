@@ -62,6 +62,8 @@ describe('PrismaReceiptsRepository', () => {
     );
     expect(page).toMatchObject({ total: 45, totalAmount: 9000.5 });
     expect(page.items[0]).toMatchObject({ amount: 180.5, balanceAfter: 0 });
+    // Este recibo es de antes de guardar lo que faltaba de cada tratamiento.
+    expect(page.items[0].lines[0].pendingAfter).toBeNull();
   });
 
   it('sin recibos el total es 0', async () => {

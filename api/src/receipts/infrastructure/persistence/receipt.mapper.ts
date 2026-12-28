@@ -2,6 +2,14 @@ import type { Prisma, receipts } from '@prisma/client';
 import { normalizeForSearch } from '../../../shared/search-text.util';
 import type { Receipt, ReceiptLine } from '../../domain/Receipt';
 
+/** Los recibos de antes de `pendingAfter` no lo guardaron. */
+function toLines(lines: Prisma.JsonValue): ReceiptLine[] {
+  return (
+    lines as unknown as (Omit<ReceiptLine, 'pendingAfter'> &
+      Partial<ReceiptLine>)[]
+  ).map((line) => ({ ...line, pendingAfter: line.pendingAfter ?? null }));
+}
+
 export class ReceiptMapper {
   static toDomain(record: receipts): Receipt {
     return {
@@ -14,7 +22,7 @@ export class ReceiptMapper {
       amount: Number(record.amount),
       paymentMethod: record.payment_method,
       notes: record.notes,
-      lines: record.lines as unknown as ReceiptLine[],
+      lines: toLines(record.lines),
       balanceAfter:
         record.balance_after === null ? null : Number(record.balance_after),
       collectedByName: record.collected_by_name,

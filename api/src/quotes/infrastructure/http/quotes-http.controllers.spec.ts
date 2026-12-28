@@ -73,11 +73,25 @@ describe('controllers de presupuestos', () => {
       });
 
       expect(service.addPayment).toHaveBeenCalledWith('quote-1', {
-        lineKeys: ['item-1'],
+        lines: ['item-1'],
         paymentMethod: 'cash',
         notes: 'primer pago',
         collectedByName: 'Dra. Ana Ruiz',
       });
+    });
+
+    it('addPayment pasa el monto que se cobra de cada tratamiento', async () => {
+      const lines = [{ key: 'item-1', amount: 50 }];
+      await controller.addPayment(
+        'quote-1',
+        { displayName: 'Dra. Ana Ruiz' } as User,
+        { lines },
+      );
+
+      expect(service.addPayment).toHaveBeenCalledWith(
+        'quote-1',
+        expect.objectContaining({ lines }),
+      );
     });
   });
 

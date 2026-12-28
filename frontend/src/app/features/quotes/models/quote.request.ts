@@ -9,9 +9,16 @@ export interface AddQuoteItemRequest {
   quantity?: number;
 }
 
+/** Lo que se cobra de un tratamiento: todo lo que debe o una parte. */
+export interface ChargeLineRequest {
+  /** Clave de la línea del presupuesto. */
+  key: string;
+  amount: number;
+}
+
 export interface AddPaymentRequest {
-  /** CLI-261: los tratamientos que se pagan, cada uno por su saldo completo. */
-  lineKeys: string[];
+  /** CLI-261: los tratamientos que se pagan y cuánto de cada uno. */
+  lines: ChargeLineRequest[];
   /** A mano solo efectivo: el QR BANECO se registra al verificarlo contra el banco (CLI-159). */
   paymentMethod?: 'cash';
   notes?: string;

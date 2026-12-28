@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { RegisterPaymentComponent } from './register-payment';
 import { QuotesService } from '../../../quotes/services/quotes.service';
@@ -73,17 +74,28 @@ function setup(lines: QuoteLine[] = LINES) {
   };
   /** Tilda o destilda el tratamiento por su nombre. */
   const toggle = async (name: string) => {
-    const row = [...root.querySelectorAll<HTMLLabelElement>('.rp__line')].find((l) =>
+    const row = [...root.querySelectorAll<HTMLLabelElement>('.rp__pick')].find((l) =>
       l.textContent?.includes(name),
     )!;
     row.querySelector<HTMLInputElement>('input')!.click();
     await settle();
   };
+  /** Escribe el monto de un tratamiento y sale del campo. */
+  const pay = async (key: string, value: string) => {
+    await type(`rp-amount-${key}`, value);
+    root.querySelector(`#rp-amount-${key}`)!.dispatchEvent(new Event('blur'));
+    await settle();
+  };
+  const note = (key: string) => root.querySelector(`#rp-note-${key}`)?.textContent?.trim();
+  const total = () => root.querySelector('.rp__total')?.textContent;
   const lineNames = () =>
     [...root.querySelectorAll('.rp__line:not(.rp__line--all) .rp__line-name')].map((n) =>
       n.textContent!.replace(/\s+/g, ' ').trim(),
     );
-  return { fixture, root, quotes, finances, paid, closed: () => closed, settle, button, type, toggle, lineNames };
+  return {
+    fixture, root, quotes, finances, paid, closed: () => closed,
+    settle, button, type, toggle, pay, note, total, lineNames,
+  };
 }
 
 describe('RegisterPaymentComponent', () => {
@@ -93,7 +105,7 @@ describe('RegisterPaymentComponent', () => {
 
     expect(lineNames()).toEqual(['Resina · pieza 16', 'Conducto · piezas 21, 22']);
     expect(root.querySelector('.rp__total')?.textContent).toContain('Bs. 0.00');
-    expect(root.querySelector('#rp-amount')).toBeNull();
+    expect(root.querySelector('.rp__amount')).toBeNull();
     expect(root.querySelector('.rp__mode--active')?.textContent).toContain('Efectivo');
 
     await toggle('Todos');
@@ -107,9 +119,106 @@ describe('RegisterPaymentComponent', () => {
     ]);
     await settle();
 
-    const checked = [...root.querySelectorAll<HTMLInputElement>('.rp__line:not(.rp__line--all) input')].map((i) => i.checked);
+    const checked = [...root.querySelectorAll<HTMLInputElement>('.rp__line:not(.rp__line--all) input[type=checkbox]')].map((i) => i.checked);
     expect(checked).toEqual([true, false]);
     expect(button('en efectivo').textContent).toContain('Registrar pago de Bs. 200.00 en efectivo');
+  });
+
+  describe('pagar solo una parte', () => {
+    it('el monto empieza con todo lo que debe y, al bajarlo, dice cuánto queda debiendo', async () => {
+      const { root, quotes, settle, button, toggle, pay, note, total } = setup();
+      await settle();
+      await toggle('Todos');
+
+      expect(root.querySelector<HTMLInputElement>('#rp-amount-b')!.value).toBe('300.00');
+      expect(note('b')).toBe('');
+
+      await pay('b', '50,5');
+
+      expect(root.querySelector<HTMLInputElement>('#rp-amount-b')!.value).toBe('50.50');
+      expect(note('b')).toBe('Queda debiendo Bs. 249.50');
+      expect(total()).toContain('Bs. 250.50');
+      expect(button('en efectivo').textContent).toContain('Bs. 250.50');
+
+      button('en efectivo').click();
+      await settle();
+
+      expect(quotes.addPayment).toHaveBeenCalledWith(
+        'quote-1',
+        expect.objectContaining({
+          lines: [
+            { key: 'a', amount: 200 },
+            { key: 'b', amount: 50.5 },
+          ],
+        }),
+      );
+    });
+
+    it('más de lo que debe se avisa mientras se escribe, y no deja cobrar', async () => {
+      const { root, quotes, settle, button, toggle, type, note } = setup();
+      await settle();
+      await toggle('Resina');
+
+      await type('rp-amount-a', '250');
+
+      expect(note('a')).toBe('Debe Bs. 200.00: no se puede cobrar más.');
+      const focus = vi.spyOn(root.querySelector<HTMLInputElement>('#rp-amount-a')!, 'focus');
+      button('en efectivo').click();
+      await settle();
+
+      expect(quotes.addPayment).not.toHaveBeenCalled();
+      expect(focus).toHaveBeenCalled();
+    });
+
+    it.each(['', '0', 'abc'])('con «%s» pide el monto recién al salir del campo', async (text) => {
+      const { root, quotes, settle, button, toggle, type, pay, note } = setup();
+      await settle();
+      await toggle('Resina');
+
+      await type('rp-amount-a', text);
+      expect(note('a')).toBe('');
+
+      await pay('a', text);
+      expect(note('a')).toContain('Escribe cuánto paga');
+      expect(root.querySelector('#rp-amount-a')!.getAttribute('aria-invalid')).toBe('true');
+
+      button('en efectivo').click();
+      await settle();
+      expect(quotes.addPayment).not.toHaveBeenCalled();
+    });
+
+    it('al desmarcar un tratamiento, su monto vuelve a ser todo lo que debe', async () => {
+      const { root, settle, toggle, pay } = setup();
+      await settle();
+      await toggle('Resina');
+      await pay('a', '50');
+
+      await toggle('Resina');
+      await toggle('Resina');
+
+      expect(root.querySelector<HTMLInputElement>('#rp-amount-a')!.value).toBe('200.00');
+
+      await pay('a', '50');
+      await toggle('Todos');
+      await toggle('Todos');
+      await toggle('Todos');
+
+      expect(root.querySelector<HTMLInputElement>('#rp-amount-a')!.value).toBe('200.00');
+    });
+
+    it('si otro pago cambió el saldo, muestra lo que dice la API', async () => {
+      const { root, quotes, settle, button, toggle } = setup();
+      quotes.addPayment.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 422, error: { message: 'De Resina debe Bs 80.00' } })),
+      );
+      await settle();
+      await toggle('Resina');
+
+      button('en efectivo').click();
+      await settle();
+
+      expect(root.querySelector('.rp__error')?.textContent).toContain('De Resina debe Bs 80.00');
+    });
   });
 
   describe('efectivo', () => {
@@ -124,7 +233,7 @@ describe('RegisterPaymentComponent', () => {
       await settle();
 
       expect(quotes.addPayment).toHaveBeenCalledWith('quote-1', {
-        lineKeys: ['a'],
+        lines: [{ key: 'a', amount: 200 }],
         paymentMethod: 'cash',
         notes: 'primer pago',
       });
@@ -170,7 +279,7 @@ describe('RegisterPaymentComponent', () => {
     it('genera el QR por los tratamientos elegidos y bloquea cambiar de método', async () => {
       const { root, finances, button } = await withQr();
 
-      expect(finances.createQrCharge).toHaveBeenCalledWith('quote-1', ['a']);
+      expect(finances.createQrCharge).toHaveBeenCalledWith('quote-1', [{ key: 'a', amount: 200 }]);
       expect(root.querySelector<HTMLImageElement>('.rp__qr-img')!.src).toContain('base64,QRDATA');
       expect(button('Efectivo').disabled).toBe(true);
     });

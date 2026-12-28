@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { AddPaymentDto } from './add-payment.dto';
@@ -70,7 +71,10 @@ describe('AddPaymentDto (CLI-261: por tratamientos)', () => {
 
   it('a mano solo se registra efectivo: el QR BANECO se confirma contra el banco (CLI-159)', async () => {
     await expect(
-      invalidFields(AddPaymentDto, { lineKeys: [LINE], paymentMethod: 'qr_baneco' }),
+      invalidFields(AddPaymentDto, {
+        lineKeys: [LINE],
+        paymentMethod: 'qr_baneco',
+      }),
     ).resolves.toEqual(['paymentMethod']);
   });
 
@@ -84,6 +88,38 @@ describe('AddPaymentDto (CLI-261: por tratamientos)', () => {
     await expect(
       invalidFields(AddPaymentDto, { lineKeys: [LINE], [field]: value }),
     ).resolves.toEqual([field]);
+  });
+
+  describe('con un monto por tratamiento', () => {
+    const line = { key: LINE, amount: 50.5 };
+
+    it('acepta los montos, sin necesitar lineKeys', async () => {
+      await expect(
+        invalidFields(AddPaymentDto, { lines: [line] }),
+      ).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['vacío', []],
+      ['un tratamiento repetido', [line, { ...line, amount: 10 }]],
+      ['sin monto', [{ key: LINE }]],
+      ['monto cero', [{ ...line, amount: 0 }]],
+      ['monto negativo', [{ ...line, amount: -1 }]],
+      ['tres decimales', [{ ...line, amount: 1.005 }]],
+      ['monto de texto', [{ ...line, amount: '50' }]],
+      ['clave que no es uuid', [{ ...line, key: 'otra' }]],
+      ['una línea nula', [null]],
+    ])('rechaza %s', async (_, lines) => {
+      await expect(invalidFields(AddPaymentDto, { lines })).resolves.toEqual([
+        'lines',
+      ]);
+    });
+
+    it('rechaza que vengan los montos y las claves sueltas a la vez', async () => {
+      await expect(
+        invalidFields(AddPaymentDto, { lines: [line], lineKeys: [LINE] }),
+      ).resolves.toEqual(['lines']);
+    });
   });
 });
 

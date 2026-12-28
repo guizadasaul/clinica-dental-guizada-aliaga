@@ -36,6 +36,13 @@ describe('FinancesController', () => {
     expect(service.createQrCharge).toHaveBeenCalledWith('quote-1', ['item-1']);
   });
 
+  it('createQrCharge pasa el monto que se cobra de cada tratamiento', async () => {
+    const lines = [{ key: 'item-1', amount: 50 }];
+    await controller.createQrCharge('quote-1', { lines });
+
+    expect(service.createQrCharge).toHaveBeenCalledWith('quote-1', lines);
+  });
+
   it('verifyQrCharge y cancelQrCharge', async () => {
     await controller.verifyQrCharge('charge-1');
     await controller.cancelQrCharge('charge-1');

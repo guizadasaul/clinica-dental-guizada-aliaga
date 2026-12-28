@@ -181,7 +181,7 @@ export class ProposeQrChargeTool
         askedBob: args.askedAmount,
         wouldChargeBob: amount,
         owed: owedLines(quote.value),
-        note: 'Con QR cada tratamiento se cobra por su saldo completo: no se puede cobrar un monto suelto. Dile qué tiene pendiente (owed) y pregunta qué tratamientos cobrar; un pago parcial en efectivo se registra en el panel. No prepares otro monto por tu cuenta.',
+        note: 'Aquí cada tratamiento se cobra por su saldo completo: no se puede cobrar un monto suelto. Dile qué tiene pendiente (owed) y pregunta qué tratamientos cobrar; si va a pagar solo una parte, se cobra en el panel, con QR o en efectivo. No prepares otro monto por tu cuenta.',
       };
     }
     const total = bobLabel(amount);
