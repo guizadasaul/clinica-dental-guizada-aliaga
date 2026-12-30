@@ -180,9 +180,33 @@ describe('CreatePatientDto', () => {
     expect(errors.some((e) => e.property === 'documentType')).toBe(true);
   });
 
-  it('rechaza documentType vacío', async () => {
-    const errors = await validatePatient({ documentType: '' });
-    expect(errors.some((e) => e.property === 'documentType')).toBe(true);
+  describe('documento, opcional pero completo', () => {
+    it.each([
+      ['no viene', {}],
+      ['llega vacío', { documentType: '', dni: '' }],
+      ['llega null, para quitarlo', { documentType: null, dni: null }],
+    ])('acepta la ficha cuando %s', async (_, document) => {
+      const errors = await validatePatient({
+        documentType: undefined,
+        dni: undefined,
+        ...document,
+      });
+      expect(errors).toHaveLength(0);
+    });
+
+    it.each([
+      ['dni', { documentType: 'ci', dni: undefined }],
+      ['dni', { documentType: 'ci', dni: null }],
+      ['documentType', { documentType: '', dni: '1234567' }],
+      ['documentType', { documentType: null, dni: '1234567' }],
+      ['documentType', { documentType: null, dni: undefined }],
+    ])(
+      'rechaza el que viene a medias: falta %s',
+      async (property, document) => {
+        const errors = await validatePatient(document);
+        expect(errors.map((e) => e.property)).toContain(property);
+      },
+    );
   });
 
   it('rechaza zona vacía', async () => {
@@ -265,13 +289,12 @@ describe('CreatePatientDto', () => {
   });
 
   // Campos que pasaron de opcionales a obligatorios — la ficha no queda
-  // completa sin lugar de nacimiento, sexo, ocupación, DNI, dirección ni
-  // contacto de emergencia.
+  // completa sin lugar de nacimiento, sexo, ocupación, dirección ni contacto
+  // de emergencia.
   describe.each([
     'birthPlace',
     'sex',
     'occupation',
-    'dni',
     'address',
     'emergencyContactFirstName',
     'emergencyContactLastName',

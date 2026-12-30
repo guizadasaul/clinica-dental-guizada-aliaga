@@ -8,6 +8,7 @@ import {
   IsUUID,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import {
   EmptyToUndefined,
@@ -30,6 +31,14 @@ import {
   SEXES,
   DOCUMENT_TYPES,
 } from '../../../../shared/validators/clinical-options.js';
+
+/**
+ * El documento es opcional, pero va completo: tipo y número, o ninguno. La
+ * base tiene la misma regla (patients_document_type_dni_pairing_check).
+ */
+function hasDocument(dto: CreatePatientDto): boolean {
+  return dto.documentType != null || dto.documentType !== dto.dni;
+}
 
 export class CreatePatientDto {
   @IsOptional()
@@ -228,20 +237,23 @@ export class CreatePatientDto {
   familyHistory?: string;
 
   // CLI-54: (documentType, dni) es el par único real — un pasaporte y una
-  // CI pueden coincidir en número sin ser la misma persona.
+  // CI pueden coincidir en número sin ser la misma persona. null en los dos
+  // quita el documento de la ficha.
+  @ValidateIf(hasDocument)
   @EmptyToUndefined()
   @Trim()
-  @IsNotEmpty({ message: 'documentType es obligatorio' })
+  @IsNotEmpty({ message: 'Falta elegir el tipo de documento' })
   @IsIn(DOCUMENT_TYPES)
-  documentType: string;
+  documentType?: string | null;
 
   // Número de CI, NIT o pasaporte (CLI-177): (documentType, dni) es único en
   // la base. Se recortan los bordes y se pasa a mayúsculas; el resto lo
   // valida IsDni (5 a 12 caracteres, letras, números y guiones, sin espacios
   // ni puntos). La extensión de la CI va dentro con guion (1234567-LP).
+  @ValidateIf(hasDocument)
   @EmptyToUndefined()
   @NormalizeDni()
-  @IsNotEmpty({ message: 'El número de documento es obligatorio' })
+  @IsNotEmpty({ message: 'Falta el número de documento' })
   @IsDni()
-  dni: string;
+  dni?: string | null;
 }
