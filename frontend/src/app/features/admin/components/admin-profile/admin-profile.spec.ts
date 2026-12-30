@@ -39,7 +39,7 @@ function setup({ email = 'admin@example.com', computer = false }: SetupOptions =
     providers: [
       { provide: AuthService, useValue: auth },
       { provide: Router, useValue: router },
-      { provide: PushNotificationsService, useValue: { status: signal('off'), busy: signal(false) } },
+      { provide: PushNotificationsService, useValue: { status: signal('off'), busy: signal(false), receivesHere: () => false } },
       { provide: PwaInstallService, useValue: install },
       { provide: WhatsappAssistantService, useValue: whatsapp },
     ],

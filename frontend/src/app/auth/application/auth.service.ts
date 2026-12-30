@@ -1,13 +1,14 @@
 import { Injectable, Injector, inject, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { HttpClient, type HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom, timeout } from 'rxjs';
 import type { User as SupabaseUser } from '@supabase/supabase-js';
-import { SUPABASE_CLIENT } from '../../core/supabase/supabase.client';
+import { AUTH_STORAGE_KEY, SUPABASE_CLIENT } from '../../core/supabase/supabase.client';
 import { environment } from '../../../environments/environment';
 import type { AuthenticatedUser } from '../models/authenticated-user.model';
 import type { BackendUser } from '../models/backend-user.model';
-import { mapAuthError } from './auth-error.util';
+import { AuthFailure, isConnectionError, mapAuthError } from './auth-error.util';
 import { BEFORE_LOGOUT } from './before-logout.token';
+import { apiMessage } from '../../shared/utils/api-message.util';
 
 function toAuthenticatedUser(user: SupabaseUser): AuthenticatedUser {
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
@@ -25,6 +26,33 @@ function toAuthenticatedUser(user: SupabaseUser): AuthenticatedUser {
   };
 }
 
+/** El link de registro con el que la persona salió hacia Google. */
+export const PENDING_INVITE_KEY = 'pendingInviteToken';
+
+/** Con mala señal, un pedido puede quedar colgado: pasado esto cuenta como sin conexión. */
+const SYNC_TIMEOUT_MS = 10_000;
+
+/**
+ * Con mala señal, Supabase insiste unos 25 segundos antes de rendirse. No se
+ * deja la pantalla en blanco todo ese tiempo; menos aún si el teléfono ya sabe
+ * que no tiene conexión.
+ */
+const SESSION_PATIENCE_MS = 8_000;
+const OFFLINE_PATIENCE_MS = 1_500;
+
+/**
+ * - `open`: hay sesión y se sabe quién es.
+ * - `waiting`: hay una sesión guardada, pero sin conexión no se pudo abrir.
+ * - `none`: no hay sesión.
+ */
+export type SessionState = 'open' | 'waiting' | 'none';
+
+/** Se volvió de Google con una cuenta que ya es de otra persona. */
+export interface InviteConflict {
+  readonly token: string;
+  readonly message: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly supabase = inject(SUPABASE_CLIENT);
@@ -32,6 +60,12 @@ export class AuthService {
   private readonly injector = inject(Injector);
 
   readonly currentUser = signal<AuthenticatedUser | null>(null);
+
+  /** La sesión está, pero la API no respondió: todavía no se sabe quién es ni su rol. */
+  readonly unreachable = signal(false);
+
+  /** Lo que hay que explicarle a quien volvió de Google con la cuenta de otra persona. */
+  readonly inviteConflict = signal<InviteConflict | null>(null);
 
   /**
    * Se resuelve cuando Supabase termina de restaurar (o descartar) la sesión
@@ -88,9 +122,7 @@ export class AuthService {
       }
 
       if (!session) {
-        this.currentUser.set(null);
-        this.syncedUserId = null;
-        this.pendingSync = null;
+        this.forgetUser();
         this.settleReady();
         return;
       }
@@ -135,12 +167,21 @@ export class AuthService {
     });
   }
 
-  async loginWithGoogle(): Promise<void> {
+  /**
+   * `inviteToken`: se registra con un link. Google pregunta con qué cuenta, en
+   * vez de tomar la que ya está abierta en el teléfono (que puede ser la de
+   * un familiar).
+   */
+  async loginWithGoogle(inviteToken?: string): Promise<void> {
     // Un login explícito deja atrás cualquier recuperación a medias (CLI-243).
     this.clearRecoveryPending();
+    this.inviteConflict.set(null);
     const { error } = await this.supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        ...(inviteToken && { queryParams: { prompt: 'select_account' } }),
+      },
     });
     if (error) {
       throw error;
@@ -149,11 +190,9 @@ export class AuthService {
   }
 
   /**
-   * Alta por correo + contraseña (CLI-242). La crea el backend, que además
-   * canjea la invitación en el mismo momento y manda el correo de
-   * confirmación por Resend. Antes era un signUp desde acá: Supabase no
-   * mandaba su correo y, con la invitación de 5 minutos canjeada recién al
-   * confirmar, la cuenta podía quedar sin ficha.
+   * Alta por correo + contraseña (CLI-242). La crea el backend, ya unida a la
+   * ficha, y manda el correo de confirmación por Resend. Antes era un signUp
+   * desde acá: Supabase no mandaba su correo.
    */
   async registerWithEmail(email: string, password: string, inviteToken: string): Promise<void> {
     await firstValueFrom(
@@ -194,7 +233,7 @@ export class AuthService {
     this.clearRecoveryPending();
     const { error } = await this.supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      throw new Error(mapAuthError(error, 'No se pudo iniciar sesión.'));
+      throw new AuthFailure(mapAuthError(error, 'No se pudo iniciar sesión.'), error.code);
     }
     // onAuthStateChange('SIGNED_IN') ya corrió de forma síncrona antes de que
     // signInWithPassword resuelva, así que currentUser() ya está seteado acá.
@@ -211,18 +250,15 @@ export class AuthService {
     this.clearRecoveryPending();
     const { error } = await this.supabase.auth.signInWithPassword({ phone, password });
     if (error) {
-      throw new Error(mapAuthError(error, 'No se pudo iniciar sesión.'));
+      throw new AuthFailure(mapAuthError(error, 'No se pudo iniciar sesión.'), error.code);
     }
   }
 
   /**
-   * Registro por teléfono (CLI-27): la cuenta se crea en el backend (única
-   * forma de confirmar el teléfono sin SMS es vía Admin API, que requiere el
-   * service_role key — no puede hacerse client-side como el signUp por
-   * email). El backend solo la crea con una invitación vigente, así que el
-   * token viaja en el mismo request. Solo crea la cuenta: el login lo hace
-   * quien llama con loginWithPhone, para distinguir "no se creó" de "se creó
-   * pero no pudo entrar" y no perder la invitación en el segundo caso (CLI-241).
+   * Registro por teléfono (CLI-27): la cuenta la crea el backend (la única
+   * forma de confirmar el teléfono sin SMS es la Admin API), ya unida a la
+   * ficha. El login lo hace quien llama con loginWithPhone, para distinguir
+   * "no se creó" de "se creó pero no pudo entrar".
    */
   async registerWithPhone(phone: string, password: string, inviteToken: string): Promise<void> {
     await firstValueFrom(
@@ -281,19 +317,92 @@ export class AuthService {
     this.clearRecoveryPending();
   }
 
-  async logout(): Promise<void> {
+  /** Cierra la sesión en este dispositivo. Los demás siguen adentro. */
+  logout(): Promise<void> {
+    return this.closeSession('local');
+  }
+
+  /** Después de cambiar la contraseña: cierra la sesión en todos los dispositivos (CLI-42). */
+  logoutEverywhere(): Promise<void> {
+    return this.closeSession('global');
+  }
+
+  private async closeSession(scope: 'local' | 'global'): Promise<void> {
     // Las tareas previas se piden recién ahora (y no en el constructor): pueden
     // depender de servicios que a su vez usan AuthService.
     const beforeLogout = this.injector.get(BEFORE_LOGOUT, []);
     await Promise.all(beforeLogout.map((task) => task().catch(() => undefined)));
-    // scope 'global' explícito: además de cerrar esta sesión, invalida el
-    // refresh token del usuario en TODOS sus dispositivos. reset-password.ts
-    // llama a logout() justo después de updatePassword() — esto es lo que
-    // cierra sesiones activas en otros dispositivos tras un cambio de
-    // contraseña (CLI-42), en vez de depender del default implícito del SDK.
-    await this.supabase.auth.signOut({ scope: 'global' });
-    this.currentUser.set(null);
+    const { error } = await this.supabase.auth.signOut({ scope });
+    if (error) {
+      // Sin conexión, Supabase puede dejar la sesión guardada: al volver a
+      // abrir la app, la persona que «salió» seguiría adentro.
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    }
+    this.forgetUser();
     this.clearRecoveryPending();
+  }
+
+  private forgetUser(): void {
+    this.currentUser.set(null);
+    this.unreachable.set(false);
+    this.syncedUserId = null;
+    this.pendingSync = null;
+  }
+
+  /** Para los guards: espera a que se sepa si hay sesión, pero no sin límite. */
+  async sessionState(): Promise<SessionState> {
+    const known = this.authReady.then(() => this.waitForSync());
+    if (this.hasSavedSession() && !(await this.settlesInTime(known))) {
+      return 'waiting';
+    }
+    await known;
+    if (this.currentUser()) {
+      return this.unreachable() ? 'waiting' : 'open';
+    }
+    return this.hasSavedSession() ? 'waiting' : 'none';
+  }
+
+  private async settlesInTime(work: Promise<void>): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout>;
+    const limit = new Promise<boolean>((resolve) => {
+      const patience = navigator.onLine ? SESSION_PATIENCE_MS : OFFLINE_PATIENCE_MS;
+      timer = setTimeout(() => resolve(false), patience);
+    });
+    return Promise.race([work.then(() => true), limit]).finally(() => clearTimeout(timer));
+  }
+
+  /**
+   * ¿Hay una sesión guardada en este dispositivo, aunque ahora no se pueda
+   * abrir? Una de recuperación de contraseña no cuenta: no deja entrar.
+   */
+  hasSavedSession(): boolean {
+    try {
+      const saved = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? 'null') as {
+        refresh_token?: string;
+        user?: { id?: string };
+      } | null;
+      return !!saved?.refresh_token && !this.isRecoveryPending(saved.user?.id ?? '');
+    } catch {
+      return false;
+    }
+  }
+
+  /** Volvió la conexión con la sesión abierta: averigua otra vez quién es. */
+  async retrySync(): Promise<void> {
+    this.pendingSync = this.syncWithBackend();
+    await this.pendingSync;
+  }
+
+  /** ¿Se llega al servidor? */
+  async canReachServer(): Promise<boolean> {
+    try {
+      await firstValueFrom(
+        this.http.get(`${environment.backendUrl}/health`).pipe(timeout(SYNC_TIMEOUT_MS)),
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -348,50 +457,79 @@ export class AuthService {
     }
   }
 
+  /** Quién es esta sesión para la clínica: su rol, su nombre, su teléfono. */
   private async syncWithBackend(): Promise<void> {
-    // localStorage, no sessionStorage: si el token de invitación se guarda acá
-    // y el usuario confirma el registro por correo desde un link que abre una
-    // pestaña nueva (el caso común), sessionStorage de esa pestaña arranca
-    // vacío — localStorage es compartido entre pestañas del mismo origen.
-    const inviteToken = localStorage.getItem('pendingInviteToken');
+    // localStorage, no sessionStorage: la vuelta de Google puede abrirse en
+    // otra pestaña.
+    const inviteToken = localStorage.getItem(PENDING_INVITE_KEY);
     try {
-      const user = await firstValueFrom(
-        this.http.post<BackendUser>(
-          `${environment.backendUrl}/auth/sync`,
-          inviteToken ? { inviteToken } : {},
-        ),
-      );
-      this.applyBackendUser(user);
+      this.applyBackendUser(await this.postSync(inviteToken));
+      localStorage.removeItem(PENDING_INVITE_KEY);
     } catch (error) {
-      // 403: la cuenta fue dada de baja (un paciente eliminado, CLI-184): no
-      // hay nada que reintentar, se cierra la sesión y no queda ningún rol.
-      if ((error as { status?: number })?.status === 403) {
-        await this.supabase.auth.signOut();
-        this.currentUser.set(null);
+      if (isConnectionError(error)) {
+        // El link de registro queda guardado para cuando vuelva la conexión.
+        await this.readUser();
         return;
       }
-      // El POST falló (blip transitorio, backend reiniciando, etc.) — antes
-      // de resignarse a role: null, probar una lectura simple. Si el usuario
-      // ya tenía una fila de un sync anterior (ej. un doctor recurrente), esto
-      // evita que patientProfileGuard lo expulse a la landing por un error de
-      // red puntual en vez de por no tener cuenta de verdad.
-      try {
-        const user = await firstValueFrom(
-          this.http.get<BackendUser>(`${environment.backendUrl}/auth/me`),
-        );
-        this.applyBackendUser(user);
-      } catch {
-        // role queda null — usuario genuinamente nuevo sin fila todavía, o el
-        // backend sigue caído. El guard de ficha lo manda a la landing.
-      }
-    } finally {
-      if (inviteToken) {
-        localStorage.removeItem('pendingInviteToken');
-      }
+      localStorage.removeItem(PENDING_INVITE_KEY);
+      await this.onSyncRejected(error as HttpErrorResponse, inviteToken);
     }
   }
 
+  private postSync(inviteToken: string | null): Promise<BackendUser> {
+    return firstValueFrom(
+      this.http
+        .post<BackendUser>(`${environment.backendUrl}/auth/sync`, inviteToken ? { inviteToken } : {})
+        .pipe(timeout(SYNC_TIMEOUT_MS)),
+    );
+  }
+
+  /** Un tropiezo del servidor al sincronizar no deja afuera a quien ya tiene cuenta. */
+  private async readUser(): Promise<void> {
+    try {
+      this.applyBackendUser(
+        await firstValueFrom(
+          this.http
+            .get<BackendUser>(`${environment.backendUrl}/auth/me`)
+            .pipe(timeout(SYNC_TIMEOUT_MS)),
+        ),
+      );
+    } catch (error) {
+      this.unreachable.set(isConnectionError(error));
+    }
+  }
+
+  private async onSyncRejected(error: HttpErrorResponse, inviteToken: string | null): Promise<void> {
+    // 409: esa cuenta de Google ya es de otra persona. El link sigue sirviendo
+    // y se vuelve a la página de registro; quien ya tenía su sesión aquí, la
+    // conserva.
+    if (error.status === 409 && inviteToken) {
+      this.inviteConflict.set({
+        token: inviteToken,
+        message: apiMessage(error) ?? 'Esa cuenta ya es de otra persona. Regístrate con otra.',
+      });
+      try {
+        this.applyBackendUser(await this.postSync(null));
+      } catch {
+        await this.supabase.auth.signOut({ scope: 'local' });
+        this.forgetUser();
+      }
+      return;
+    }
+    // 403: la cuenta fue dada de baja (un paciente eliminado, CLI-184): no
+    // hay nada que reintentar, se cierra la sesión y no queda ningún rol.
+    if (error.status === 403) {
+      await this.supabase.auth.signOut();
+      this.forgetUser();
+      return;
+    }
+    // 404: entró con Google sin haber sido invitado. Sin rol, el guard de
+    // ficha lo manda a la landing.
+    this.unreachable.set(false);
+  }
+
   private applyBackendUser(user: BackendUser): void {
+    this.unreachable.set(false);
     this.currentUser.update((u) =>
       u
         ? {

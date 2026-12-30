@@ -194,4 +194,7 @@
 </div>
 
 <app-toast-host />
+@if (logoutConfirm.asking()) {
+  <app-logout-dialog (answered)="logoutConfirm.answer($event)" />
+}
 <app-chat-widget />

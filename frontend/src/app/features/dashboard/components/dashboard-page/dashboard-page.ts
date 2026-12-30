@@ -25,7 +25,9 @@ import { ToastHostComponent } from '../../../../shared/ui/toast/toast-host';
 import { ChatWidgetComponent } from '../../../chatbot/components/chat-widget/chat-widget';
 import { PhoneReminderCardComponent } from '../../../guide/components/phone-reminder-card/phone-reminder-card';
 import { GUIDE_PATH, hasGuide } from '../../../guide/guide.model';
+import { LogoutDialogComponent } from '../../../pwa/components/logout-dialog/logout-dialog';
 import { PwaSetupCardComponent } from '../../../pwa/components/pwa-setup-card/pwa-setup-card';
+import { LogoutConfirmService } from '../../../pwa/services/logout-confirm.service';
 import { PushNotificationsService } from '../../../pwa/services/push-notifications.service';
 import { TestimonialsService } from '../../../testimonials/services/testimonials.service';
 
@@ -117,6 +119,7 @@ function wantsPagePadding(root: ActivatedRouteSnapshot): boolean {
     ToastHostComponent,
     PwaSetupCardComponent,
     PhoneReminderCardComponent,
+    LogoutDialogComponent,
   ],
   templateUrl: './dashboard-page.html',
   styleUrl: './dashboard-page.scss',
@@ -125,6 +128,7 @@ export class DashboardPageComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly testimonials = inject(TestimonialsService);
+  protected readonly logoutConfirm = inject(LogoutConfirmService);
 
   protected readonly user = this.authService.currentUser;
   protected readonly role = computed(() => this.user()?.role ?? null);
@@ -268,6 +272,9 @@ export class DashboardPageComponent {
    */
   protected async logout(): Promise<void> {
     this.accountOpen.set(false);
+    if (!(await this.logoutConfirm.ask())) {
+      return;
+    }
     const left = await this.router.navigate(['/auth/login']);
     if (!left) {
       return;

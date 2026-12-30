@@ -15,6 +15,7 @@ import { OdontogramChartComponent } from '../../../../shared/ui/odontogram-chart
 import { PageHeaderComponent } from '../../../../shared/ui/page-header/page-header';
 import { GuideLinkComponent } from '../../../guide/components/guide-link/guide-link';
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
+import { LogoutConfirmService } from '../../../pwa/services/logout-confirm.service';
 import { PwaOfferService } from '../../../pwa/services/pwa-offer.service';
 import { WhatsappAssistantSectionComponent } from '../../../settings/components/whatsapp-assistant-section/whatsapp-assistant-section';
 import {
@@ -106,11 +107,15 @@ export class MyProfileComponent {
   private readonly patientsService = inject(PatientsService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly logoutConfirm = inject(LogoutConfirmService);
   /** La sección de la app va en su tarjeta: sin sección, tampoco hay tarjeta. */
   protected readonly pwaOffer = inject(PwaOfferService);
 
   /** En el celular, "Cerrar sesión" también está aquí, al final de sus datos. */
   protected async logout(): Promise<void> {
+    if (!(await this.logoutConfirm.ask())) {
+      return;
+    }
     await this.authService.logout();
     await this.router.navigate(['/auth/login']);
   }

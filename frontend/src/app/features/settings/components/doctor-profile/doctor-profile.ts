@@ -21,6 +21,7 @@ import { DoctorProfileService } from '../../services/doctor-profile.service';
 import type { DoctorProfile, UpdateDoctorProfileRequest } from '../../models/doctor-profile.model';
 import { GuideLinkComponent } from '../../../guide/components/guide-link/guide-link';
 import { PwaDeviceSectionComponent } from '../../../pwa/components/pwa-device-section/pwa-device-section';
+import { LogoutConfirmService } from '../../../pwa/services/logout-confirm.service';
 import { DoctorCardComponent, type DoctorCardState } from '../doctor-card/doctor-card';
 import { DoctorRowsComponent } from '../doctor-rows/doctor-rows';
 import { WhatsappAssistantSectionComponent } from '../whatsapp-assistant-section/whatsapp-assistant-section';
@@ -75,6 +76,7 @@ export class DoctorProfileComponent implements OnInit, HasUnsavedChanges {
   private readonly profileService = inject(DoctorProfileService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly logoutConfirm = inject(LogoutConfirmService);
   private readonly route = inject(ActivatedRoute);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -127,6 +129,9 @@ export class DoctorProfileComponent implements OnInit, HasUnsavedChanges {
   /** En el celular «Cerrar sesión» está al final del perfil; en escritorio, en el menú lateral. */
   protected async logout(): Promise<void> {
     if (this.hasUnsavedChanges() && !globalThis.confirm(UNSAVED_CHANGES_MESSAGE)) {
+      return;
+    }
+    if (!(await this.logoutConfirm.ask())) {
       return;
     }
     // La fila abierta se descarta aquí: así el guard de la ruta no pregunta

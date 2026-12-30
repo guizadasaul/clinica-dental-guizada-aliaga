@@ -69,7 +69,7 @@ function setup(options: SetupOptions = {}) {
       { provide: AuthService, useValue: auth },
       {
         provide: PushNotificationsService,
-        useValue: { status: signal('unavailable'), busy: signal(false) },
+        useValue: { status: signal('unavailable'), busy: signal(false), receivesHere: () => false },
       },
       {
         provide: PwaInstallService,

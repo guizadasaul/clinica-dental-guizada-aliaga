@@ -19,6 +19,12 @@ export const routes: Routes = [
     loadChildren: () => import('./features/booking/booking.routes').then((r) => r.bookingRoutes),
   },
   {
+    path: 'registro',
+    loadChildren: () =>
+      import('./features/invitation/invitation.routes').then((r) => r.invitationRoutes),
+  },
+  {
+    // La dirección de antes: los links que ya se mandaron siguen sirviendo.
     path: 'invitacion',
     loadChildren: () =>
       import('./features/invitation/invitation.routes').then((r) => r.invitationRoutes),

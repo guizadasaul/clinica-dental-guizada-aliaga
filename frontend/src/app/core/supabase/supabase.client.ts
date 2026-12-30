@@ -2,6 +2,9 @@ import { InjectionToken } from '@angular/core';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { environment } from '../../../environments/environment';
 
+/** Dónde guarda Supabase la sesión en este navegador (localStorage). */
+export const AUTH_STORAGE_KEY = 'cga-auth';
+
 export const SUPABASE_CLIENT = new InjectionToken<SupabaseClient>('SUPABASE_CLIENT', {
   providedIn: 'root',
   factory: () =>
@@ -11,7 +14,7 @@ export const SUPABASE_CLIENT = new InjectionToken<SupabaseClient>('SUPABASE_CLIE
         autoRefreshToken: true,
         detectSessionInUrl: true,
         flowType: 'pkce',
-        storageKey: 'cga-auth',
+        storageKey: AUTH_STORAGE_KEY,
       },
     }),
 });

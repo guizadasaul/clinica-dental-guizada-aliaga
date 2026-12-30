@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -7,7 +8,7 @@ import { of, throwError } from 'rxjs';
 import { provideTranslateService } from '@ngx-translate/core';
 import { InvitationLandingComponent } from './invitation-landing';
 import { PatientInvitesService } from '../../../patient-invites/services/patient-invites.service';
-import { AuthService } from '../../../../auth/application/auth.service';
+import { AuthService, type InviteConflict } from '../../../../auth/application/auth.service';
 import { PhoneInputComponent } from '../../../../shared/ui/phone-input/phone-input';
 import type { InviteStatusResponse } from '../../../patient-invites/models/invite.model';
 
@@ -17,12 +18,14 @@ interface SetupOptions {
   token?: string | null;
   status?: InviteStatusResponse;
   statusError?: boolean;
+  conflict?: InviteConflict;
 }
 
 async function setup({
   token = 'tok-1',
   status = { valid: true, kind: 'doctor' },
   statusError = false,
+  conflict,
 }: SetupOptions = {}) {
   const invites = {
     checkStatus: vi
@@ -32,6 +35,7 @@ async function setup({
       ),
   };
   const auth = {
+    inviteConflict: signal<InviteConflict | null>(conflict ?? null),
     loginWithGoogle: vi.fn().mockResolvedValue(undefined),
     registerWithEmail: vi.fn().mockResolvedValue(undefined),
     resendEmailConfirmation: vi.fn().mockResolvedValue(undefined),
@@ -42,8 +46,8 @@ async function setup({
   TestBed.configureTestingModule({
     providers: [
       provideRouter([
-        { path: 'invitacion/:token', component: InvitationLandingComponent },
-        { path: 'invitacion', component: InvitationLandingComponent },
+        { path: 'registro/:token', component: InvitationLandingComponent },
+        { path: 'registro', component: InvitationLandingComponent },
       ]),
       provideTranslateService({ defaultLanguage: 'es' }),
       { provide: PatientInvitesService, useValue: invites },
@@ -52,7 +56,7 @@ async function setup({
   });
   const harness = await RouterTestingHarness.create();
   await harness.navigateByUrl(
-    token ? `/invitacion/${token}` : '/invitacion',
+    token ? `/registro/${token}` : '/registro',
     InvitationLandingComponent,
   );
   await harness.fixture.whenStable();
@@ -97,7 +101,7 @@ describe('InvitationLandingComponent', () => {
       const { harness, invites } = await setup({ status: { valid: true, kind: 'doctor' } });
 
       expect(invites.checkStatus).toHaveBeenCalledWith('tok-1');
-      expect(text(harness)).toContain('Únete al equipo');
+      expect(text(harness)).toContain('Crea tu acceso al equipo');
       expect(text(harness)).toContain('tu panel, tu agenda y las fichas de tus pacientes');
       expect(text(harness)).not.toContain('ver tus citas');
     });
@@ -106,8 +110,8 @@ describe('InvitationLandingComponent', () => {
       const { harness } = await setup({ status: { valid: true, kind: 'patient' } });
 
       expect(text(harness)).toContain('Completa tu registro');
-      expect(text(harness)).toContain('ver tus citas y tu historial');
-      expect(text(harness)).not.toContain('Únete al equipo');
+      expect(text(harness)).toContain('ver tus citas, tu historial y tus pagos');
+      expect(text(harness)).not.toContain('Crea tu acceso al equipo');
     });
 
     it('treats a response without kind (older backend) as a patient invitation', async () => {
@@ -116,41 +120,53 @@ describe('InvitationLandingComponent', () => {
       expect(text(harness)).toContain('Completa tu registro');
     });
 
-    it('tells an expired doctor link to ask the clinic administration, not a doctor', async () => {
-      const { harness } = await setup({ status: { valid: false, kind: 'doctor' } });
-
-      expect(text(harness)).toContain('Link no disponible');
-      expect(text(harness)).toContain('Pídele a la administración de la clínica que te lo reenvíe');
-      expect(text(harness)).not.toContain('Pídele al doctor');
-    });
-
-    it('keeps telling an expired patient link to ask the doctor', async () => {
+    it('un link vencido ofrece pedir otro por WhatsApp o iniciar sesión', async () => {
       const { harness } = await setup({ status: { valid: false, kind: 'patient' } });
 
-      expect(text(harness)).toContain('Pídele al doctor que te lo reenvíe');
-    });
-
-    it('uses the patient wording for a token that does not exist (no kind), revealing nothing else', async () => {
-      const { harness } = await setup({ status: { valid: false } });
-
-      expect(text(harness)).toContain('Link no disponible');
-      expect(text(harness)).toContain('Pídele al doctor que te lo reenvíe');
-      expect(text(harness)).not.toContain('administración');
+      expect(text(harness)).toContain('Este enlace ya no funciona');
+      const ask = el<HTMLAnchorElement>(harness, '.invalid-action');
+      expect(ask.textContent).toContain('Pedir un enlace nuevo');
+      expect(decodeURIComponent(ask.href)).toContain('Mi enlace para completar mi registro');
+      expect(el<HTMLAnchorElement>(harness, '.login-card__meta a').getAttribute('href')).toBe(
+        '/auth/login',
+      );
     });
   });
 
   describe('link checks', () => {
-    it('shows an invalid-link message and never calls the backend when the URL has no token', async () => {
+    it('never calls the backend when the URL has no token', async () => {
       const { harness, invites } = await setup({ token: null });
 
       expect(invites.checkStatus).not.toHaveBeenCalled();
-      expect(text(harness)).toContain('Este link de invitación no es válido.');
+      expect(text(harness)).toContain('Este enlace ya no funciona');
     });
 
-    it('tells the visitor to try again later when the status check fails', async () => {
-      const { harness } = await setup({ statusError: true });
+    it('sin conexión no da el link por malo: deja reintentar', async () => {
+      const { harness, invites } = await setup({ statusError: true });
+      expect(text(harness)).toContain('No pudimos abrir tu registro');
+      expect(text(harness)).not.toContain('ya no funciona');
 
-      expect(text(harness)).toContain('No pudimos verificar el link');
+      invites.checkStatus.mockReturnValue(of({ valid: true, kind: 'patient' }));
+      el<HTMLButtonElement>(harness, '.auth-form__submit').click();
+      await settle(harness);
+
+      expect(text(harness)).toContain('Completa tu registro');
+    });
+
+    it('volvió de Google con la cuenta de otra persona: lo dice y el link sigue sirviendo', async () => {
+      const { harness, auth } = await setup({
+        conflict: { token: 'tok-1', message: 'Esa cuenta ya es de otra persona de la clínica.' },
+      });
+
+      expect(el(harness, '[role="alert"]').textContent).toContain('ya es de otra persona');
+      expect(el(harness, '.google-btn')).not.toBeNull();
+      expect(auth.inviteConflict()).toBeNull();
+    });
+
+    it('el aviso de otro link no aparece en este', async () => {
+      const { harness } = await setup({ conflict: { token: 'otro', message: 'De otra persona' } });
+
+      expect(text(harness)).not.toContain('De otra persona');
     });
   });
 
@@ -161,11 +177,11 @@ describe('InvitationLandingComponent', () => {
     it('Google: remembers the token before leaving for the provider', async () => {
       const { harness, auth } = await setup();
 
-      el<HTMLButtonElement>(harness, '.auth-form__google-btn').click();
+      el<HTMLButtonElement>(harness, '.google-btn').click();
       await settle(harness);
 
       expect(localStorage.getItem('pendingInviteToken')).toBe('tok-1');
-      expect(auth.loginWithGoogle).toHaveBeenCalled();
+      expect(auth.loginWithGoogle).toHaveBeenCalledWith('tok-1');
     });
 
     async function submitEmail(harness: Harness): Promise<void> {
@@ -203,7 +219,7 @@ describe('InvitationLandingComponent', () => {
 
     it.each([
       [409, { message: 'Ese correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.' }, 'Ese correo ya tiene una cuenta'],
-      [403, null, 'Este link de registro venció o ya se usó'],
+      [403, null, 'Este enlace de registro venció o ya se usó'],
       [429, null, 'Hiciste demasiados intentos'],
       [503, null, 'No pudimos crear la cuenta en este momento'],
     ])('explains a %i from the backend and stays on the form', async (status, error, message) => {
@@ -268,7 +284,7 @@ describe('InvitationLandingComponent', () => {
       el<HTMLButtonElement>(harness, '.channel-toggle__btn:nth-child(2)').click();
       await settle(harness);
 
-      expect(harness.fixture.nativeElement.querySelector('.phone-hint')).toBeNull();
+      expect(harness.fixture.nativeElement.querySelector('.field-hint strong')).toBeNull();
     });
 
     it('shows the backend message when the phone is not the one in the ficha (422)', async () => {
@@ -316,7 +332,7 @@ describe('InvitationLandingComponent', () => {
       el<HTMLFormElement>(harness, '.auth-form').dispatchEvent(new Event('submit'));
       await settle(harness);
 
-      expect(text(harness)).toContain('Regístrate con el número que diste en la clínica.');
+      expect(text(harness)).toContain('Ya tienes una cuenta');
     });
 
     async function submitPhone(harness: Harness): Promise<void> {
@@ -332,31 +348,22 @@ describe('InvitationLandingComponent', () => {
       await flushPromises(harness);
     }
 
-    // CLI-241: un intento anterior pudo crear la cuenta sin llegar a entrar.
-    it('on 409 logs in with that password and keeps the token so the sync links the invite', async () => {
+    // La API crea la cuenta y la une a la ficha en un solo paso: ya no queda
+    // ninguna invitación por canjear en el navegador.
+    it('a 409 shows what the backend says to do and does not try to log in', async () => {
       const { harness, auth, navigate } = await setup();
-      auth.registerWithPhone.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+      auth.registerWithPhone.mockRejectedValue(
+        new HttpErrorResponse({ status: 409, error: { message: 'Ya creaste tu cuenta. Inicia sesión.' } }),
+      );
 
       await submitPhone(harness);
 
-      expect(auth.loginWithPhone).toHaveBeenCalledWith('+59170011122', PASSWORD);
-      expect(navigate).toHaveBeenCalledWith('/dashboard');
-      expect(localStorage.getItem('pendingInviteToken')).toBe('tok-1');
-    });
-
-    it('on 409 with another password forgets the token and points to the login', async () => {
-      const { harness, auth, navigate } = await setup();
-      auth.registerWithPhone.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
-      auth.loginWithPhone.mockRejectedValue(new Error('Credenciales inválidas'));
-
-      await submitPhone(harness);
-
-      expect(text(harness)).toContain('Ese teléfono ya tiene una cuenta');
+      expect(text(harness)).toContain('Ya creaste tu cuenta. Inicia sesión.');
+      expect(auth.loginWithPhone).not.toHaveBeenCalled();
       expect(navigate).not.toHaveBeenCalled();
-      expect(localStorage.getItem('pendingInviteToken')).toBeNull();
     });
 
-    it('keeps the token when the account was created but the login failed', async () => {
+    it('says the account exists when it was created but the login failed', async () => {
       const { harness, auth, navigate } = await setup();
       auth.loginWithPhone.mockRejectedValue(new Error('red'));
 
@@ -364,12 +371,36 @@ describe('InvitationLandingComponent', () => {
 
       expect(text(harness)).toContain('Tu cuenta se creó, pero no pudimos iniciar sesión');
       expect(navigate).not.toHaveBeenCalled();
-      expect(localStorage.getItem('pendingInviteToken')).toBe('tok-1');
+      expect(localStorage.getItem('pendingInviteToken')).toBeNull();
+    });
+
+    it('avisa que las contraseñas no son iguales al terminar de repetirla', async () => {
+      const { harness } = await setup();
+      fill(harness, '#invite-password', PASSWORD);
+      fill(harness, '#invite-confirm-password', 'otra');
+      await settle(harness);
+      expect(el(harness, '#invite-confirm-err')).toBeNull();
+
+      el(harness, '#invite-confirm-password').dispatchEvent(new Event('blur'));
+      await settle(harness);
+
+      expect(el(harness, '#invite-confirm-err').textContent).toContain('no son iguales');
+    });
+
+    it('si Google no abre, avisa y olvida la invitación pendiente', async () => {
+      const { harness, auth } = await setup();
+      auth.loginWithGoogle.mockRejectedValue(new Error('red'));
+
+      el<HTMLButtonElement>(harness, '.google-btn').click();
+      await settle(harness);
+
+      expect(text(harness)).toContain('No se pudo conectar con Google');
+      expect(localStorage.getItem('pendingInviteToken')).toBeNull();
     });
 
     it.each([
       [400, 'Revisa el número de teléfono.'],
-      [403, 'Este link de registro venció o ya se usó'],
+      [403, 'Este enlace de registro venció o ya se usó'],
       [429, 'Hiciste demasiados intentos'],
       [503, 'No pudimos crear la cuenta en este momento'],
     ])('explains a %i from the backend and forgets the token', async (status, message) => {

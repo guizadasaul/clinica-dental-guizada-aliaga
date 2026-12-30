@@ -109,8 +109,9 @@ export class PatientInvitePanelComponent {
     try {
       await firstValueFrom(this.patientInvitesService.createInvite(this.patientId(), 'email'));
       this.sent.emit('email');
-    } catch {
-      this.sendError.set('No pudimos enviar el email. Intenta de nuevo.');
+    } catch (err) {
+      // 409: ya entró a su cuenta. La API dice qué corresponde mandarle.
+      this.sendError.set(conflictMessage(err) ?? 'No pudimos enviar el email. Intenta de nuevo.');
     } finally {
       this.loadingChannel.set(null);
     }
@@ -127,8 +128,10 @@ export class PatientInvitePanelComponent {
         window.open(result.whatsappUrl, '_blank');
       }
       this.sent.emit('whatsapp');
-    } catch {
-      this.sendError.set('No pudimos preparar el mensaje de WhatsApp. Intenta de nuevo.');
+    } catch (err) {
+      this.sendError.set(
+        conflictMessage(err) ?? 'No pudimos preparar el mensaje de WhatsApp. Intenta de nuevo.',
+      );
     } finally {
       this.loadingChannel.set(null);
     }

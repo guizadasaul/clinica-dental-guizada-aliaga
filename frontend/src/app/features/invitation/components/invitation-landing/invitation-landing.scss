@@ -68,8 +68,13 @@
   }
 }
 
-.phone-hint {
+.field-hint {
   margin: 0.35rem 0 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+}
+
+// El botón principal, aquí es un enlace a WhatsApp.
+.invalid-action {
+  text-decoration: none;
 }

@@ -155,7 +155,7 @@ function setup(response: Observable<PatientClinicalRecord>, app: AppOptions = {}
       },
       {
         provide: PushNotificationsService,
-        useValue: { status: signal<PushStatus>(app.push ?? 'unavailable'), busy: signal(false) },
+        useValue: { status: signal<PushStatus>(app.push ?? 'unavailable'), busy: signal(false), receivesHere: () => false },
       },
       {
         provide: PwaInstallService,
