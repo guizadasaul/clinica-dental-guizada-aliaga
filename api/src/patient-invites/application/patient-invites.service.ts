@@ -63,16 +63,32 @@ function hashToken(rawToken: string): string {
 // `text` — verificado navegando directo a api.whatsapp.com/send con una URL
 // armada a mano, sin pasar por nuestro código. Los acentos españoles (2
 // bytes) sí sobreviven, por eso el resto del mensaje no se ve afectado.
-const WHATSAPP_INTRO: Record<InviteEmailKind, string> = {
-  patient:
-    'Te escribimos del equipo de *Clínica Dental Guizada-Aliaga* para invitarte a completar tu registro. Así vas a poder ver tus citas, tu historial clínico y tus presupuestos, todo desde un solo lugar.',
-  doctor:
-    'Te escribimos de la administración de *Clínica Dental Guizada-Aliaga* para invitarte a sumarte a nuestro equipo de odontólogos. Vas a poder acceder a tu panel, tu agenda y las fichas de tus pacientes.',
+// El título va primero: es lo que se lee en la lista de chats, sin abrirlo.
+interface WhatsappCopy {
+  title: string;
+  intro: string;
+  callToAction: string;
+}
+
+const WHATSAPP_COPY: Record<InviteEmailKind, WhatsappCopy> = {
+  patient: {
+    title: 'Completa tu registro',
+    intro:
+      'Ya tienes tu ficha en la clínica. Solo falta crear tu cuenta para ver tus citas, tu historial y tus pagos.',
+    callToAction: 'Toca aquí para registrarte:',
+  },
+  doctor: {
+    title: 'Crea tu acceso al equipo',
+    intro:
+      'Ya eres parte del equipo. Solo falta crear tu cuenta para entrar a tu panel, tu agenda y las fichas de tus pacientes.',
+    callToAction: 'Toca aquí para crear tu acceso:',
+  },
 };
 
-const WHATSAPP_CALL_TO_ACTION: Record<InviteEmailKind, string> = {
-  patient: 'Completa tu registro aquí:',
-  doctor: 'Crea tu acceso aquí:',
+/** Dónde se abre cada link: WhatsApp muestra otra vista previa en cada dirección. */
+const INVITE_PATH: Record<InviteEmailKind, string> = {
+  patient: 'registro',
+  doctor: 'equipo',
 };
 
 function buildWhatsappMessage(
@@ -80,15 +96,18 @@ function buildWhatsappMessage(
   inviteUrl: string,
   kind: InviteEmailKind,
 ): string {
+  const copy = WHATSAPP_COPY[kind];
   return [
-    `¡Hola *${fullName}*!`,
+    `*${copy.title}*`,
+    'Clínica Dental Guizada-Aliaga',
     '',
-    WHATSAPP_INTRO[kind],
+    `Hola, *${fullName}*. ${copy.intro}`,
     '',
-    WHATSAPP_CALL_TO_ACTION[kind],
+    `*${copy.callToAction}*`,
     inviteUrl,
     '',
-    `_Por tu seguridad, este enlace vence en ${formatInviteTtl(INVITE_TTL_MINUTES[kind])}._`,
+    'Puedes usar Google, tu correo o tu teléfono.',
+    `_Este enlace es solo para ti y vence en ${formatInviteTtl(INVITE_TTL_MINUTES[kind])}._`,
   ].join('\n');
 }
 
@@ -186,7 +205,7 @@ export class PatientInvitesService {
     const frontendUrl = (
       process.env['FRONTEND_URL'] ?? 'http://localhost:4200'
     ).replace(/\/$/, '');
-    const inviteUrl = `${frontendUrl}/invitacion/${rawToken}`;
+    const inviteUrl = `${frontendUrl}/${INVITE_PATH[kind]}/${rawToken}`;
 
     if (channel === InviteChannel.EMAIL) {
       await this.emailSender.sendInviteEmail({

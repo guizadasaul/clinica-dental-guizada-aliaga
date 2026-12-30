@@ -111,6 +111,15 @@ describe('PatientInvitesService', () => {
 
       expect(mockEmailSender.sendInviteEmail).not.toHaveBeenCalled();
       expect(result.whatsappUrl).toContain('https://wa.me/59170011122?text=');
+      const text = new URL(result.whatsappUrl!).searchParams.get('text')!;
+      // Lo primero que se lee en la lista de chats es para qué es el mensaje.
+      expect(text.split('\n')[0]).toBe('*Completa tu registro*');
+      expect(text).toContain('Hola, *Juana Perez*. Ya tienes tu ficha');
+      expect(text).toContain('Toca aquí para registrarte:');
+      expect(text).toContain('/registro/');
+      expect(text).toContain('vence en 1 hora');
+      // Nada de caracteres de 3+ bytes en UTF-8 (wa.me los corrompe).
+      expect(text).not.toMatch(/[\u0800-\uFFFF]/);
     });
 
     it('keeps the country code of a foreign phone in the wa.me link (CLI-241)', async () => {
@@ -290,7 +299,7 @@ describe('PatientInvitesService', () => {
       expect(ttlMs).toBeLessThanOrEqual(expectedMs + (after - before));
     });
 
-    it('builds a wa.me URL with the doctor copy (team invitation, 24 hours, no emojis) for channel=whatsapp', async () => {
+    it('builds a wa.me URL with the doctor copy (team invitation, no emojis) for channel=whatsapp', async () => {
       mockInviteRepo.create.mockResolvedValue({});
 
       const result = await service.createInviteForUser(
@@ -305,9 +314,9 @@ describe('PatientInvitesService', () => {
       expect(url.origin + url.pathname).toBe('https://wa.me/59170011122');
       const text = url.searchParams.get('text')!;
       expect(text).toContain('Dr. Juan Gomez');
-      expect(text).toContain('equipo de odontólogos');
-      expect(text).toContain('Crea tu acceso aquí:');
-      expect(text).toContain('/invitacion/');
+      expect(text.startsWith('*Crea tu acceso al equipo*')).toBe(true);
+      expect(text).toContain('Toca aquí para crear tu acceso:');
+      expect(text).toContain('/equipo/');
       expect(text).toContain('vence en 1 hora');
       expect(text).not.toContain('minutos');
       // Nada de caracteres de 3+ bytes en UTF-8 (wa.me los corrompe).

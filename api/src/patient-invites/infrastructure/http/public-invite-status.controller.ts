@@ -4,7 +4,7 @@ import {
   PatientInvitesService,
 } from '../../application/patient-invites.service.js';
 
-// Sin guard a propósito: lo consulta un visitante sin sesión desde /invitacion/:token,
+// Sin guard a propósito: lo consulta un visitante sin sesión desde /registro/:token,
 // antes de decidir si mandarlo a loguearse con Google. Siempre 200 — nunca 401/404,
 // para no disparar el redirect global del error.interceptor.ts del frontend.
 // Solo expone `valid`, `kind` (paciente o doctor; solo si el token existe,

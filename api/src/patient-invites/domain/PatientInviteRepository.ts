@@ -43,7 +43,7 @@ export interface IPatientInviteRepository {
   findPatientContactInfo(patientId: string): Promise<PatientContactInfo | null>;
 
   /**
-   * Chequeo de solo lectura — nunca consume el token. Para /invitacion/:token
+   * Chequeo de solo lectura — nunca consume el token. Para /registro/:token
    * antes de mandar a Google. null si el token no existe; si existe devuelve
    * si sigue siendo canjeable y a quién iba dirigido (`kind`, derivado del rol
    * del user invitado), aunque ya esté vencido o usado — así la landing puede
