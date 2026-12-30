@@ -29,7 +29,7 @@ describe('ResendEmailSender', () => {
     await sender.sendInviteEmail({
       to: 'destino@example.com',
       displayName: 'Nombre',
-      inviteUrl: 'https://app.example.com/invitacion/tok',
+      inviteUrl: 'https://app.example.com/registro/tok',
       kind,
     });
     const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
@@ -42,12 +42,15 @@ describe('ResendEmailSender', () => {
 
     expect(email.html).toContain('vence en <strong>1 hora</strong>');
     expect(email.text).toContain('vence en 1 hora');
+    expect(email.html).toContain(
+      'Ya tienes tu ficha en <strong>Clínica Dental Guizada-Aliaga</strong>',
+    );
   });
 
   it('tells a doctor the link expires in 1 hour and uses the doctor subject', async () => {
     const email = await sentEmail('doctor');
 
-    expect(email.subject).toContain('unirte al equipo');
+    expect(email.subject).toContain('Crea tu acceso al equipo');
     expect(email.html).toContain('vence en <strong>1 hora</strong>');
     expect(email.text).toContain('vence en 1 hora');
     expect(email.html).not.toContain('48 horas');
@@ -62,7 +65,7 @@ describe('ResendEmailSender', () => {
       'Nombre, completa tu registro en Clínica Dental Guizada-Aliaga',
     );
     expect(email.text).toContain(
-      'Completa tu registro aquí: https://app.example.com/invitacion/tok',
+      'Completa tu registro aquí: https://app.example.com/registro/tok',
     );
   });
 
@@ -73,7 +76,7 @@ describe('ResendEmailSender', () => {
       'Nombre, crea tu acceso al equipo de Clínica Dental Guizada-Aliaga',
     );
     expect(email.text).toContain(
-      'Crea tu acceso aquí: https://app.example.com/invitacion/tok',
+      'Crea tu acceso aquí: https://app.example.com/registro/tok',
     );
     expect(email.html).not.toContain('completa tu registro');
     expect(email.text).not.toContain('Completa tu registro');
@@ -97,7 +100,7 @@ describe('ResendEmailSender', () => {
       sender.sendInviteEmail({
         to: 'destino@example.com',
         displayName: 'Nombre',
-        inviteUrl: 'https://app.example.com/invitacion/tok',
+        inviteUrl: 'https://app.example.com/registro/tok',
         kind: 'doctor',
       }),
     ).rejects.toThrow(ServiceUnavailableException);
@@ -115,7 +118,7 @@ describe('ResendEmailSender', () => {
       sender.sendInviteEmail({
         to: 'destino@example.com',
         displayName: 'Nombre',
-        inviteUrl: 'https://app.example.com/invitacion/tok',
+        inviteUrl: 'https://app.example.com/registro/tok',
         kind: 'patient',
       }),
     ).rejects.toThrow('dominio no verificado');

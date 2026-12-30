@@ -96,6 +96,14 @@ describe('AdminDoctorFileComponent', () => {
     expect(emitted.invite).toHaveBeenCalled();
   });
 
+  it('a quien ya se registró se le puede enviar de nuevo (escribió mal su correo)', async () => {
+    const { button, click, emitted } = await setup();
+
+    await click(button('Enviar invitación de nuevo'));
+
+    expect(emitted.invite).toHaveBeenCalled();
+  });
+
   it('cambiar un dato manda solo ese dato y avisa a la lista', async () => {
     const { root, click, type, button, service, emitted } = await setup();
 

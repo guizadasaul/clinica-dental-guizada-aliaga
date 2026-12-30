@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { AuthService } from './auth.service';
-import { SUPABASE_CLIENT } from '../../core/supabase/supabase.client';
+import { AuthService, PENDING_INVITE_KEY } from './auth.service';
+import { AUTH_STORAGE_KEY, SUPABASE_CLIENT } from '../../core/supabase/supabase.client';
 import { BEFORE_LOGOUT } from './before-logout.token';
 
 type AuthChangeCallback = (event: string, session: { user: { id: string } } | null) => void;
@@ -176,6 +176,209 @@ describe('AuthService', () => {
       displayName: 'Dra. Ana Pérez',
     });
     httpMock.verify();
+  });
+
+  describe('sesión guardada y conexión', () => {
+    const saved = (userId = 'user-1') =>
+      localStorage.setItem(
+        AUTH_STORAGE_KEY,
+        JSON.stringify({ refresh_token: 'r', user: { id: userId } }),
+      );
+
+    async function signedIn() {
+      vi.useFakeTimers();
+      const context = setup();
+      saved();
+      context.fakeSupabase.fireEvent('SIGNED_IN', { user: { id: 'user-1' } });
+      await vi.advanceTimersByTimeAsync(0);
+      const sync = context.httpMock.expectOne((r) => r.url.endsWith('/auth/sync'));
+      return { ...context, sync };
+    }
+
+    it('open: hay sesión y la API dijo quién es', async () => {
+      const { service, sync } = await signedIn();
+      sync.flush(BACKEND_USER);
+
+      await expect(service.sessionState()).resolves.toBe('open');
+    });
+
+    it('none: no hay sesión', async () => {
+      const { service, fakeSupabase } = setup();
+      fakeSupabase.fireEvent('INITIAL_SESSION', null);
+
+      await expect(service.sessionState()).resolves.toBe('none');
+    });
+
+    it('waiting: Supabase no pudo renovarla sin señal, pero sigue guardada', async () => {
+      const { service, fakeSupabase } = setup();
+      saved();
+      fakeSupabase.fireEvent('INITIAL_SESSION', null);
+
+      await expect(service.sessionState()).resolves.toBe('waiting');
+    });
+
+    it('waiting: con mala señal no deja la pantalla en blanco hasta que Supabase se rinda', async () => {
+      vi.useFakeTimers();
+      const { service } = setup();
+      saved();
+
+      const state = service.sessionState();
+      await vi.advanceTimersByTimeAsync(8_000);
+
+      await expect(state).resolves.toBe('waiting');
+    });
+
+    it('waiting: la sesión abrió pero la API no responde; al volver, reintenta y entra', async () => {
+      const { service, httpMock, sync } = await signedIn();
+      sync.error(new ProgressEvent('error'));
+      await vi.advanceTimersByTimeAsync(0);
+      httpMock.expectOne((r) => r.url.endsWith('/auth/me')).error(new ProgressEvent('error'));
+
+      await expect(service.sessionState()).resolves.toBe('waiting');
+      expect(service.unreachable()).toBe(true);
+
+      const retry = service.retrySync();
+      httpMock.expectOne((r) => r.url.endsWith('/auth/sync')).flush(BACKEND_USER);
+      await retry;
+      await expect(service.sessionState()).resolves.toBe('open');
+    });
+
+    it('un tropiezo del servidor al sincronizar no deja afuera a quien ya tiene cuenta', async () => {
+      const { service, httpMock, sync } = await signedIn();
+      sync.flush('x', { status: 503, statusText: 'Unavailable' });
+      await vi.advanceTimersByTimeAsync(0);
+      httpMock.expectOne((r) => r.url.endsWith('/auth/me')).flush(BACKEND_USER);
+
+      await expect(service.sessionState()).resolves.toBe('open');
+      expect(service.currentUser()?.role).toBe('odontologist');
+    });
+
+    it('un pedido colgado cuenta como sin conexión', async () => {
+      const { service, httpMock } = await signedIn();
+      await vi.advanceTimersByTimeAsync(10_000);
+      httpMock.expectOne((r) => r.url.endsWith('/auth/me'));
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(service.unreachable()).toBe(true);
+    });
+
+    it('una sesión de recuperación de contraseña no es una sesión abierta', () => {
+      const { service, fakeSupabase } = setup();
+      saved();
+      fakeSupabase.fireEvent('PASSWORD_RECOVERY', { user: { id: 'user-1' } });
+
+      expect(service.hasSavedSession()).toBe(false);
+    });
+
+    it('algo ilegible en el almacenamiento no rompe nada', () => {
+      const { service } = setup();
+      localStorage.setItem(AUTH_STORAGE_KEY, '{');
+
+      expect(service.hasSavedSession()).toBe(false);
+    });
+
+    it.each([
+      [200, true],
+      [503, false],
+    ])('canReachServer con un %i: %s', async (status, reached) => {
+      const { service, httpMock } = setup();
+      const answer = service.canReachServer();
+      httpMock
+        .expectOne((r) => r.url.endsWith('/health'))
+        .flush({ status: 'x' }, { status, statusText: 'x' });
+
+      await expect(answer).resolves.toBe(reached);
+    });
+  });
+
+  describe('registro con Google', () => {
+    async function backFromGoogle() {
+      vi.useFakeTimers();
+      localStorage.setItem(PENDING_INVITE_KEY, 'tok-1');
+      const context = setup();
+      context.fakeSupabase.fireEvent('SIGNED_IN', { user: { id: 'user-1' } });
+      await vi.advanceTimersByTimeAsync(0);
+      const sync = context.httpMock.expectOne((r) => r.url.endsWith('/auth/sync'));
+      expect(sync.request.body).toEqual({ inviteToken: 'tok-1' });
+      return { ...context, sync };
+    }
+    const conflict = { message: 'Esa cuenta ya es de otra persona de la clínica.' };
+
+    it('manda el link y lo olvida cuando quedó unido', async () => {
+      const { service, sync } = await backFromGoogle();
+      sync.flush(BACKEND_USER);
+      await service.waitForSync();
+
+      expect(localStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
+      expect(service.inviteConflict()).toBeNull();
+    });
+
+    it('si se cortó la señal, guarda el link para el próximo intento', async () => {
+      const { httpMock, sync } = await backFromGoogle();
+      sync.error(new ProgressEvent('error'));
+      await vi.advanceTimersByTimeAsync(0);
+      httpMock.expectOne((r) => r.url.endsWith('/auth/me')).error(new ProgressEvent('error'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(localStorage.getItem(PENDING_INVITE_KEY)).toBe('tok-1');
+    });
+
+    it('la cuenta es de otra persona: guarda el motivo y esa persona sigue en su sesión', async () => {
+      const { service, httpMock, fakeSupabase, sync } = await backFromGoogle();
+      sync.flush(conflict, { status: 409, statusText: 'Conflict' });
+      await vi.advanceTimersByTimeAsync(0);
+      const again = httpMock.expectOne((r) => r.url.endsWith('/auth/sync'));
+      expect(again.request.body).toEqual({});
+      again.flush(BACKEND_USER);
+      await service.waitForSync();
+
+      expect(service.inviteConflict()).toEqual({ token: 'tok-1', message: conflict.message });
+      expect(service.currentUser()?.role).toBe('odontologist');
+      expect(localStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
+      expect(fakeSupabase.signOutCalls).toHaveLength(0);
+    });
+
+    it('y si esa cuenta no es de nadie aquí, no deja una sesión a medias', async () => {
+      const { service, httpMock, fakeSupabase, sync } = await backFromGoogle();
+      sync.flush({}, { status: 409, statusText: 'Conflict' });
+      await vi.advanceTimersByTimeAsync(0);
+      httpMock
+        .expectOne((r) => r.url.endsWith('/auth/sync'))
+        .flush({}, { status: 404, statusText: 'Not Found' });
+      await service.waitForSync();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(service.inviteConflict()?.token).toBe('tok-1');
+      expect(service.currentUser()).toBeNull();
+      expect(fakeSupabase.signOutCalls).toEqual([{ scope: 'local' }]);
+    });
+
+    it('con un link, Google siempre pregunta con qué cuenta', async () => {
+      const { service, fakeSupabase } = setup();
+      const signInWithOAuth = vi.fn().mockResolvedValue({ error: null });
+      Object.assign(fakeSupabase.client.auth, { signInWithOAuth });
+
+      await service.loginWithGoogle('tok-1');
+      expect(signInWithOAuth.mock.calls[0][0].options.queryParams).toEqual({
+        prompt: 'select_account',
+      });
+
+      await service.loginWithGoogle();
+      expect(signInWithOAuth.mock.calls[1][0].options.queryParams).toBeUndefined();
+    });
+  });
+
+  it('un inicio de sesión rechazado trae el código de Supabase', async () => {
+    const { service, fakeSupabase } = setup();
+    Object.assign(fakeSupabase.client.auth, {
+      signInWithPassword: async () => ({
+        error: { code: 'email_not_confirmed', message: 'Email not confirmed' },
+      }),
+    });
+
+    await expect(service.loginWithPassword('ana@example.com', 'x')).rejects.toMatchObject({
+      code: 'email_not_confirmed',
+    });
   });
 
   describe('teléfono y guía de primeros pasos', () => {
@@ -439,7 +642,7 @@ describe('AuthService', () => {
       expect(await service.hasRecoverySession()).toBe(false);
     });
 
-    it('logout() limpia el marcador y cierra sesión con scope global', async () => {
+    it('logout() limpia el marcador y cierra la sesión solo en este dispositivo', async () => {
       const { service, fakeSupabase } = setup();
 
       fakeSupabase.fireEvent('PASSWORD_RECOVERY', { user: { id: 'user-1' } });
@@ -448,7 +651,26 @@ describe('AuthService', () => {
       await service.logout();
 
       expect(await service.hasRecoverySession()).toBe(false);
+      expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'local' });
+    });
+
+    it('logoutEverywhere() la cierra en todos los dispositivos (cambio de contraseña)', async () => {
+      const { service, fakeSupabase } = setup();
+
+      await service.logoutEverywhere();
+
       expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'global' });
+    });
+
+    it('sin conexión, cerrar sesión igual borra la sesión guardada en el teléfono', async () => {
+      const { service, fakeSupabase } = setup();
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ refresh_token: 'r' }));
+      fakeSupabase.client.auth.signOut = (async () => ({ error: new Error('sin red') })) as never;
+
+      await service.logout();
+
+      expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+      expect(service.hasSavedSession()).toBe(false);
     });
 
     it('antes de cerrar sesión corre las tareas previas (con el token todavía válido)', async () => {
@@ -474,7 +696,7 @@ describe('AuthService', () => {
 
       await service.logout();
 
-      expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'global' });
+      expect(fakeSupabase.signOutCalls.at(-1)).toEqual({ scope: 'local' });
     });
 
     it('un marcador de más de una hora se considera vencido y se ignora', async () => {

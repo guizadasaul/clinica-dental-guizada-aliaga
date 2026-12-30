@@ -27,6 +27,10 @@
           </button>
         }
         <a class="file__button" routerLink="/dashboard/agenda" [queryParams]="{ doctor: d.id }">Ver su agenda</a>
+        <!-- Se registró pero nunca pudo entrar (escribió mal su correo): si ya entró, la API lo dice -->
+        @if (status() === 'active') {
+          <button type="button" class="file__button" (click)="invite.emit()">Enviar invitación de nuevo</button>
+        }
       </div>
       @if (status() === 'inactive' && accessError(); as message) {
         <p class="file__error" role="alert">{{ message }}</p>

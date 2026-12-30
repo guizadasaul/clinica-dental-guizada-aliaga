@@ -1187,11 +1187,11 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
   }
 
   protected slotTitle(a: AppointmentAgendaItem): string {
-    const parts = [
-      this.formatDatetime(a.appointmentDatetime),
-      this.patientLabel(a),
-      this.patientPhone(a),
-    ];
+    const parts = [this.formatDatetime(a.appointmentDatetime), this.patientLabel(a)];
+    const phone = a.patientPhone ?? a.guestPhone;
+    if (phone) {
+      parts.push(phone);
+    }
     if (a.treatmentName) {
       parts.push(a.treatmentName);
     }
@@ -1209,10 +1209,6 @@ export class DoctorAgendaComponent implements OnInit, HasUnsavedChanges {
 
   protected patientLabel(a: AppointmentAgendaItem): string {
     return appointmentPatientLabel(a);
-  }
-
-  protected patientPhone(a: AppointmentAgendaItem): string {
-    return a.patientPhone ?? a.guestPhone ?? '—';
   }
 
   protected formatDatetime(iso: string): string {

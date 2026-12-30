@@ -630,6 +630,38 @@ describe('BookAppointmentDialogComponent (CLI-150)', () => {
       type(fixture, '.phone-input__national', phone);
     }
 
+    it('sin teléfono también se agenda, y dice que no se le podrá avisar', async () => {
+      const { fixture, appointmentsService } = setup();
+      fixture.detectChanges();
+      fill(fixture, '');
+      const hint = () => (fixture.nativeElement as HTMLElement).querySelector('.guest__hint');
+      expect(hint()!.textContent).toContain('Sin teléfono no podrás avisarle');
+
+      await internals(fixture).onSubmit();
+
+      expect(appointmentsService.createByDoctor.mock.calls[0][0].guest).toEqual({
+        firstName: 'Lucía',
+        lastNamePaternal: 'Vargas',
+      });
+      type(fixture, '.phone-input__national', '70012345');
+      expect(hint()).toBeNull();
+    });
+
+    it('un teléfono a medias no se guarda: lo marca y lleva el foco ahí', async () => {
+      const { fixture, appointmentsService } = setup();
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      fill(fixture, '7001');
+
+      await internals(fixture).onSubmit();
+      fixture.detectChanges();
+
+      expect((fixture.nativeElement as HTMLElement).querySelector('.phone-input__error')).not.toBeNull();
+      expect(document.activeElement?.classList).toContain('phone-input__national');
+      expect(appointmentsService.createByDoctor).not.toHaveBeenCalled();
+      fixture.nativeElement.remove();
+    });
+
     it('empieza en «Ya es paciente»; con nombre, apellido y teléfono se agenda sin ficha', async () => {
       const { fixture, appointmentsService } = setup();
       fixture.detectChanges();
@@ -658,10 +690,7 @@ describe('BookAppointmentDialogComponent (CLI-150)', () => {
       await internals(fixture).onSubmit();
       fixture.detectChanges();
 
-      expect(errors(fixture)).toEqual([
-        'El apellido es obligatorio.',
-        'Escribe su teléfono completo, para poder avisarle de la cita.',
-      ]);
+      expect(errors(fixture)).toEqual(['El apellido es obligatorio.']);
       expect(document.activeElement?.id).toBe('guest-last-name');
       expect(appointmentsService.createByDoctor).not.toHaveBeenCalled();
       fixture.nativeElement.remove();

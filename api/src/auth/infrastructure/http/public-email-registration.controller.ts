@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '../../application/auth.service.js';
+import { InvitedAccountService } from '../../application/invited-account.service.js';
 import { readEnvInt } from '../../../shared/env.util.js';
 import {
   RecoverPasswordDto,
@@ -14,19 +15,26 @@ const HOUR_MS = 3_600_000;
 // sin sesión. La autorización del alta es el token de invitación del DTO.
 @Controller('auth')
 export class PublicEmailRegistrationController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly invitedAccounts: InvitedAccountService,
+  ) {}
 
-  /** Alta por correo + contraseña (CLI-242). Manda el correo de confirmación. */
+  /**
+   * Alta por correo + contraseña (CLI-242). Manda el correo de confirmación.
+   * 30/hora por IP, como el alta por teléfono: en la clínica todos salen por
+   * el mismo Wi-Fi.
+   */
   @Post('register/email')
   @HttpCode(HttpStatus.CREATED)
   @Throttle({
     default: {
-      limit: () => readEnvInt('THROTTLE_REGISTER_EMAIL_PER_HOUR', 5),
+      limit: () => readEnvInt('THROTTLE_REGISTER_EMAIL_PER_HOUR', 30),
       ttl: HOUR_MS,
     },
   })
   register(@Body() dto: RegisterEmailDto): Promise<void> {
-    return this.authService.registerWithEmail(
+    return this.invitedAccounts.registerWithEmail(
       dto.email,
       dto.password,
       dto.inviteToken,
@@ -38,7 +46,7 @@ export class PublicEmailRegistrationController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @Throttle({
     default: {
-      limit: () => readEnvInt('THROTTLE_REGISTER_EMAIL_PER_HOUR', 5),
+      limit: () => readEnvInt('THROTTLE_RESEND_CONFIRMATION_PER_HOUR', 10),
       ttl: HOUR_MS,
     },
   })

@@ -1,0 +1,24 @@
+<div class="login-page">
+  <div class="login-card">
+    <span class="hold-icon material-symbols-outlined" aria-hidden="true">wifi_off</span>
+    <h1 class="login-card__title">No hay conexión</h1>
+    <p class="login-card__subtitle">
+      Tu sesión sigue abierta. Vas a entrar apenas vuelva la señal.
+    </p>
+
+    <button type="button" class="auth-form__submit" [disabled]="retrying()" (click)="retry()">
+      @if (retrying()) {
+        <span class="auth-form__submit-spinner" aria-hidden="true"></span>
+        Conectando...
+      } @else {
+        Reintentar
+      }
+    </button>
+
+    <output class="login-card__subtitle">
+      @if (stillOffline()) {
+        Todavía no hay conexión. Revisa tu internet y vuelve a intentar.
+      }
+    </output>
+  </div>
+</div>

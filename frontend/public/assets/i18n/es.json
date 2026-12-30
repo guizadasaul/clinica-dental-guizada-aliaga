@@ -328,7 +328,9 @@
       "forgotPassword": "¿Olvidaste tu contraseña?",
       "submit": "Iniciar sesión",
       "submitting": "Ingresando...",
-      "orContinueWith": "o continuar con",
+      "orWithEmail": "o con tu correo o teléfono",
+      "resendConfirmation": "Enviarme el correo de nuevo",
+      "resendSent": "Te enviamos el correo de nuevo. Ábrelo y toca el enlace para activar tu cuenta.",
       "googleButton": "Continuar con Google",
       "googleButtonLoading": "Conectando...",
       "backToHome": "Volver al inicio",
@@ -337,7 +339,8 @@
         "required": "Correo/teléfono y contraseña son obligatorios.",
         "invalidIdentifier": "Ingresa un correo o un teléfono válido.",
         "generic": "No se pudo iniciar sesión.",
-        "googleFailed": "No se pudo iniciar sesión con Google. Intenta nuevamente."
+        "googleFailed": "No se pudo iniciar sesión con Google. Intenta nuevamente.",
+        "resendFailed": "No pudimos enviarlo. Intenta de nuevo en unos minutos."
       }
     }
   },

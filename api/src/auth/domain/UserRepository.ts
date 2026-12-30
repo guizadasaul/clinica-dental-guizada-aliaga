@@ -72,6 +72,12 @@ export interface UserRepository {
     data: LinkAuthIdentityData,
   ): Promise<User | null>;
 
+  /**
+   * Separa de esa persona una cuenta que nunca usó, o la de alguien dado de
+   * baja que vuelve con una ficha nueva. Solo si sigue siendo esa cuenta.
+   */
+  unlinkAuthIdentity(userId: string, authUserId: string): Promise<void>;
+
   /** Deja anotado que ya vio la guía de primeros pasos (solo la primera vez). */
   markGuideSeen(userId: string): Promise<void>;
 

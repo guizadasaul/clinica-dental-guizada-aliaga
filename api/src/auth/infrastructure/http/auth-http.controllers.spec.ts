@@ -7,6 +7,7 @@ import {
   ResendConfirmationDto,
 } from './dto/register-email.dto';
 import { AuthService } from '../../application/auth.service';
+import { InvitedAccountService } from '../../application/invited-account.service';
 import type { AuthenticatedUser } from '../../domain/AuthenticatedUser';
 import { SyncUserDto } from './dto/sync-user.dto';
 import { plainToInstance } from 'class-transformer';
@@ -17,10 +18,12 @@ describe('controllers de auth', () => {
     syncUser: jest.fn(),
     getCurrentUser: jest.fn(),
     markGuideSeen: jest.fn(),
-    registerWithPhone: jest.fn(),
-    registerWithEmail: jest.fn(),
     resendEmailConfirmation: jest.fn(),
     requestPasswordRecovery: jest.fn(),
+  };
+  const invitedAccounts = {
+    registerWithPhone: jest.fn(),
+    registerWithEmail: jest.fn(),
   };
   const user = { uid: 'auth-1' } as AuthenticatedUser;
 
@@ -60,7 +63,7 @@ describe('controllers de auth', () => {
 
   describe('PublicPhoneRegistrationController', () => {
     const controller = new PublicPhoneRegistrationController(
-      service as unknown as AuthService,
+      invitedAccounts as unknown as InvitedAccountService,
     );
     const savedEnv = { ...process.env };
 
@@ -69,7 +72,7 @@ describe('controllers de auth', () => {
     });
 
     it('registra con teléfono y contraseña', async () => {
-      service.registerWithPhone.mockResolvedValue(undefined);
+      invitedAccounts.registerWithPhone.mockResolvedValue(undefined);
 
       await controller.register({
         phone: '+59170000000',
@@ -77,23 +80,23 @@ describe('controllers de auth', () => {
         inviteToken: 'token-1',
       });
 
-      expect(service.registerWithPhone).toHaveBeenCalledWith(
+      expect(invitedAccounts.registerWithPhone).toHaveBeenCalledWith(
         '+59170000000',
         'clave-123',
         'token-1',
       );
     });
 
-    // CLI-36: 5 registros por hora por IP, configurable por env (se lee por
-    // request, no al cargar la clase).
-    it('limita a 5 por hora por default, configurable con THROTTLE_REGISTER_PHONE_PER_HOUR', () => {
+    // En la clínica todos salen por el mismo Wi-Fi: con 5, el sexto paciente
+    // del día quedaba bloqueado. Se lee por request, no al cargar la clase.
+    it('limita a 30 por hora por default, configurable con THROTTLE_REGISTER_PHONE_PER_HOUR', () => {
       const limit = Reflect.getMetadata(
         `${THROTTLER_LIMIT}default`,
         Reflect.get(PublicPhoneRegistrationController.prototype, 'register'),
       ) as () => number;
 
       delete process.env['THROTTLE_REGISTER_PHONE_PER_HOUR'];
-      expect(limit()).toBe(5);
+      expect(limit()).toBe(30);
       process.env['THROTTLE_REGISTER_PHONE_PER_HOUR'] = '20';
       expect(limit()).toBe(20);
     });
@@ -102,6 +105,7 @@ describe('controllers de auth', () => {
   describe('PublicEmailRegistrationController (CLI-242)', () => {
     const controller = new PublicEmailRegistrationController(
       service as unknown as AuthService,
+      invitedAccounts as unknown as InvitedAccountService,
     );
     const savedEnv = { ...process.env };
 
@@ -116,7 +120,7 @@ describe('controllers de auth', () => {
         inviteToken: 'token-1',
       });
 
-      expect(service.registerWithEmail).toHaveBeenCalledWith(
+      expect(invitedAccounts.registerWithEmail).toHaveBeenCalledWith(
         'carla@example.com',
         'clave-123',
         'token-1',
@@ -151,20 +155,23 @@ describe('controllers de auth', () => {
       expect(limit()).toBe(20);
     });
 
-    it.each(['register', 'resend'])(
-      '%s limita a 5 por hora por default, configurable con THROTTLE_REGISTER_EMAIL_PER_HOUR',
-      (method) => {
-        const limit = Reflect.getMetadata(
-          `${THROTTLER_LIMIT}default`,
-          Reflect.get(PublicEmailRegistrationController.prototype, method),
-        ) as () => number;
+    it.each([
+      ['register', 'THROTTLE_REGISTER_EMAIL_PER_HOUR', 30],
+      ['resend', 'THROTTLE_RESEND_CONFIRMATION_PER_HOUR', 10],
+    ])('%s se limita con %s, %d por hora por default', (method, env, max) => {
+      const limit = Reflect.getMetadata(
+        `${THROTTLER_LIMIT}default`,
+        Reflect.get(
+          PublicEmailRegistrationController.prototype,
+          method,
+        ) as object,
+      ) as () => number;
 
-        delete process.env['THROTTLE_REGISTER_EMAIL_PER_HOUR'];
-        expect(limit()).toBe(5);
-        process.env['THROTTLE_REGISTER_EMAIL_PER_HOUR'] = '20';
-        expect(limit()).toBe(20);
-      },
-    );
+      delete process.env[env];
+      expect(limit()).toBe(max);
+      process.env[env] = '20';
+      expect(limit()).toBe(20);
+    });
 
     it('el DTO normaliza el correo y exige una contraseña de 8 a 72 caracteres', async () => {
       const dto = plainToInstance(RegisterEmailDto, {

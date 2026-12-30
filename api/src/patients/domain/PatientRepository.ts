@@ -36,8 +36,9 @@ export interface CreatePatientData {
   lastDentistVisit?: Date;
   lastVisitTreatment?: string;
   familyHistory?: string;
-  documentType?: string;
-  dni?: string;
+  /** Los dos o ninguno; null los quita. */
+  documentType?: string | null;
+  dni?: string | null;
   /** CLI-58: el doctor que hace el alta manual, si quien crea la ficha es odontólogo. */
   assignedDoctorId?: string;
 }
@@ -63,8 +64,9 @@ export interface UpdatePatientData {
   lastDentistVisit?: Date;
   lastVisitTreatment?: string;
   familyHistory?: string;
-  documentType?: string;
-  dni?: string;
+  /** Los dos o ninguno; null los quita. */
+  documentType?: string | null;
+  dni?: string | null;
 }
 
 /** Ya resuelta contra el catálogo (medicalConditionId, no el code) — el service hace esa resolución. */

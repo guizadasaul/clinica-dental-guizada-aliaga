@@ -15,16 +15,21 @@ export class FakeSupabaseAdmin {
   /** authUserId → cuenta creada por correo (CLI-242). */
   readonly emailUsers = new Map<
     string,
-    { email: string; confirmed: boolean }
+    { email: string; confirmed: boolean; google?: boolean }
   >();
+  /** Las cuentas de teléfono que ya entraron alguna vez. */
+  readonly signedIn = new Set<string>();
   readonly deletedUsers: string[] = [];
-  /** authUserId → última contraseña puesta con setPassword (CLI-244). */
+  /** authUserId → contraseña con la que se creó, o la última de setPassword (CLI-244). */
   readonly passwords = new Map<string, string>();
   /** Si está, setPassword falla con este error (una sola vez). */
   failNextSetPassword: Error | null = null;
   private tokenSequence = 0;
 
-  createPhoneUser(phoneE164: string): Promise<{ authUserId: string }> {
+  createPhoneUser(
+    phoneE164: string,
+    password: string,
+  ): Promise<{ authUserId: string }> {
     if ([...this.phoneUsers.values()].includes(phoneE164)) {
       return Promise.reject(
         new ConflictException('Ese teléfono ya está registrado'),
@@ -32,7 +37,49 @@ export class FakeSupabaseAdmin {
     }
     const authUserId = randomUUID();
     this.phoneUsers.set(authUserId, phoneE164);
+    this.passwords.set(authUserId, password);
     return Promise.resolve({ authUserId });
+  }
+
+  /** Las cuentas que el fake no creó son las de los fixtures: ya entraron. */
+  hasSignedIn(authUserId: string): Promise<boolean | null> {
+    const email = this.emailUsers.get(authUserId);
+    const known = email !== undefined || this.phoneUsers.has(authUserId);
+    return Promise.resolve(
+      !known || (email?.confirmed ?? false) || this.signedIn.has(authUserId),
+    );
+  }
+
+  async findLogin(credential: { email: string } | { phone: string }): Promise<{
+    authUserId: string;
+    hasSignedIn: boolean;
+    usesGoogle: boolean;
+  } | null> {
+    const authUserId =
+      'email' in credential
+        ? this.idOfEmail(credential.email)
+        : [...this.phoneUsers.entries()].find(
+            ([, phone]) => phone === credential.phone,
+          )?.[0];
+    if (!authUserId) return null;
+    return {
+      authUserId,
+      hasSignedIn: (await this.hasSignedIn(authUserId)) === true,
+      usesGoogle: this.emailUsers.get(authUserId)?.google ?? false,
+    };
+  }
+
+  /** Alguien que tocó «Continuar con Google» sin haber sido invitado. */
+  addGoogleUser(email: string): string {
+    const authUserId = randomUUID();
+    this.emailUsers.set(authUserId, { email, confirmed: true, google: true });
+    return authUserId;
+  }
+
+  private idOfEmail(email: string): string | undefined {
+    return [...this.emailUsers.entries()].find(
+      ([, user]) => user.email === email,
+    )?.[0];
   }
 
   setConfirmedPhone(
@@ -57,22 +104,21 @@ export class FakeSupabaseAdmin {
     return Promise.resolve(!this.phoneUsers.has(authUserId));
   }
 
-  /** Igual que generateLink signup: misma cuenta si ya existe sin confirmar, 409 si está confirmada. */
+  /** 409 si el correo ya tiene una cuenta, confirmada o no. */
   createEmailUser(
     email: string,
+    password: string,
   ): Promise<{ authUserId: string; hashedToken: string }> {
-    const existing = [...this.emailUsers.entries()].find(
-      ([, user]) => user.email === email,
-    );
-    if (existing?.[1].confirmed) {
+    if (this.idOfEmail(email)) {
       return Promise.reject(
         new ConflictException(
           'Ese correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.',
         ),
       );
     }
-    const authUserId = existing?.[0] ?? randomUUID();
+    const authUserId = randomUUID();
     this.emailUsers.set(authUserId, { email, confirmed: false });
+    this.passwords.set(authUserId, password);
     return Promise.resolve({ authUserId, hashedToken: this.nextToken() });
   }
 
@@ -106,6 +152,8 @@ export class FakeSupabaseAdmin {
   deleteUser(authUserId: string): Promise<void> {
     this.deletedUsers.push(authUserId);
     this.emailUsers.delete(authUserId);
+    this.phoneUsers.delete(authUserId);
+    this.passwords.delete(authUserId);
     return Promise.resolve();
   }
 
@@ -124,6 +172,7 @@ export class FakeSupabaseAdmin {
     this.phoneUsers.clear();
     this.confirmedPhones.clear();
     this.emailUsers.clear();
+    this.signedIn.clear();
     this.deletedUsers.length = 0;
     this.passwords.clear();
     this.failNextSetPassword = null;

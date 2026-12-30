@@ -6,7 +6,6 @@ import {
   InviteTokenStatus,
   IPatientInviteRepository,
   PatientContactInfo,
-  RedeemedInvite,
 } from '../../domain/PatientInviteRepository.js';
 
 @Injectable()
@@ -41,42 +40,6 @@ export class PrismaPatientInviteRepository implements IPatientInviteRepository {
     });
   }
 
-  async redeemByTokenHash(
-    tokenHash: string,
-    now: Date,
-  ): Promise<RedeemedInvite | null> {
-    return this.prisma.transaction(async (tx) => {
-      const claimed = await tx.patient_invites.updateMany({
-        where: {
-          token_hash: tokenHash,
-          used_at: null,
-          expires_at: { gt: now },
-        },
-        data: { used_at: now },
-      });
-      if (claimed.count === 0) {
-        return null;
-      }
-
-      const invite = await tx.patient_invites.findUnique({
-        where: { token_hash: tokenHash },
-      });
-      if (!invite) {
-        return null;
-      }
-      const { user_id: userId, patient_id: patientId } = invite;
-
-      // Un invite se canjeó — invalida cualquier otro invite pendiente del
-      // mismo user (ej. mandado también por el otro canal).
-      await tx.patient_invites.updateMany({
-        where: { user_id: userId, used_at: null },
-        data: { used_at: now },
-      });
-
-      return { userId, patientId };
-    });
-  }
-
   async findPatientContactInfo(
     patientId: string,
   ): Promise<PatientContactInfo | null> {
@@ -89,6 +52,7 @@ export class PrismaPatientInviteRepository implements IPatientInviteRepository {
     }
     return {
       userId: patient.user_id,
+      authUserId: patient.users.auth_user_id,
       fullName: [
         patient.first_name,
         patient.last_name_paternal,
@@ -110,7 +74,8 @@ export class PrismaPatientInviteRepository implements IPatientInviteRepository {
       select: {
         used_at: true,
         expires_at: true,
-        users: { select: { role: true, phone: true } },
+        user_id: true,
+        users: { select: { role: true, phone: true, auth_user_id: true } },
       },
     });
     if (!record) {
@@ -122,6 +87,8 @@ export class PrismaPatientInviteRepository implements IPatientInviteRepository {
       // Solo el paciente ve la landing de paciente; cualquier otro rol
       // (odontólogo, y el admin que se invita con el mismo mecanismo) entra al equipo.
       kind: record.users.role === 'patient' ? 'patient' : 'doctor',
+      userId: record.user_id,
+      authUserId: record.users.auth_user_id,
       phone: record.users.phone,
     };
   }

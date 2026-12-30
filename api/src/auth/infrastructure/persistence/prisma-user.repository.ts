@@ -144,32 +144,10 @@ export class PrismaUserRepository implements UserRepository {
         error.code === 'P2002' &&
         data.email
       ) {
-        // El email ya pertenece a otra fila con un auth_user_id distinto —
-        // típico de una fila creada antes de que esta persona tuviera cuenta
-        // real (seed manual, dato de prueba, etc.). Google ya verificó el
-        // email en el login, así que es seguro re-vincular esa fila al
-        // auth_user_id actual en vez de romper con 500 y dejar afuera a
-        // alguien que sí tiene una cuenta legítima.
-        // users.email es único solo entre los activos (CLI-184): el que choca
-        // es siempre una fila activa; la de un paciente eliminado no cuenta.
-        const owner = await this.prisma.users.findFirst({
-          where: { email: data.email, is_active: true },
-          select: { id: true },
-        });
-        if (!owner) {
-          throw error;
-        }
-        const keepRelinkedName = await this.isDoctor({ id: owner.id });
-        const record = await this.prisma.users.update({
-          where: { id: owner.id },
-          data: {
-            auth_user_id: data.authUserId,
-            ...(!keepRelinkedName && { display_name: data.displayName }),
-            photo_url: data.photoUrl,
-            updated_at: new Date(),
-          },
-        });
-        return UserMapper.toDomain(record);
+        // El correo de este login ya es el de la ficha de otra persona (el
+        // suyo se corrigió en la clínica y el viejo quedó en otra ficha). No
+        // se le quita a nadie ni se le impide entrar: se guarda lo demás.
+        return this.upsertByAuthUserId({ ...data, email: null });
       }
       throw error;
     }
@@ -244,6 +222,13 @@ export class PrismaUserRepository implements UserRepository {
       }
       throw error;
     }
+  }
+
+  async unlinkAuthIdentity(userId: string, authUserId: string): Promise<void> {
+    await this.prisma.users.updateMany({
+      where: { id: userId, auth_user_id: authUserId },
+      data: { auth_user_id: null, updated_at: new Date() },
+    });
   }
 
   async updateContactInfo(

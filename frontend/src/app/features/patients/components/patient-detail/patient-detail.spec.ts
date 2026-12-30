@@ -232,14 +232,18 @@ describe('PatientDetailComponent (la ficha)', () => {
     });
   });
 
-  it('sin cuenta ofrece enviar el registro; con cuenta no', () => {
+  it('sin cuenta ofrece enviar el registro; con cuenta, enviarlo de nuevo', () => {
     const sin = setup(record({ hasAccount: false }));
     expect(sin.root.querySelector<HTMLAnchorElement>('a[href="/dashboard/pacientes/patient-1/registro"]')?.textContent).toContain(
       'Enviar registro',
     );
     TestBed.resetTestingModule();
 
-    expect(setup().root.textContent).not.toContain('Enviar registro');
+    const con = setup().root;
+    expect(con.textContent).toContain('Si nunca pudo entrar');
+    expect(con.querySelector('a[href="/dashboard/pacientes/patient-1/registro"]')?.textContent).toContain(
+      'Enviar registro de nuevo',
+    );
   });
 
   it('los pagos, el historial y la historia clínica son de este paciente', () => {

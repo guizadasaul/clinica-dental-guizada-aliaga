@@ -3,6 +3,8 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 import { provideTranslateService } from '@ngx-translate/core';
 import { LoginComponent } from './login';
 import { AuthService } from '../../application/auth.service';
+import { AuthFailure } from '../../application/auth-error.util';
+import { RETURN_URL_KEY } from '../../../core/navigation/return-url';
 
 function setup(query: Record<string, string> = {}) {
   const auth = {
@@ -10,6 +12,7 @@ function setup(query: Record<string, string> = {}) {
     loginWithPhone: vi.fn().mockResolvedValue(undefined),
     loginWithGoogle: vi.fn().mockResolvedValue(undefined),
     waitForSync: vi.fn().mockResolvedValue(undefined),
+    resendEmailConfirmation: vi.fn().mockResolvedValue(undefined),
   };
   TestBed.configureTestingModule({
     imports: [LoginComponent],
@@ -133,7 +136,7 @@ describe('LoginComponent', () => {
 
     root.querySelector('form')!.dispatchEvent(new Event('submit'));
     root.querySelector('form')!.dispatchEvent(new Event('submit'));
-    root.querySelector<HTMLButtonElement>('.auth-form__google-btn')!.click();
+    root.querySelector<HTMLButtonElement>('.google-btn')!.click();
     finish();
     await fixture.whenStable();
 
@@ -151,9 +154,97 @@ describe('LoginComponent', () => {
     expect(password().type).toBe('text');
   });
 
+  describe('después de entrar, a donde iba', () => {
+    async function login(query: Record<string, string>) {
+      const context = setup(query);
+      type(context.root, 'login-identifier', 'ana@example.com');
+      type(context.root, 'login-password', 'secreta');
+      await submit(context.fixture);
+      return context;
+    }
+
+    it('vuelve a la pantalla del panel que se quiso abrir', async () => {
+      const { navigate } = await login({ returnUrl: '/dashboard/agenda?cita=1' });
+
+      expect(navigate).toHaveBeenCalledWith('/dashboard/agenda?cita=1');
+    });
+
+    it.each(['https://otro.example.com', '//otro.example.com', '/auth/login', '/dashboardx'])(
+      'no sale del panel (%s)',
+      async (returnUrl) => {
+        const { navigate } = await login({ returnUrl });
+
+        expect(navigate).toHaveBeenCalledWith('/dashboard');
+      },
+    );
+  });
+
+  describe('correo sin confirmar', () => {
+    async function rejected() {
+      const context = setup();
+      context.auth.loginWithPassword.mockRejectedValue(
+        new AuthFailure('Confirma tu correo', 'email_not_confirmed'),
+      );
+      type(context.root, 'login-identifier', 'ana@example.com');
+      type(context.root, 'login-password', 'secreta');
+      await submit(context.fixture);
+      const resend = context.root.querySelector<HTMLButtonElement>('.login-resend')!;
+      return { ...context, resend };
+    }
+
+    it('ofrece mandarlo de nuevo ahí mismo', async () => {
+      const { fixture, root, auth, resend } = await rejected();
+      resend.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(auth.resendEmailConfirmation).toHaveBeenCalledWith('ana@example.com');
+      expect(root.querySelector('.login-card__success')?.textContent).toContain('resendSent');
+      expect(root.querySelector('.login-resend')).toBeNull();
+    });
+
+    it('si no sale, lo dice y deja volver a intentar', async () => {
+      const { fixture, root, auth, resend } = await rejected();
+      auth.resendEmailConfirmation.mockRejectedValue(new Error('red'));
+      resend.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(root.textContent).toContain('auth.login.errors.resendFailed');
+      expect(root.querySelector('.login-resend')).not.toBeNull();
+    });
+
+    it('con otro error no aparece', async () => {
+      const { fixture, root, auth } = setup();
+      auth.loginWithPassword.mockRejectedValue(new AuthFailure('Mala', 'invalid_credentials'));
+      type(root, 'login-identifier', 'ana@example.com');
+      type(root, 'login-password', 'mala');
+      await submit(fixture);
+
+      expect(root.querySelector('.login-resend')).toBeNull();
+    });
+  });
+
   describe('Google', () => {
+    afterEach(() => sessionStorage.clear());
+
+    it('va primero, antes del formulario', () => {
+      const { root } = setup();
+
+      const position = googleButton(root).compareDocumentPosition(root.querySelector('form')!);
+      expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('recuerda a dónde iba mientras pasa por Google', () => {
+      const { root } = setup({ returnUrl: '/dashboard/citas' });
+
+      googleButton(root).click();
+
+      expect(sessionStorage.getItem(RETURN_URL_KEY)).toBe('/dashboard/citas');
+    });
+
     function googleButton(root: HTMLElement): HTMLButtonElement {
-      return root.querySelector<HTMLButtonElement>('.auth-form__google-btn')!;
+      return root.querySelector<HTMLButtonElement>('.google-btn')!;
     }
 
     it('inicia el login con Google y queda cargando mientras redirige', async () => {
@@ -163,7 +254,9 @@ describe('LoginComponent', () => {
       await fixture.whenStable();
 
       expect(auth.loginWithGoogle).toHaveBeenCalled();
-      expect((fixture.componentInstance as unknown as { loading(): boolean }).loading()).toBe(true);
+      fixture.detectChanges();
+      expect(googleButton(root).disabled).toBe(true);
+      expect(googleButton(root).textContent).toContain('googleButtonLoading');
     });
 
     it('si falla, avisa y libera el botón', async () => {
@@ -175,9 +268,7 @@ describe('LoginComponent', () => {
       fixture.detectChanges();
 
       expect(root.textContent).toContain('auth.login.errors.googleFailed');
-      expect((fixture.componentInstance as unknown as { loading(): boolean }).loading()).toBe(
-        false,
-      );
+      expect(googleButton(root).disabled).toBe(false);
     });
   });
 });

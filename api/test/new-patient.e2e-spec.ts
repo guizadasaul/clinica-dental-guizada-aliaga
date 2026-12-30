@@ -335,6 +335,32 @@ describe('Alta de un paciente nuevo por el doctor (e2e) — CLI-171', () => {
     );
   });
 
+  it('sin documento también se da de alta, y después se agrega y se quita', async () => {
+    const as = (res: request.Test) =>
+      res.set('Authorization', `Bearer ${doctor.token}`);
+    const withoutDocument = { documentType: undefined, dni: undefined };
+    const created = await as(request(app.getHttpServer()).post('/patients'))
+      .send(newPatientPayload(withoutDocument))
+      .expect(201);
+    expect(created.body).toMatchObject({ documentType: null, dni: null });
+    // Dos fichas sin documento no chocan entre sí.
+    await as(request(app.getHttpServer()).post('/patients'))
+      .send(newPatientPayload(withoutDocument))
+      .expect(201);
+
+    const { id } = created.body as { id: string };
+    const patch = (body: object) =>
+      as(request(app.getHttpServer()).patch(`/patients/${id}`)).send(body);
+    const added = await patch({ documentType: 'ci', dni: '6667778' });
+    expect(added.body).toMatchObject({ documentType: 'ci', dni: '6667778' });
+    // Corregir otra cosa no lo toca; a medias se rechaza.
+    const other = await patch({ occupation: 'Agrónoma' }).expect(200);
+    expect(other.body).toMatchObject({ dni: '6667778' });
+    await patch({ dni: null }).expect(400);
+    const removed = await patch({ documentType: null, dni: null }).expect(200);
+    expect(removed.body).toMatchObject({ documentType: null, dni: null });
+  });
+
   it('un paciente no puede dar de alta a otro (403)', async () => {
     await request(app.getHttpServer())
       .post('/patients')

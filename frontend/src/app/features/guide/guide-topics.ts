@@ -26,7 +26,7 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
       task(
         'Dar hora a alguien que todavía no es paciente',
         'En *Agenda*, toca un horario libre y elige *Paciente nuevo*.',
-        'Escribe su nombre, su apellido y su teléfono, y toca *Agendar cita*.',
+        'Escribe su nombre y su apellido, y su teléfono si lo tienes. Toca *Agendar cita*.',
         'Cuando llegue, toca su cita y después *Registrar su ficha*.',
         'Si resulta que ya era paciente, toca *Ya tiene ficha* y búscalo.',
       ),
@@ -74,7 +74,8 @@ const DOCTOR_TOPICS: readonly GuideTopic[] = [
         'Darle acceso a su cuenta',
         'Abre su *Ficha* y baja hasta *Cuenta en la web*.',
         'Toca *Enviar registro*.',
-        'Elige *Enviar por WhatsApp* o *Enviar por email*. Con ese enlace crea su cuenta.',
+        'Elige *Enviar por WhatsApp* o *Enviar por email*. Con ese enlace crea su cuenta: dura 1 hora.',
+        'Si se registró pero nunca pudo entrar, toca *Enviar registro de nuevo* en el mismo lugar.',
       ),
       task(
         'Hacer su presupuesto',

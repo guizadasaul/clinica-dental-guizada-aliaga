@@ -182,8 +182,10 @@ describe('PatientsListComponent', () => {
     const items = [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.patients-list__menu-item')];
     expect(items.map((i) => i.textContent?.trim())).toEqual([
       expect.stringContaining('Link para nueva contraseña'),
+      expect.stringContaining('Enviar registro de nuevo'),
       expect.stringContaining('Eliminar paciente'),
     ]);
+    expect(items[1].getAttribute('href')).toBe('/dashboard/pacientes/patient-1/registro');
   });
 
   it('el nombre lleva a la ficha y el teléfono se puede tocar para llamar', async () => {

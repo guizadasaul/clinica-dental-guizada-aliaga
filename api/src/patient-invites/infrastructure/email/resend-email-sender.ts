@@ -22,6 +22,8 @@ interface ResendErrorBody {
 // por content_id y usar `cid:` en el <img>, no un data URI directo.
 const CLINIC_LOGO_CONTENT_ID = 'clinic-logo';
 
+const CLINIC_NAME = 'Clínica Dental Guizada-Aliaga';
+
 interface InviteEmailCopy {
   subject: string;
   eyebrow: string;
@@ -29,35 +31,34 @@ interface InviteEmailCopy {
   intro: string;
   /** Texto oculto que el cliente de correo muestra como vista previa, después del nombre. */
   preheader: string;
+  buttonLabel: string;
   /** Línea con el enlace en la versión de texto plano. */
   textCta: string;
 }
 
-// Copy específico por tipo de invitado. El resto del template (layout, logo,
-// botón, footer) se mantiene idéntico — solo cambia este contenido.
+// Las mismas frases que el mensaje de WhatsApp. El resto del template (layout,
+// logo, footer) es idéntico: solo cambia este contenido.
 const INVITE_EMAIL_COPY: Record<InviteEmailKind, InviteEmailCopy> = {
   patient: {
-    subject: 'Completa tu registro en Clínica Dental Guizada-Aliaga',
-    eyebrow: 'Invitación de registro',
+    subject: `Completa tu registro en ${CLINIC_NAME}`,
+    eyebrow: 'Tu registro',
     heading: 'Completa tu registro',
     intro:
-      'te invita a completar tu registro para que puedas ' +
-      'ver tus citas, tu historial clínico y tus presupuestos desde un solo lugar. Es rápido y te toma ' +
-      'menos de un minuto.',
-    preheader:
-      'completa tu registro en Clínica Dental Guizada-Aliaga en solo un minuto.',
+      `Ya tienes tu ficha en ${CLINIC_NAME}. Solo falta crear tu cuenta para ver tus citas, ` +
+      'tu historial y tus pagos. Toma un minuto, y puedes usar Google, tu correo o tu teléfono.',
+    preheader: `completa tu registro en ${CLINIC_NAME} en solo un minuto.`,
+    buttonLabel: 'Completar mi registro',
     textCta: 'Completa tu registro aquí:',
   },
   doctor: {
-    subject:
-      'Invitación para unirte al equipo de Clínica Dental Guizada-Aliaga',
-    eyebrow: 'Invitación al equipo',
-    heading: 'Únete al equipo',
+    subject: `Crea tu acceso al equipo de ${CLINIC_NAME}`,
+    eyebrow: 'Tu acceso',
+    heading: 'Crea tu acceso al equipo',
     intro:
-      'te invita a unirte a su equipo de odontólogos. Completa tu cuenta para acceder a tu ' +
-      'panel, tu agenda y las fichas de tus pacientes.',
-    preheader:
-      'crea tu acceso al equipo de Clínica Dental Guizada-Aliaga en solo un minuto.',
+      `Ya eres parte del equipo de ${CLINIC_NAME}. Solo falta crear tu cuenta para entrar a tu panel, ` +
+      'tu agenda y las fichas de tus pacientes. Puedes usar Google, tu correo o tu teléfono.',
+    preheader: `crea tu acceso al equipo de ${CLINIC_NAME} en solo un minuto.`,
+    buttonLabel: 'Crear mi acceso',
     textCta: 'Crea tu acceso aquí:',
   },
 };
@@ -132,9 +133,12 @@ export class ResendEmailSender implements EmailSender {
       heading: copy.heading,
       preheader: `${params.displayName}, ${copy.preheader}`,
       greetingName: params.displayName,
-      intro: `El equipo de Clínica Dental Guizada-Aliaga ${copy.intro}`,
-      introHtml: `El equipo de <strong>Clínica Dental Guizada-Aliaga</strong> ${copy.intro}`,
-      buttonLabel: 'Completar mi registro',
+      intro: copy.intro,
+      introHtml: copy.intro.replace(
+        CLINIC_NAME,
+        `<strong>${CLINIC_NAME}</strong>`,
+      ),
+      buttonLabel: copy.buttonLabel,
       url: params.inviteUrl,
       textCta: copy.textCta,
       expiresIn: formatInviteTtl(INVITE_TTL_MINUTES[params.kind]),

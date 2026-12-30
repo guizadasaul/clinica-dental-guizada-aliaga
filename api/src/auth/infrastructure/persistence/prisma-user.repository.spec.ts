@@ -88,42 +88,35 @@ describe('PrismaUserRepository', () => {
       expect(prismaMock.users.update).not.toHaveBeenCalled();
     });
 
-    it('re-links an existing row by email instead of throwing when the email is already taken by a different auth_user_id', async () => {
-      const error = new Prisma.PrismaClientKnownRequestError(
-        'Unique constraint failed',
-        { code: 'P2002', clientVersion: 'test' },
-      );
-      prismaMock.users.upsert.mockRejectedValue(error);
-      prismaMock.users.findFirst.mockResolvedValue({ id: 'taken-user' });
-      prismaMock.users.update.mockResolvedValue(
-        fakeUserRecord({
-          auth_user_id: AUTH_USER_ID,
-          email: 'taken@b.com',
-          role: 'odontologist',
-        }),
-      );
+    // El correo del login puede ser hoy el de la ficha de otra persona: antes
+    // eso le impedía entrar.
+    it('guarda lo demás si el correo del login ya es de la ficha de otra persona', async () => {
+      prismaMock.users.upsert
+        .mockRejectedValueOnce(
+          new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+            code: 'P2002',
+            clientVersion: 'test',
+          }),
+        )
+        .mockResolvedValueOnce(
+          fakeUserRecord({ auth_user_id: AUTH_USER_ID, email: 'nuevo@b.com' }),
+        );
 
       const result = await repo.upsertByAuthUserId({
         authUserId: AUTH_USER_ID,
-        email: 'taken@b.com',
+        email: 'viejo@b.com',
         displayName: 'Real Name',
         photoUrl: null,
       });
 
-      expect(prismaMock.users.findFirst).toHaveBeenCalledWith({
-        where: { email: 'taken@b.com', is_active: true },
-        select: { id: true },
-      });
-      expect(prismaMock.users.update).toHaveBeenCalledWith({
-        where: { id: 'taken-user' },
-        data: expect.objectContaining({
-          auth_user_id: AUTH_USER_ID,
-        }) as Record<string, unknown>,
-      });
-      // El rol existente (ej. odontologist) no se toca — solo se re-vincula
-      // el auth_user_id, igual que hace linkAuthIdentity.
-      expect(result.role).toBe('odontologist');
-      expect(result.authUserId).toBe(AUTH_USER_ID);
+      const [, [retry]] = prismaMock.users.upsert.mock.calls as [
+        { update: Record<string, unknown> },
+      ][];
+      expect(retry.update).not.toHaveProperty('email');
+      expect(retry.update['display_name']).toBe('Real Name');
+      expect(result.email).toBe('nuevo@b.com');
+      // A la otra persona no se le toca nada.
+      expect(prismaMock.users.update).not.toHaveBeenCalled();
     });
 
     it('rethrows non-P2002 errors', async () => {
@@ -247,34 +240,6 @@ describe('PrismaUserRepository', () => {
       );
       expect(upsertArgs.update['display_name']).toBe('Real Name');
     });
-
-    it('also keeps the public name when the email-relink fallback hits a doctor row', async () => {
-      prismaMock.users.upsert.mockRejectedValue(
-        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-          code: 'P2002',
-          clientVersion: 'test',
-        }),
-      );
-      prismaMock.doctor_profiles.count
-        .mockResolvedValueOnce(0) // por auth_user_id: todavía no es de nadie
-        .mockResolvedValueOnce(1); // por email: la fila que se re-vincula es de un doctor
-      prismaMock.users.findFirst.mockResolvedValue({ id: 'doctor-row' });
-      prismaMock.users.update.mockResolvedValue(
-        fakeUserRecord({ auth_user_id: AUTH_USER_ID, role: 'odontologist' }),
-      );
-
-      await repo.upsertByAuthUserId({
-        authUserId: AUTH_USER_ID,
-        email: 'doc@b.com',
-        displayName: 'Nombre de Google',
-        photoUrl: null,
-      });
-
-      const updateArgs = firstCallArg<{ data: Record<string, unknown> }>(
-        prismaMock.users.update,
-      );
-      expect(updateArgs.data).not.toHaveProperty('display_name');
-    });
   });
 
   describe('createPlaceholder', () => {
@@ -297,6 +262,15 @@ describe('PrismaUserRepository', () => {
         },
       });
       expect(result.authUserId).toBeNull();
+    });
+  });
+
+  it('unlinkAuthIdentity separa la cuenta solo si sigue siendo esa', async () => {
+    await repo.unlinkAuthIdentity(USER_ID, AUTH_USER_ID);
+
+    expect(prismaMock.users.updateMany).toHaveBeenCalledWith({
+      where: { id: USER_ID, auth_user_id: AUTH_USER_ID },
+      data: { auth_user_id: null, updated_at: expect.any(Date) as Date },
     });
   });
 

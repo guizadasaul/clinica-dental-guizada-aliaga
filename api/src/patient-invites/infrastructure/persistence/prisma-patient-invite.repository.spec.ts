@@ -106,66 +106,6 @@ describe('PrismaPatientInviteRepository', () => {
     });
   });
 
-  describe('redeemByTokenHash', () => {
-    it('claims the invite with a conditional UPDATE (WHERE token_hash AND used_at IS NULL AND expires_at > now)', async () => {
-      prismaMock.patient_invites.updateMany
-        .mockResolvedValueOnce({ count: 1 }) // claim the matched invite
-        .mockResolvedValueOnce({ count: 0 }); // invalidate siblings (none in this test)
-      prismaMock.patient_invites.findUnique.mockResolvedValue({
-        user_id: 'user-1',
-        patient_id: 'patient-1',
-      });
-
-      const result = await repo.redeemByTokenHash('hash-1', NOW);
-
-      expect(prismaMock.patient_invites.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { token_hash: 'hash-1', used_at: null, expires_at: { gt: NOW } },
-        data: { used_at: NOW },
-      });
-      expect(result).toEqual({ userId: 'user-1', patientId: 'patient-1' });
-    });
-
-    it('resolves patientId as null when the invite has none (e.g. a doctor invite)', async () => {
-      prismaMock.patient_invites.updateMany
-        .mockResolvedValueOnce({ count: 1 })
-        .mockResolvedValueOnce({ count: 0 });
-      prismaMock.patient_invites.findUnique.mockResolvedValue({
-        user_id: 'user-1',
-        patient_id: null,
-      });
-
-      const result = await repo.redeemByTokenHash('hash-1', NOW);
-
-      expect(result).toEqual({ userId: 'user-1', patientId: null });
-    });
-
-    it('is idempotent: a duplicate/late redemption never reaches the sibling-invalidation or lookup', async () => {
-      prismaMock.patient_invites.updateMany.mockResolvedValue({ count: 0 });
-
-      const result = await repo.redeemByTokenHash('hash-1', NOW);
-
-      expect(result).toBeNull();
-      expect(prismaMock.patient_invites.findUnique).not.toHaveBeenCalled();
-    });
-
-    it('invalidates every other pending invite for the same user (e.g. sent by both channels)', async () => {
-      prismaMock.patient_invites.updateMany
-        .mockResolvedValueOnce({ count: 1 })
-        .mockResolvedValueOnce({ count: 1 });
-      prismaMock.patient_invites.findUnique.mockResolvedValue({
-        user_id: 'user-1',
-        patient_id: 'patient-1',
-      });
-
-      await repo.redeemByTokenHash('hash-1', NOW);
-
-      expect(prismaMock.patient_invites.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { user_id: 'user-1', used_at: null },
-        data: { used_at: NOW },
-      });
-    });
-  });
-
   describe('findPatientContactInfo', () => {
     it('returns null when the patient does not exist', async () => {
       prismaMock.patients.findUnique.mockResolvedValue(null);
@@ -178,7 +118,11 @@ describe('PrismaPatientInviteRepository', () => {
         user_id: 'user-1',
         first_name: 'Juana',
         last_name_paternal: 'Perez',
-        users: { email: 'juana@example.com', phone: '70011122' },
+        users: {
+          auth_user_id: 'auth-1',
+          email: 'juana@example.com',
+          phone: '70011122',
+        },
       });
 
       const result = await repo.findPatientContactInfo('patient-1');
@@ -189,6 +133,7 @@ describe('PrismaPatientInviteRepository', () => {
       });
       expect(result).toEqual({
         userId: 'user-1',
+        authUserId: 'auth-1',
         fullName: 'Juana Perez',
         phone: '70011122',
         email: 'juana@example.com',
@@ -218,7 +163,8 @@ describe('PrismaPatientInviteRepository', () => {
       return {
         used_at: null,
         expires_at: new Date(NOW.getTime() + HOUR),
-        users: { role: 'patient', phone: null },
+        user_id: 'user-1',
+        users: { role: 'patient', phone: null, auth_user_id: null },
         ...overrides,
       };
     }
@@ -233,7 +179,10 @@ describe('PrismaPatientInviteRepository', () => {
         select: {
           used_at: true,
           expires_at: true,
-          users: { select: { role: true, phone: true } },
+          user_id: true,
+          users: {
+            select: { role: true, phone: true, auth_user_id: true },
+          },
         },
       });
       expect(prismaMock.patient_invites.updateMany).not.toHaveBeenCalled();
@@ -248,9 +197,11 @@ describe('PrismaPatientInviteRepository', () => {
     it('is valid and kind=patient for a pending invite of a patient', async () => {
       prismaMock.patient_invites.findUnique.mockResolvedValue(record());
 
-      expect(await repo.findTokenStatus('hash-1', NOW)).toEqual({
+      expect(await repo.findTokenStatus('hash-1', NOW)).toMatchObject({
         valid: true,
         kind: 'patient',
+        userId: 'user-1',
+        authUserId: null,
         phone: null,
       });
     });
@@ -272,7 +223,7 @@ describe('PrismaPatientInviteRepository', () => {
         record({ users: { role: 'odontologist' } }),
       );
 
-      expect(await repo.findTokenStatus('hash-1', NOW)).toEqual({
+      expect(await repo.findTokenStatus('hash-1', NOW)).toMatchObject({
         valid: true,
         kind: 'doctor',
       });
@@ -283,7 +234,7 @@ describe('PrismaPatientInviteRepository', () => {
         record({ users: { role: 'admin' } }),
       );
 
-      expect(await repo.findTokenStatus('hash-1', NOW)).toEqual({
+      expect(await repo.findTokenStatus('hash-1', NOW)).toMatchObject({
         valid: true,
         kind: 'doctor',
       });
@@ -297,7 +248,7 @@ describe('PrismaPatientInviteRepository', () => {
         }),
       );
 
-      expect(await repo.findTokenStatus('hash-1', NOW)).toEqual({
+      expect(await repo.findTokenStatus('hash-1', NOW)).toMatchObject({
         valid: false,
         kind: 'doctor',
       });
@@ -308,7 +259,7 @@ describe('PrismaPatientInviteRepository', () => {
         record({ used_at: new Date(NOW.getTime() - HOUR) }),
       );
 
-      expect(await repo.findTokenStatus('hash-1', NOW)).toEqual({
+      expect(await repo.findTokenStatus('hash-1', NOW)).toMatchObject({
         valid: false,
         kind: 'patient',
         phone: null,

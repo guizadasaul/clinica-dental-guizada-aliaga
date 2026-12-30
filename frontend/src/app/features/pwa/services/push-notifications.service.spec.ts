@@ -264,6 +264,38 @@ describe('PushNotificationsService', () => {
       expect(ctx.service.status()).toBe('on');
     });
 
+    it('si el teléfono perdió la suscripción pero el permiso sigue dado, los reactiva', async () => {
+      setPermission('granted');
+      localStorage.setItem(PUSH_OWNER_KEY, 'user-1');
+      const persist = vi.fn().mockResolvedValue(true);
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { storage: { persist } }));
+      const ctx = setup();
+      ctx.swPush.requestSubscription.mockResolvedValue(fakeSubscription());
+
+      const done = ctx.service.refresh('user-1');
+      ctx.http.expectOne(`${BASE}/config`).flush({ enabled: true, publicKey: 'BPublica' });
+      const save = await vi.waitFor(() => ctx.http.expectOne(`${BASE}/subscriptions`));
+      save.flush(null);
+      await done;
+
+      expect(ctx.swPush.requestSubscription).toHaveBeenCalledWith({ serverPublicKey: 'BPublica' });
+      expect(ctx.service.status()).toBe('on');
+      // Y le pide al teléfono que no borre los datos de la app.
+      expect(persist).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['user-1', 'granted', true],
+      ['user-1', 'denied', false],
+      ['otra-cuenta', 'granted', false],
+    ] as const)('receivesHere: los activó %s, permiso %s → %s', (owner, permission, expected) => {
+      setPermission(permission);
+      localStorage.setItem(PUSH_OWNER_KEY, owner);
+      const { service } = setup({ user: 'user-1' });
+
+      expect(service.receivesHere()).toBe(expected);
+    });
+
     it('una suscripción de otra cuenta en el mismo dispositivo no se activa sola', async () => {
       setPermission('granted');
       localStorage.setItem(PUSH_OWNER_KEY, 'otra-cuenta');
@@ -444,7 +476,34 @@ describe('PushNotificationsService', () => {
       expect(ctx.service.status()).toBe('off');
     });
 
-    it('cerrar sesión no se traba si la API falla', async () => {
+    // Antes miraba el estado en pantalla: si se salía sin que terminara de
+    // cargar, el teléfono seguía recibiendo los avisos de esa cuenta.
+    it('al cerrar sesión lo olvida aunque el estado todavía no haya cargado', async () => {
+      setPermission('granted');
+      localStorage.setItem(PUSH_OWNER_KEY, 'user-1');
+      const ctx = setup();
+      ctx.subscription$.next(fakeSubscription());
+
+      const done = ctx.service.forgetDevice();
+      const req = await vi.waitFor(() => ctx.http.expectOne(`${BASE}/subscriptions`));
+      expect(req.request.method).toBe('DELETE');
+      req.flush(null);
+      await done;
+    });
+
+    it('los avisos de otra cuenta en este dispositivo no se tocan', async () => {
+      setPermission('granted');
+      localStorage.setItem(PUSH_OWNER_KEY, 'otra-cuenta');
+      const ctx = setup({ user: 'user-1' });
+      ctx.http.match(() => true);
+
+      await ctx.service.forgetDevice();
+
+      expect(ctx.swPush.unsubscribe).not.toHaveBeenCalled();
+      ctx.http.verify();
+    });
+
+    it('cerrar sesión no se traba si la API falla: los borra del teléfono', async () => {
       const ctx = await activeDevice();
 
       const done = ctx.service.forgetDevice();
@@ -454,6 +513,7 @@ describe('PushNotificationsService', () => {
       });
 
       await expect(done).resolves.toBeUndefined();
+      expect(ctx.swPush.unsubscribe).toHaveBeenCalled();
     });
 
     it('cerrar sesión sin avisos activos no llama a la API', async () => {

@@ -70,7 +70,7 @@ export class ResetPasswordComponent implements OnInit {
 
     try {
       await this.authService.updatePassword(this.password.value());
-      await this.authService.logout();
+      await this.authService.logoutEverywhere();
       await this.router.navigate(['/auth/login'], { queryParams: { reset: 'success' } });
     } catch (err) {
       this.errorMessage.set(

@@ -23,9 +23,10 @@ export interface CreatePatientRequest {
   lastDentistVisit?: string;
   lastVisitTreatment?: string;
   familyHistory?: string;
-  documentType: string;
+  /** Opcional, pero siempre con su número. null en los dos lo quita. */
+  documentType?: string | null;
   /** La extensión de la CI va dentro, con guion: 1234567-LP (CLI-177). */
-  dni: string;
+  dni?: string | null;
 }
 
 export interface UpdatePatientRequest {
@@ -49,8 +50,8 @@ export interface UpdatePatientRequest {
   lastDentistVisit?: string;
   lastVisitTreatment?: string;
   familyHistory?: string;
-  documentType?: string;
-  dni?: string;
+  documentType?: string | null;
+  dni?: string | null;
   email?: string;
 }
 

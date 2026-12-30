@@ -39,10 +39,10 @@
   </div>
 </div>
 <div class="guest__field">
-  <span class="guest__label">Teléfono</span>
+  <span class="guest__label">Teléfono <span class="guest__optional">(opcional)</span></span>
   <app-phone-input [value]="phone()" (changed)="onPhone($event)" />
-  @if (phoneMissing()) {
-    <p class="guest__error" role="alert">Escribe su teléfono completo, para poder avisarle de la cita.</p>
+  @if (withoutPhone()) {
+    <p class="guest__hint">Sin teléfono no podrás avisarle si cambia la cita.</p>
   }
   @if (owner(); as patient) {
     <output class="guest__owner">

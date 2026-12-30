@@ -328,7 +328,9 @@
       "forgotPassword": "Forgot your password?",
       "submit": "Sign in",
       "submitting": "Signing in...",
-      "orContinueWith": "or continue with",
+      "orWithEmail": "or with your email or phone",
+      "resendConfirmation": "Send me the email again",
+      "resendSent": "We sent the email again. Open it and tap the link to activate your account.",
       "googleButton": "Continue with Google",
       "googleButtonLoading": "Connecting...",
       "backToHome": "Back to home",
@@ -337,7 +339,8 @@
         "required": "Email/phone and password are required.",
         "invalidIdentifier": "Enter a valid email or phone number.",
         "generic": "We couldn't sign you in.",
-        "googleFailed": "We couldn't sign you in with Google. Please try again."
+        "googleFailed": "We couldn't sign you in with Google. Please try again.",
+        "resendFailed": "We couldn't send it. Please try again in a few minutes."
       }
     }
   },
