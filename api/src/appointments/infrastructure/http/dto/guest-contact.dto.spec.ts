@@ -34,6 +34,11 @@ describe('GuestContactDto', () => {
     expect(errors).toHaveLength(0);
   });
 
+  it('en la reserva web el teléfono sigue siendo obligatorio', async () => {
+    const errors = await validateContact({ phone: undefined });
+    expect(errors.some((e) => e.property === 'phone')).toBe(true);
+  });
+
   it('acepta un contacto válido sin lastNameMaternal (es opcional)', async () => {
     const errors = await validateContact({});
     expect(errors).toHaveLength(0);

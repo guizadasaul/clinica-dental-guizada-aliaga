@@ -31,6 +31,17 @@
   color: var(--color-text);
 }
 
+.guest__optional {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.guest__hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 .guest__input {
   box-sizing: border-box;
   width: 100%;

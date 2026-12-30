@@ -61,7 +61,8 @@ export interface CreateHoldData {
 export interface AppointmentGuest {
   firstName: string;
   lastNamePaternal: string;
-  phone: string;
+  /** No siempre se tiene: sin él no se le puede avisar de la cita. */
+  phone?: string;
 }
 
 /** CLI-148: cita que agenda el doctor, para un paciente con ficha o para alguien que todavía no la tiene. */

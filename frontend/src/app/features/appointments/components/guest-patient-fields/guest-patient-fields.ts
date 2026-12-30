@@ -12,14 +12,15 @@ import { PhoneInputComponent } from '../../../../shared/ui/phone-input/phone-inp
 import { allValid, field, touchAll, type Field } from '../../../../shared/validation/field';
 import { normalizeFullName, PERSON_NAME_MAX_LENGTH } from '../../../../shared/validation/full-name.validator';
 import { requiredPersonNameError } from '../../../../shared/validation/person-name-error';
+import { isBareCallingCode } from '../../../../shared/validation/phone.validator';
 import type { PatientWithUser } from '../../../patients/models/patient.model';
 import { recordName } from '../../../patients/models/patient-name';
 import { findPatientByPhone } from '../../../patients/models/patient-prefill';
 import type { AppointmentGuest } from '../../models/appointment.request';
 
 /**
- * Lo mínimo para darle hora a alguien que todavía no tiene ficha: nombre,
- * apellido y teléfono. Si el teléfono ya es de un paciente lo dice y ofrece
+ * Lo mínimo para darle hora a alguien que todavía no tiene ficha: nombre y
+ * apellido, y su teléfono si lo dio. Si el teléfono ya es de un paciente lo dice y ofrece
  * usar su ficha, sin obligar: puede ser una mamá que pide hora para su hijo.
  */
 @Component({
@@ -42,9 +43,8 @@ export class GuestPatientFieldsComponent {
   protected readonly lastName = field('', (v: string) => requiredPersonNameError(v, 'El apellido'));
   protected readonly phone = signal('');
   protected readonly phoneValid = signal(false);
-  /** <app-phone-input> avisa solo de un número mal escrito; que falte se dice al querer guardar. */
-  private readonly submitted = signal(false);
-  protected readonly phoneMissing = computed(() => this.submitted() && !this.phoneValid());
+  /** Sin número se puede agendar; uno a medias no, y <app-phone-input> ya dice qué le falta. */
+  protected readonly withoutPhone = computed(() => isBareCallingCode(this.phone()));
 
   protected readonly owner = computed(() => {
     const record = this.phoneValid() ? findPatientByPhone(this.patients(), this.phone()) : null;
@@ -56,15 +56,14 @@ export class GuestPatientFieldsComponent {
     return {
       firstName: normalizeFullName(this.firstName.value()),
       lastNamePaternal: normalizeFullName(this.lastName.value()),
-      phone: this.phoneValid() ? this.phone() : '',
+      ...(this.phoneValid() && { phone: this.phone() }),
     };
   }
 
   /** Los datos listos para guardar, o null: marca lo que falta y lleva el foco al primero. */
   submit(): AppointmentGuest | null {
     touchAll(this.firstName, this.lastName);
-    this.submitted.set(true);
-    if (allValid(this.firstName, this.lastName) && this.phoneValid()) {
+    if (allValid(this.firstName, this.lastName) && (this.withoutPhone() || this.phoneValid())) {
       return this.draft();
     }
     this.focusFirstInvalid();

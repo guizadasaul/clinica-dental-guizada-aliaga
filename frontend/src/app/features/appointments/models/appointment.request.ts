@@ -1,9 +1,9 @@
-/** Alguien que pidió hora y todavía no tiene ficha: lo mínimo para agendarlo y llamarlo. */
+/** Alguien que pidió hora y todavía no tiene ficha: lo mínimo para agendarlo. */
 export interface AppointmentGuest {
   firstName: string;
   lastNamePaternal: string;
-  /** E.164. */
-  phone: string;
+  /** E.164. No siempre se tiene: sin él no se le puede avisar de la cita. */
+  phone?: string;
 }
 
 /**

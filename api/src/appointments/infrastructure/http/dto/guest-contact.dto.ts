@@ -1,3 +1,4 @@
+import { OmitType } from '@nestjs/mapped-types';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
@@ -12,13 +13,17 @@ import { IsPersonName } from '../../../../shared/validators/full-name.validator.
 import {
   EmptyToUndefined,
   NormalizeName,
+  Trim,
 } from '../../../../shared/validators/transforms.js';
 import {
   E164_RE,
   IsE164Phone,
 } from '../../../../shared/validators/phone.validator.js';
 
-/** Nombre, apellido y teléfono: lo mínimo para darle hora a alguien sin ficha. */
+/**
+ * Lo mínimo para que el doctor le dé hora a alguien sin ficha: nombre y
+ * apellido. El teléfono sirve para avisarle, pero no siempre se tiene.
+ */
 export class AppointmentGuestDto {
   @IsString()
   @NormalizeName()
@@ -36,17 +41,27 @@ export class AppointmentGuestDto {
 
   // Salida siempre en E.164 (la emite <app-phone-input> en el frontend).
   // @MaxLength(20) por la columna VARCHAR(20), no por el formato en sí.
+  @IsOptional()
+  @EmptyToUndefined()
+  @Trim()
   @IsString()
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Matches(E164_RE, { message: 'phone no tiene un formato válido' })
+  @IsE164Phone()
+  @MaxLength(20)
+  phone?: string;
+}
+
+/** Quien reserva en la web: su teléfono es la única forma de ubicarlo. */
+export class GuestContactDto extends OmitType(AppointmentGuestDto, [
+  'phone',
+] as const) {
+  @IsString()
+  @Trim()
   @Matches(E164_RE, { message: 'phone no tiene un formato válido' })
   @IsE164Phone()
   @MaxLength(20)
   phone!: string;
-}
 
-export class GuestContactDto extends AppointmentGuestDto {
   // Tres campos atómicos, espejo de CreatePatientDto (CLI-43) — antes era un
   // solo fullName que el backend partía a ciegas al confirmar el pago.
   @IsOptional()
