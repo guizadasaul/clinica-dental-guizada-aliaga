@@ -73,6 +73,7 @@ describe('Recorridos de cuentas (e2e) — CLI-245', () => {
   async function enterPortal(authUserId: string, inviteToken?: string) {
     const token = `token-${authUserId}`;
     verifier.register(token, authUserId);
+    admin.signedIn.add(authUserId);
     await request(server())
       .post('/auth/sync')
       .set('Authorization', `Bearer ${token}`)
@@ -205,5 +206,44 @@ describe('Recorridos de cuentas (e2e) — CLI-245', () => {
     expect(new URL(recovery.actionUrl).pathname).toBe('/auth/reset-password');
     expect(queryParam(recovery.actionUrl, 'type')).toBe('recovery');
     expect(queryParam(recovery.actionUrl, 'token_hash')).toBeTruthy();
+  });
+
+  it('correo mal escrito: la clínica le manda el registro de nuevo y entra con el corregido', async () => {
+    const fx = await invitedPatient('Corrige', '+59170000346');
+    const as = (path: string) =>
+      request(server())
+        .post(`/patients/${fx.patientId}/${path}`)
+        .set('Authorization', `Bearer ${doctorToken}`);
+    await request(server())
+      .post('/auth/register/email')
+      .send({
+        email: 'mal@e2e-cli245.test',
+        password: 'clave-original',
+        inviteToken: fx.inviteToken,
+      })
+      .expect(201);
+
+    // Todavía no entró: una contraseña nueva no le serviría de nada.
+    await as('password-reset-links').expect(409);
+    const link = await as('invites').send({ channel: 'whatsapp' }).expect(201);
+    const text = new URL(
+      (link.body as { whatsappUrl: string }).whatsappUrl,
+    ).searchParams.get('text')!;
+    const inviteToken = /\/(?:invitacion|registro)\/(\S+)/.exec(text)![1];
+    await request(server())
+      .post('/auth/register/email')
+      .send({
+        email: 'bien@e2e-cli245.test',
+        password: 'clave-original',
+        inviteToken,
+      })
+      .expect(201);
+    const [authUserId] = [...admin.emailUsers.keys()];
+    admin.confirmEmail(authUserId);
+
+    expect(await enterPortal(authUserId)).toBe(fx.patientId);
+    // Ya entró: ahora es al revés.
+    await as('invites').send({ channel: 'whatsapp' }).expect(409);
+    await as('password-reset-links').expect(201);
   });
 });

@@ -12,9 +12,9 @@ import { FakeSupabaseAdmin } from './support/fake-supabase-admin';
 
 /**
  * Alta por teléfono de punta a punta (CLI-241): invitación → POST
- * /auth/register/phone → login (simulado) → POST /auth/sync con el token →
- * la ficha queda vinculada y GET /patients/me la devuelve. Sin Supabase: el
- * Admin API y la verificación del JWT son fakes.
+ * /auth/register/phone (la ficha queda unida en el acto) → login (simulado) →
+ * POST /auth/sync → GET /patients/me la devuelve. Sin Supabase: el Admin API y
+ * la verificación del JWT son fakes.
  */
 
 const TAG = 'E2E-CLI241';
@@ -59,17 +59,22 @@ describe('Alta por teléfono (e2e) — CLI-241', () => {
         last_name_paternal: 'Prueba',
       },
     });
+    const inviteToken = await invite(user.id, patient.id);
+    return { userId: user.id, patientId: patient.id, inviteToken };
+  }
+
+  async function invite(userId: string, patientId?: string): Promise<string> {
     const inviteToken = randomBytes(32).toString('base64url');
     await prisma.patient_invites.create({
       data: {
-        user_id: user.id,
-        patient_id: patient.id,
+        user_id: userId,
+        patient_id: patientId ?? null,
         token_hash: createHash('sha256').update(inviteToken).digest('hex'),
         channel: 'whatsapp',
         expires_at: new Date(Date.now() + 5 * 60_000),
       },
     });
-    return { userId: user.id, patientId: patient.id, inviteToken };
+    return inviteToken;
   }
 
   function register(phone: string, inviteToken: string) {
@@ -117,10 +122,17 @@ describe('Alta por teléfono (e2e) — CLI-241', () => {
     await app.close();
   });
 
-  it('un teléfono boliviano: se crea la cuenta, el sync vincula la ficha y el paciente la ve', async () => {
+  it('un teléfono boliviano: se crea la cuenta ya unida a la ficha y el paciente la ve', async () => {
     const fx = await patientWithInvite('Bolivia', '+59170000241');
 
     await register('+59170000241', fx.inviteToken).expect(201);
+    // Unida antes de entrar: si la persona cierra la página acá, no se pierde.
+    await expect(
+      prisma.users.findUniqueOrThrow({ where: { id: fx.userId } }),
+    ).resolves.toMatchObject({
+      auth_user_id: [...admin.phoneUsers.keys()][0],
+      phone: '+59170000241',
+    });
     const { authUserId, token, sync } = await loginAndSync(
       '+59170000241',
       fx.inviteToken,
@@ -170,10 +182,45 @@ describe('Alta por teléfono (e2e) — CLI-241', () => {
     expect(admin.phoneUsers.size).toBe(0);
   });
 
-  it('un teléfono que ya tiene cuenta da 409 (el frontend intenta entrar con esa contraseña)', async () => {
+  it('si nunca llegó a entrar, el link nuevo la registra otra vez; el usado ya no sirve', async () => {
     const fx = await patientWithInvite('Repetido', null);
+    await register('+59170000611', fx.inviteToken).expect(201);
+    const [first] = [...admin.phoneUsers.keys()];
 
-    await register('+59170000244', fx.inviteToken).expect(201);
-    await register('+59170000244', fx.inviteToken).expect(409);
+    await register('+59170000611', fx.inviteToken).expect(403);
+    const again = await invite(fx.userId);
+    await register('+59170000611', again).expect(201);
+
+    const [second] = [...admin.phoneUsers.keys()];
+    expect(second).not.toBe(first);
+    expect(admin.deletedUsers).toEqual([first]);
+    await expect(
+      prisma.users.findUniqueOrThrow({ where: { id: fx.userId } }),
+    ).resolves.toMatchObject({ auth_user_id: second });
+  });
+
+  it('si ya entró con su cuenta, un link nuevo no se la quita', async () => {
+    const fx = await patientWithInvite('Adentro', null);
+    await register('+59170000612', fx.inviteToken).expect(201);
+    const [authUserId] = [...admin.phoneUsers.keys()];
+    admin.signedIn.add(authUserId);
+
+    const again = await invite(fx.userId);
+    const res = await register('+59170000612', again).expect(409);
+
+    expect((res.body as { message: string }).message).toContain(
+      'Ya creaste tu cuenta',
+    );
+    expect([...admin.phoneUsers.keys()]).toEqual([authUserId]);
+  });
+
+  it('una cuenta suelta con ese número (un alta cortada a la mitad) ya no lo bloquea', async () => {
+    const fx = await patientWithInvite('Suelta', '+59170000613');
+    const { authUserId } = await admin.createPhoneUser('+59170000613', 'otra');
+
+    await register('+59170000613', fx.inviteToken).expect(201);
+
+    expect(admin.deletedUsers).toEqual([authUserId]);
+    expect([...admin.phoneUsers.values()]).toEqual(['+59170000613']);
   });
 });

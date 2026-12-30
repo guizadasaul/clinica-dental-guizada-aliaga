@@ -69,6 +69,12 @@ export class PasswordResetService {
         'El paciente todavía no tiene una cuenta. Mándale el registro.',
       );
     }
+    // Con el correo sin confirmar, una contraseña nueva tampoco lo deja entrar.
+    if ((await this.supabaseAdmin.hasSignedIn(account.authUserId)) === false) {
+      throw new ConflictException(
+        'El paciente todavía no terminó su registro. Mándaselo de nuevo.',
+      );
+    }
     if (!account.phone) {
       throw new ConflictException(
         'El paciente no tiene un teléfono cargado todavía',

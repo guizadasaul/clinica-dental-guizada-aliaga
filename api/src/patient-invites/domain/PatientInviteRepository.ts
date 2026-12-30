@@ -9,20 +9,20 @@ export interface CreateInviteData {
   expiresAt: Date;
 }
 
-export interface RedeemedInvite {
-  userId: string;
-  patientId: string | null;
-}
-
 export interface InviteTokenStatus {
+  /** Sin usar y sin vencer. */
   valid: boolean;
   kind: InviteEmailKind;
+  userId: string;
+  /** La cuenta que ya está unida a su ficha, si hay: puede que nunca haya entrado. */
+  authUserId: string | null;
   /** Teléfono de la ficha del invitado (users.phone), el oficial. Nunca sale completo por el endpoint público. */
   phone: string | null;
 }
 
 export interface PatientContactInfo {
   userId: string;
+  authUserId: string | null;
   fullName: string;
   phone: string | null;
   email: string | null;
@@ -33,23 +33,11 @@ export interface IPatientInviteRepository {
 
   /**
    * Marca como usados todos los invites pendientes (`used_at IS NULL`) de un
-   * user, sin importar el canal. Se llama antes de crear un invite nuevo
-   * para que un link viejo (mandado por error, a la casilla equivocada, o
-   * simplemente reemplazado) deje de servir de inmediato en vez de quedar
-   * válido en paralelo hasta que venza o alguien lo use.
+   * user, sin importar el canal: al terminar su registro, y antes de crear un
+   * invite nuevo, para que un link viejo (mandado por error, a la casilla
+   * equivocada, o simplemente reemplazado) deje de servir de inmediato.
    */
   invalidatePendingForUser(userId: string, now: Date): Promise<void>;
-
-  /**
-   * Atómico: UPDATE condicional (WHERE token_hash AND used_at IS NULL AND
-   * expires_at > now) — mismo patrón que linkAuthIdentity/confirmPaidBooking.
-   * Si matchea, además marca TODOS los invites pendientes de ese user_id
-   * como usados (no solo el que matcheó). null si no había nada válido.
-   */
-  redeemByTokenHash(
-    tokenHash: string,
-    now: Date,
-  ): Promise<RedeemedInvite | null>;
 
   /** Lee patients+users directo (no depende de PatientsModule). null si el patient no existe. */
   findPatientContactInfo(patientId: string): Promise<PatientContactInfo | null>;

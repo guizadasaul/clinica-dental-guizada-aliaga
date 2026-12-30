@@ -11,15 +11,13 @@ import {
   formatInviteTtl,
 } from '../domain/PatientInvite.js';
 import { PatientInviteRepository } from '../domain/PatientInviteRepository.js';
-import type {
-  IPatientInviteRepository,
-  RedeemedInvite,
-} from '../domain/PatientInviteRepository.js';
+import type { IPatientInviteRepository } from '../domain/PatientInviteRepository.js';
 import { EmailSender } from '../domain/EmailSender.js';
 import type {
   EmailSender as IEmailSender,
   InviteEmailKind,
 } from '../domain/EmailSender.js';
+import { SupabaseAdminService } from '../../auth/infrastructure/SupabaseAdminService.js';
 import { buildWhatsappUrl, phoneLastDigits } from '../../shared/phone.util.js';
 
 export interface CreateInviteResult {
@@ -38,11 +36,21 @@ export interface InviteStatus {
   phoneHint?: string;
 }
 
-/** Para validar un registro por teléfono (uso interno, nunca sale por HTTP). */
-export interface InviteRegistrationTarget {
-  valid: boolean;
+/** De quién es un link de registro vigente (uso interno, nunca sale por HTTP). */
+export interface InviteTarget {
+  userId: string;
+  /** La cuenta que ya está unida a su ficha, si hay: puede que nunca haya entrado. */
+  authUserId: string | null;
   /** Teléfono de la ficha: si está, es el único con el que se puede registrar. */
   phone: string | null;
+}
+
+/** A quién se le manda el link. */
+export interface InviteContact {
+  authUserId: string | null;
+  fullName: string;
+  phone: string | null;
+  email: string | null;
 }
 
 function hashToken(rawToken: string): string {
@@ -90,6 +98,7 @@ export class PatientInvitesService {
     @Inject(PatientInviteRepository)
     private readonly inviteRepo: IPatientInviteRepository,
     @Inject(EmailSender) private readonly emailSender: IEmailSender,
+    private readonly supabase: SupabaseAdminService,
   ) {}
 
   async createInvite(
@@ -116,7 +125,7 @@ export class PatientInvitesService {
   createInviteForUser(
     userId: string,
     channel: string,
-    contact: { fullName: string; phone: string | null; email: string | null },
+    contact: InviteContact,
     kind: InviteEmailKind,
   ): Promise<CreateInviteResult> {
     return this.buildAndSendInvite({
@@ -132,7 +141,7 @@ export class PatientInvitesService {
     userId: string;
     patientId: string | null;
     channel: string;
-    contact: { fullName: string; phone: string | null; email: string | null };
+    contact: InviteContact;
     kind: InviteEmailKind;
   }): Promise<CreateInviteResult> {
     const { userId, patientId, channel, contact, kind } = params;
@@ -145,6 +154,15 @@ export class PatientInvitesService {
     if (channel === InviteChannel.WHATSAPP && !contact.phone) {
       throw new ConflictException(
         `${subject} no tiene un teléfono cargado todavía`,
+      );
+    }
+    // Quien nunca llegó a entrar (el correo mal escrito, sin confirmar) puede
+    // registrarse de nuevo: esa cuenta se reemplaza.
+    if (await this.hasEntered(contact.authUserId)) {
+      throw new ConflictException(
+        kind === 'doctor'
+          ? 'El doctor ya tiene su cuenta y entró con ella. Si olvidó su contraseña, puede recuperarla en «Iniciar sesión».'
+          : 'El paciente ya tiene su cuenta y entró con ella. Mándale el link para una contraseña nueva.',
       );
     }
 
@@ -184,8 +202,16 @@ export class PatientInvitesService {
     return { whatsappUrl: buildWhatsappUrl(contact.phone!, message) };
   }
 
-  redeem(rawToken: string): Promise<RedeemedInvite | null> {
-    return this.inviteRepo.redeemByTokenHash(hashToken(rawToken), new Date());
+  /** Terminó su registro: ningún link de registro suyo sirve más. */
+  close(userId: string): Promise<void> {
+    return this.inviteRepo.invalidatePendingForUser(userId, new Date());
+  }
+
+  private async hasEntered(authUserId: string | null): Promise<boolean> {
+    return (
+      authUserId !== null &&
+      (await this.supabase.hasSignedIn(authUserId)) === true
+    );
   }
 
   async checkStatus(rawToken: string): Promise<InviteStatus> {
@@ -197,21 +223,26 @@ export class PatientInvitesService {
     if (!status) {
       return { valid: false };
     }
+    // Quien se registró con su correo ya usó el link apenas entra a su cuenta.
+    const valid = status.valid && !(await this.hasEntered(status.authUserId));
     return {
-      valid: status.valid,
+      valid,
       kind: status.kind,
-      ...(status.valid &&
+      ...(valid &&
         status.phone && { phoneHint: phoneLastDigits(status.phone) }),
     };
   }
 
-  async registrationTarget(
-    rawToken: string,
-  ): Promise<InviteRegistrationTarget> {
+  /** null si el link no existe, venció o ya se usó. */
+  async registrationTarget(rawToken: string): Promise<InviteTarget | null> {
     const status = await this.inviteRepo.findTokenStatus(
       hashToken(rawToken),
       new Date(),
     );
-    return { valid: status?.valid ?? false, phone: status?.phone ?? null };
+    if (!status?.valid) {
+      return null;
+    }
+    const { userId, authUserId, phone } = status;
+    return { userId, authUserId, phone };
   }
 }

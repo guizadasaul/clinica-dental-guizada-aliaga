@@ -10,6 +10,7 @@ import {
   createClient,
   type AuthError,
   type SupabaseClient,
+  type User,
 } from '@supabase/supabase-js';
 import {
   PhoneLoginError,
@@ -28,6 +29,16 @@ function isPhoneInUse(error: AuthError): boolean {
     (error.status === 500 && error.message === 'Error updating user')
   );
 }
+
+/** Contraseña filtrada o demasiado simple: lo decide la configuración de Supabase. */
+function weakPassword(): BadRequestException {
+  return new BadRequestException(
+    'Esa contraseña es muy fácil de adivinar. Elige otra.',
+  );
+}
+
+/** Tamaño de página de la lista de cuentas (el máximo que da Supabase). */
+const USERS_PAGE = 1000;
 
 /**
  * Un número que no puede existir (el código de país 999 no está asignado),
@@ -129,6 +140,59 @@ export class SupabaseAdminService {
     return data?.user ? !!data.user.email : null;
   }
 
+  /**
+   * ¿Entró alguna vez? false también si la cuenta ya no existe; null si no se
+   * pudo averiguar. Confirmar el correo cuenta como entrar: deja la sesión
+   * iniciada.
+   */
+  async hasSignedIn(authUserId: string): Promise<boolean | null> {
+    if (!this.client) return null;
+    const { data, error } =
+      await this.client.auth.admin.getUserById(authUserId);
+    if (error) {
+      return error.status === 404 ? false : null;
+    }
+    return !!data.user.last_sign_in_at;
+  }
+
+  /**
+   * La cuenta que tiene ese correo o ese teléfono. La Admin API no busca por
+   * credencial, así que se recorre la lista: se usa solo cuando un alta choca
+   * con una cuenta que ya existe. null si no está o no se pudo leer.
+   */
+  async findLogin(
+    credential: { email: string } | { phone: string },
+  ): Promise<SupabaseLogin | null> {
+    const client = this.requireClient(
+      'El registro no está configurado todavía',
+    );
+    const matches =
+      'email' in credential
+        ? (user: User) => user.email === credential.email.toLowerCase()
+        : // Supabase guarda el teléfono sin el "+".
+          (user: User) => user.phone === credential.phone.replace(/\D/g, '');
+    for (let page = 1; ; page += 1) {
+      const { data, error } = await client.auth.admin.listUsers({
+        page,
+        perPage: USERS_PAGE,
+      });
+      if (error) {
+        this.logger.error('No se pudo leer la lista de cuentas', error);
+        return null;
+      }
+      const user = data.users.find(matches);
+      if (user) {
+        const providers = user.app_metadata.providers;
+        return {
+          authUserId: user.id,
+          hasSignedIn: !!user.last_sign_in_at,
+          usesGoogle: providers?.includes('google') ?? false,
+        };
+      }
+      if (data.users.length < USERS_PAGE) return null;
+    }
+  }
+
   async createPhoneUser(
     phoneE164: string,
     password: string,
@@ -147,6 +211,7 @@ export class SupabaseAdminService {
       if (error.code === 'phone_exists') {
         throw new ConflictException('Ese teléfono ya está registrado');
       }
+      if (error.code === 'weak_password') throw weakPassword();
       this.logger.error(
         `No se pudo crear el usuario por teléfono en Supabase Auth (phone=${phoneE164})`,
         error,
@@ -157,21 +222,22 @@ export class SupabaseAdminService {
   }
 
   /**
-   * Cuenta nueva por correo + contraseña, sin confirmar (CLI-242). Usa
-   * generateLink en vez de signUp para que Supabase NO mande su correo (su
-   * SMTP no estaba funcionando, verificado en vivo) y para obtener el token
-   * del link de confirmación, que manda el backend por Resend. Si el correo
-   * ya existe sin confirmar, Supabase devuelve esa misma cuenta con un token
-   * nuevo; si ya está confirmado, 409.
+   * Cuenta nueva por correo + contraseña, sin confirmar (CLI-242), con el
+   * token de su link de confirmación, que manda el backend por Resend. 409 si
+   * ese correo ya tiene una cuenta, confirmada o no.
+   *
+   * Primero createUser y después el link, en ese orden: pedir solo el link con
+   * la contraseña devuelve una cuenta que ya existía sin confirmar **sin
+   * cambiarle la contraseña** (verificado contra el proyecto real).
    */
   async createEmailUser(email: string, password: string): Promise<EmailSignup> {
     const client = this.requireClient(
       'El registro por correo no está configurado todavía',
     );
-    const { data, error } = await client.auth.admin.generateLink({
-      type: 'signup',
+    const { data, error } = await client.auth.admin.createUser({
       email,
       password,
+      email_confirm: false,
     });
     if (error) {
       if (error.code === 'email_exists') {
@@ -179,16 +245,39 @@ export class SupabaseAdminService {
           'Ese correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.',
         );
       }
+      if (error.code === 'weak_password') throw weakPassword();
       this.logger.error(
         'No se pudo crear el usuario por correo en Supabase Auth',
         error,
       );
       throw new ServiceUnavailableException('No se pudo crear la cuenta');
     }
-    return {
-      authUserId: data.user.id,
-      hashedToken: data.properties.hashed_token,
-    };
+    const authUserId = data.user.id;
+    const hashedToken = await this.signupToken(client, email);
+    if (!hashedToken) {
+      await this.deleteUser(authUserId);
+      throw new ServiceUnavailableException('No se pudo crear la cuenta');
+    }
+    return { authUserId, hashedToken };
+  }
+
+  /** Token para confirmar el correo de una cuenta sin confirmar; null si Supabase falla. */
+  private async signupToken(
+    client: SupabaseClient,
+    email: string,
+  ): Promise<string | null> {
+    // GoTrue acepta un link de signup sin contraseña para una cuenta que ya
+    // existe sin confirmar (verificado contra el proyecto real); los tipos
+    // del SDK la piden igual.
+    const { data, error } = await client.auth.admin.generateLink({
+      type: 'signup',
+      email,
+    } as Parameters<typeof client.auth.admin.generateLink>[0]);
+    if (error) {
+      this.logger.error('No se pudo generar el link de confirmación', error);
+      return null;
+    }
+    return data.properties.hashed_token;
   }
 
   /**
@@ -206,21 +295,11 @@ export class SupabaseAdminService {
     if (findError || !email || found.user.email_confirmed_at) {
       return null;
     }
-    // GoTrue acepta un link de signup sin contraseña para una cuenta que ya
-    // existe sin confirmar (verificado contra el proyecto real); los tipos
-    // del SDK la piden igual.
-    const { data, error } = await client.auth.admin.generateLink({
-      type: 'signup',
-      email,
-    } as Parameters<typeof client.auth.admin.generateLink>[0]);
-    if (error) {
-      this.logger.error(
-        `No se pudo generar el reenvío de confirmación (uid=${authUserId})`,
-        error,
-      );
+    const hashedToken = await this.signupToken(client, email);
+    if (!hashedToken) {
       throw new ServiceUnavailableException('No se pudo reenviar el correo');
     }
-    return { email, hashedToken: data.properties.hashed_token };
+    return { email, hashedToken };
   }
 
   /**
@@ -260,11 +339,7 @@ export class SupabaseAdminService {
       password,
     });
     if (!error) return;
-    if (error.code === 'weak_password') {
-      throw new BadRequestException(
-        'Esa contraseña es muy fácil de adivinar. Elige otra.',
-      );
-    }
+    if (error.code === 'weak_password') throw weakPassword();
     this.logger.error(
       `No se pudo cambiar la contraseña (uid=${authUserId})`,
       error,
@@ -272,13 +347,13 @@ export class SupabaseAdminService {
     throw new ServiceUnavailableException('No se pudo cambiar la contraseña');
   }
 
-  /** Deshace una cuenta recién creada si no se pudo vincular (CLI-242). Nunca lanza. */
+  /** Borra una cuenta recién creada que no se pudo unir, o una que nadie usa. Nunca lanza. */
   async deleteUser(authUserId: string): Promise<void> {
     if (!this.client) return;
     const { error } = await this.client.auth.admin.deleteUser(authUserId);
     if (error) {
       this.logger.error(
-        `No se pudo borrar la cuenta recién creada (uid=${authUserId})`,
+        `No se pudo borrar la cuenta (uid=${authUserId})`,
         error,
       );
     }
@@ -290,6 +365,12 @@ export class SupabaseAdminService {
     }
     return this.client;
   }
+}
+
+export interface SupabaseLogin {
+  authUserId: string;
+  hasSignedIn: boolean;
+  usesGoogle: boolean;
 }
 
 export interface EmailSignup {

@@ -3,12 +3,12 @@ import { Test } from '@nestjs/testing';
 import { PatientInvitesService } from './patient-invites.service';
 import { PatientInviteRepository } from '../domain/PatientInviteRepository';
 import { EmailSender } from '../domain/EmailSender';
+import { SupabaseAdminService } from '../../auth/infrastructure/SupabaseAdminService';
 import { INVITE_TTL_MINUTES, formatInviteTtl } from '../domain/PatientInvite';
 
 const mockInviteRepo = {
   create: jest.fn(),
   invalidatePendingForUser: jest.fn(),
-  redeemByTokenHash: jest.fn(),
   findPatientContactInfo: jest.fn(),
   findTokenStatus: jest.fn(),
 };
@@ -17,8 +17,11 @@ const mockEmailSender = {
   sendInviteEmail: jest.fn(),
 };
 
+const mockSupabase = { hasSignedIn: jest.fn() };
+
 const CONTACT_WITH_BOTH = {
   userId: 'user-1',
+  authUserId: null,
   fullName: 'Juana Perez',
   phone: '70011122',
   email: 'juana@example.com',
@@ -34,6 +37,7 @@ describe('PatientInvitesService', () => {
         PatientInvitesService,
         { provide: PatientInviteRepository, useValue: mockInviteRepo },
         { provide: EmailSender, useValue: mockEmailSender },
+        { provide: SupabaseAdminService, useValue: mockSupabase },
       ],
     }).compile();
     service = module.get(PatientInvitesService);
@@ -133,6 +137,42 @@ describe('PatientInvitesService', () => {
       expect(result.whatsappUrl).toContain('https://wa.me/59170011122?text=');
     });
 
+    describe('la ficha ya tiene una cuenta', () => {
+      beforeEach(() => {
+        mockInviteRepo.findPatientContactInfo.mockResolvedValue({
+          ...CONTACT_WITH_BOTH,
+          authUserId: 'auth-1',
+        });
+        mockInviteRepo.create.mockResolvedValue({});
+      });
+
+      // Escribió mal su correo: nunca le llegó la confirmación.
+      it('si nunca entró, se le puede mandar el registro de nuevo', async () => {
+        mockSupabase.hasSignedIn.mockResolvedValue(false);
+
+        await service.createInvite('patient-1', 'whatsapp');
+
+        expect(mockInviteRepo.create).toHaveBeenCalled();
+      });
+
+      it('si ya entró, 409: le corresponde el link de contraseña', async () => {
+        mockSupabase.hasSignedIn.mockResolvedValue(true);
+
+        await expect(
+          service.createInvite('patient-1', 'whatsapp'),
+        ).rejects.toThrow('link para una contraseña nueva');
+        expect(mockInviteRepo.create).not.toHaveBeenCalled();
+      });
+
+      it('si no se pudo averiguar, no lo impide', async () => {
+        mockSupabase.hasSignedIn.mockResolvedValue(null);
+
+        await service.createInvite('patient-1', 'whatsapp');
+
+        expect(mockInviteRepo.create).toHaveBeenCalled();
+      });
+    });
+
     it('invalidates any pending invite for the user before creating the new one', async () => {
       mockInviteRepo.findPatientContactInfo.mockResolvedValue(
         CONTACT_WITH_BOTH,
@@ -192,6 +232,7 @@ describe('PatientInvitesService', () => {
 
   describe('createInviteForUser', () => {
     const DOCTOR_CONTACT = {
+      authUserId: null,
       fullName: 'Dr. Juan Gomez',
       phone: null,
       email: 'juan.gomez@example.com',
@@ -273,6 +314,19 @@ describe('PatientInvitesService', () => {
       expect(text).not.toMatch(/[\u0800-\uFFFF]/);
     });
 
+    it('un doctor que ya entró: 409', async () => {
+      mockSupabase.hasSignedIn.mockResolvedValue(true);
+
+      await expect(
+        service.createInviteForUser(
+          'user-doctor-1',
+          'email',
+          { ...DOCTOR_CONTACT, authUserId: 'auth-1' },
+          'doctor',
+        ),
+      ).rejects.toThrow('El doctor ya tiene su cuenta');
+    });
+
     it('throws ConflictException when the requested channel has no contact info', async () => {
       await expect(
         service.createInviteForUser(
@@ -302,29 +356,13 @@ describe('PatientInvitesService', () => {
     });
   });
 
-  describe('redeem', () => {
-    it('hashes the raw token before delegating to the repository', async () => {
-      mockInviteRepo.redeemByTokenHash.mockResolvedValue({
-        userId: 'u1',
-        patientId: 'p1',
-      });
+  it('close deja sin efecto todos los links de registro de esa persona', async () => {
+    await service.close('user-1');
 
-      const result = await service.redeem('raw-token-value');
-
-      const [hashArg] = mockInviteRepo.redeemByTokenHash.mock.calls[0] as [
-        string,
-        Date,
-      ];
-      expect(hashArg).toMatch(/^[0-9a-f]{64}$/);
-      expect(hashArg).not.toBe('raw-token-value');
-      expect(result).toEqual({ userId: 'u1', patientId: 'p1' });
-    });
-
-    it('returns null for an invalid/expired/already-used token', async () => {
-      mockInviteRepo.redeemByTokenHash.mockResolvedValue(null);
-
-      expect(await service.redeem('bad-token')).toBeNull();
-    });
+    expect(mockInviteRepo.invalidatePendingForUser).toHaveBeenCalledWith(
+      'user-1',
+      expect.any(Date),
+    );
   });
 
   describe('checkStatus', () => {
@@ -332,6 +370,7 @@ describe('PatientInvitesService', () => {
       mockInviteRepo.findTokenStatus.mockResolvedValue({
         valid: true,
         kind: 'doctor',
+        authUserId: null,
       });
 
       const result = await service.checkStatus('some-token');
@@ -342,7 +381,23 @@ describe('PatientInvitesService', () => {
       ][];
       expect(hashArg).toMatch(/^[0-9a-f]{64}$/); // sha256 hex, nunca el token crudo
       expect(hashArg).not.toBe('some-token');
-      expect(mockInviteRepo.redeemByTokenHash).not.toHaveBeenCalled();
+      expect(mockInviteRepo.invalidatePendingForUser).not.toHaveBeenCalled();
+    });
+
+    it('un link vigente deja de servir apenas la persona entra a su cuenta', async () => {
+      mockInviteRepo.findTokenStatus.mockResolvedValue({
+        valid: true,
+        kind: 'patient',
+        userId: 'user-1',
+        authUserId: 'auth-1',
+        phone: '+59175550198',
+      });
+      mockSupabase.hasSignedIn.mockResolvedValue(true);
+
+      expect(await service.checkStatus('tok')).toEqual({
+        valid: false,
+        kind: 'patient',
+      });
     });
 
     it('keeps the kind of an expired or used token, so the landing can say who to ask for a new link', async () => {
@@ -368,6 +423,7 @@ describe('PatientInvitesService', () => {
       mockInviteRepo.findTokenStatus.mockResolvedValue({
         valid: true,
         kind: 'patient',
+        authUserId: null,
         phone: '+59175550198',
       });
 
@@ -393,26 +449,31 @@ describe('PatientInvitesService', () => {
   });
 
   describe('registrationTarget', () => {
-    it('returns validity and the full ficha phone (internal use only)', async () => {
+    it('dice de quién es un link vigente (uso interno)', async () => {
       mockInviteRepo.findTokenStatus.mockResolvedValue({
         valid: true,
         kind: 'patient',
+        userId: 'user-1',
+        authUserId: null,
         phone: '+59175550198',
       });
 
       expect(await service.registrationTarget('tok')).toEqual({
-        valid: true,
+        userId: 'user-1',
+        authUserId: null,
         phone: '+59175550198',
       });
     });
 
-    it('treats an unknown token as invalid with no phone', async () => {
-      mockInviteRepo.findTokenStatus.mockResolvedValue(null);
+    it('null si no existe, venció o ya se usó', async () => {
+      mockInviteRepo.findTokenStatus.mockResolvedValueOnce(null);
+      expect(await service.registrationTarget('unknown')).toBeNull();
 
-      expect(await service.registrationTarget('unknown')).toEqual({
+      mockInviteRepo.findTokenStatus.mockResolvedValueOnce({
         valid: false,
-        phone: null,
+        userId: 'user-1',
       });
+      expect(await service.registrationTarget('old')).toBeNull();
     });
   });
 });
