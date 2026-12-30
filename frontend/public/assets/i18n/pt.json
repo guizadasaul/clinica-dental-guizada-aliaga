@@ -328,7 +328,9 @@
       "forgotPassword": "Esqueceu sua senha?",
       "submit": "Entrar",
       "submitting": "Entrando...",
-      "orContinueWith": "ou continuar com",
+      "orWithEmail": "ou com seu e-mail ou telefone",
+      "resendConfirmation": "Enviar o e-mail novamente",
+      "resendSent": "Enviamos o e-mail novamente. Abra-o e toque no link para ativar sua conta.",
       "googleButton": "Continuar com o Google",
       "googleButtonLoading": "Conectando...",
       "backToHome": "Voltar ao início",
@@ -337,7 +339,8 @@
         "required": "E-mail/telefone e senha são obrigatórios.",
         "invalidIdentifier": "Informe um e-mail ou telefone válido.",
         "generic": "Não foi possível entrar.",
-        "googleFailed": "Não foi possível entrar com o Google. Tente novamente."
+        "googleFailed": "Não foi possível entrar com o Google. Tente novamente.",
+        "resendFailed": "Não foi possível enviar. Tente novamente em alguns minutos."
       }
     }
   },

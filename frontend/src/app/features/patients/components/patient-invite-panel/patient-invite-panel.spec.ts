@@ -211,6 +211,23 @@ describe('PatientInvitePanelComponent', () => {
       open.mockRestore();
     });
 
+    it.each(['Enviar por email', 'Enviar por WhatsApp'])(
+      '%s: si ya entró a su cuenta, dice qué corresponde mandarle',
+      async (label) => {
+        const { fixture, root, invites, emitted } = setup();
+        const message = 'El paciente ya tiene su cuenta y entró con ella. Mándale el link para una contraseña nueva.';
+        invites.createInvite.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 409, error: { message } })),
+        );
+
+        button(root, label).click();
+        await settle(fixture);
+
+        expect(root.textContent).toContain(message);
+        expect(emitted.sent).toEqual([]);
+      },
+    );
+
     it('por WhatsApp sin link no abre nada pero igual cierra el flujo', async () => {
       const { fixture, root, emitted } = setup();
       const open = vi.spyOn(window, 'open').mockReturnValue(null);

@@ -9,7 +9,7 @@ function createAuthServiceStub(overrides: Record<string, unknown> = {}) {
     hasRecoverySession: vi.fn().mockResolvedValue(true),
     verifyRecoveryLink: vi.fn().mockResolvedValue(undefined),
     updatePassword: vi.fn().mockResolvedValue(undefined),
-    logout: vi.fn().mockResolvedValue(undefined),
+    logoutEverywhere: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -116,7 +116,7 @@ describe('ResetPasswordComponent', () => {
     await settle(fixture);
 
     expect(authService.updatePassword).toHaveBeenCalledWith('contraseñaValida1');
-    expect(authService.logout).toHaveBeenCalled();
+    expect(authService.logoutEverywhere).toHaveBeenCalled();
     expect(navigateSpy).toHaveBeenCalledWith(['/auth/login'], {
       queryParams: { reset: 'success' },
     });

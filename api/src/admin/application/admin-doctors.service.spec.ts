@@ -256,6 +256,7 @@ describe('AdminDoctorsService', () => {
         'doctor-1',
         'whatsapp',
         {
+          authUserId: 'auth-1',
           fullName: 'Juan Perez',
           phone: '+59170011122',
           email: 'juan@example.com',
@@ -272,20 +273,6 @@ describe('AdminDoctorsService', () => {
 
       await expect(service.inviteDoctor('missing', 'email')).rejects.toThrow(
         NotFoundException,
-      );
-      expect(
-        mockPatientInvitesService.createInviteForUser,
-      ).not.toHaveBeenCalled();
-    });
-
-    it('throws ConflictException when the doctor already redeemed an invitation (already registered)', async () => {
-      mockAdminDoctorRepo.findById.mockResolvedValue({
-        ...DOCTOR,
-        registrationStatus: 'active',
-      });
-
-      await expect(service.inviteDoctor('doctor-1', 'email')).rejects.toThrow(
-        ConflictException,
       );
       expect(
         mockPatientInvitesService.createInviteForUser,

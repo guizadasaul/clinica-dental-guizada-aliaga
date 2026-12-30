@@ -19,6 +19,18 @@ export const routes: Routes = [
     loadChildren: () => import('./features/booking/booking.routes').then((r) => r.bookingRoutes),
   },
   {
+    path: 'registro',
+    loadChildren: () =>
+      import('./features/invitation/invitation.routes').then((r) => r.invitationRoutes),
+  },
+  {
+    // El registro de un doctor: la misma pantalla, con otra vista previa en WhatsApp.
+    path: 'equipo',
+    loadChildren: () =>
+      import('./features/invitation/invitation.routes').then((r) => r.invitationRoutes),
+  },
+  {
+    // La dirección de antes: los links que ya se mandaron siguen sirviendo.
     path: 'invitacion',
     loadChildren: () =>
       import('./features/invitation/invitation.routes').then((r) => r.invitationRoutes),
@@ -26,6 +38,7 @@ export const routes: Routes = [
   {
     // Link de contraseña nueva que manda la clínica por WhatsApp (CLI-244).
     path: 'recuperar/:token',
+    title: 'Nueva contraseña',
     loadComponent: () =>
       import('./auth/ui/new-password/new-password').then((c) => c.NewPasswordComponent),
   },

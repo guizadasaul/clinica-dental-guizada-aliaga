@@ -128,8 +128,8 @@ describe('StepPatientDataComponent', () => {
     expect(el(fixture, `${BIRTH_DATE}.step-form__input--invalid`)).toBeTruthy();
     expect(el(fixture, `${BIRTH_PLACE}.step-form__input--invalid`)).toBeTruthy();
     expect(el(fixture, `${OCCUPATION}.step-form__input--invalid`)).toBeTruthy();
-    expect(el(fixture, `${DOCUMENT_TYPE}.step-form__input--invalid`)).toBeTruthy();
-    expect(el(fixture, `${DNI}.step-form__input--invalid`)).toBeTruthy();
+    expect(el(fixture, `${DOCUMENT_TYPE}.step-form__input--invalid`)).toBeNull();
+    expect(el(fixture, `${DNI}.step-form__input--invalid`)).toBeNull();
     expect(el(fixture, `${ADDRESS}.step-form__input--invalid`)).toBeTruthy();
     expect(el(fixture, `${ZONA}.step-form__input--invalid`)).toBeTruthy();
     expect(el(fixture, `${CIUDAD}.step-form__input--invalid`)).toBeTruthy();
@@ -137,8 +137,60 @@ describe('StepPatientDataComponent', () => {
     expect(el(fixture, `${EMERGENCY_CONTACT_LAST_NAME}.step-form__input--invalid`)).toBeTruthy();
     expect(el(fixture, `${EMERGENCY_CONTACT_RELATIONSHIP}.step-form__input--invalid`)).toBeTruthy();
     expect(el(fixture, '#firstName-err')?.textContent).toContain('El nombre es obligatorio.');
-    expect(el(fixture, '#dni-err')?.textContent).toContain('El número de documento es obligatorio.');
-    expect(el(fixture, '#documentType-err')?.textContent).toContain('El tipo de documento es obligatorio.');
+  });
+
+  describe('documento, opcional pero completo', () => {
+    async function submitWithDocument(kind: string, number: string, existing?: Partial<Patient>) {
+      const fixture = setup();
+      if (existing) {
+        fixture.componentRef.setInput('existingPatient', existing as Patient);
+      }
+      await settle(fixture);
+      const emitted: Omit<CreatePatientRequest, 'userId'>[] = [];
+      fixture.componentInstance.submitStep.subscribe((value) => emitted.push(value));
+      fillRequiredFields(fixture);
+      select(el<HTMLSelectElement>(fixture, DOCUMENT_TYPE), kind);
+      await settle(fixture);
+      type(el(fixture, DNI), number);
+      submitForm(fixture);
+      await settle(fixture);
+      return { fixture, emitted };
+    }
+
+    it('sin documento se registra igual, y no manda nada', async () => {
+      const { emitted } = await submitWithDocument('', '');
+
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]).not.toHaveProperty('documentType');
+      expect(emitted[0]).not.toHaveProperty('dni');
+    });
+
+    it('con el tipo elegido pide el número', async () => {
+      const { fixture, emitted } = await submitWithDocument('ci', '');
+
+      expect(emitted).toHaveLength(0);
+      expect(el(fixture, '#dni-err')?.textContent).toContain('Falta el número de CI.');
+      expect(el(fixture, '#documentType-err')).toBeNull();
+    });
+
+    it('con el número escrito pide el tipo', async () => {
+      const { fixture, emitted } = await submitWithDocument('', '1234567');
+
+      expect(emitted).toHaveLength(0);
+      expect(el(fixture, '#documentType-err')?.textContent).toContain('Elige el tipo de documento.');
+    });
+
+    it('«Sin documento» en una ficha que lo tenía borra el número y lo quita al guardar', async () => {
+      const { fixture, emitted } = await submitWithDocument('', '', {
+        firstName: 'Maria',
+        lastNamePaternal: 'Lopez',
+        documentType: 'ci',
+        dni: '1234567',
+      });
+
+      expect(el<HTMLInputElement>(fixture, DNI).value).toBe('');
+      expect(emitted[0]).toMatchObject({ documentType: null, dni: null });
+    });
   });
 
   // Un número es de una sola persona: un niño va sin el suyo.

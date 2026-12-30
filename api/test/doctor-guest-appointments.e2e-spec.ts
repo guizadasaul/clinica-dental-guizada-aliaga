@@ -10,7 +10,7 @@ import { FakeAccessTokenVerifier } from './support/fake-access-token-verifier';
 
 /**
  * El doctor le da hora a alguien que todavía no tiene ficha, solo con su
- * nombre y su teléfono, y la cita se une a la ficha cuando la persona llega.
+ * nombre (y su teléfono, si lo dio), y la cita se une a la ficha cuando la persona llega.
  */
 
 // Datos propios: jest corre los e2e en paralelo sobre la misma base.
@@ -154,16 +154,25 @@ describe('Citas a personas sin ficha (e2e)', () => {
     await book('10:00', 'Mario').expect(201);
   });
 
-  it('no pisa otra cita, ni acepta a la persona sin teléfono', async () => {
+  it('no pisa otra cita', async () => {
     await book('09:15', 'Pedro').expect(409);
-    await http()
-      .post('/appointments/doctor')
-      .set(as('doctor'))
-      .send({
-        guest: { firstName: 'Pedro', lastNamePaternal: 'Vargas' },
-        appointmentDatetime: at('11:00'),
-      })
-      .expect(400);
+  });
+
+  it('sin teléfono también se agenda, a más de una persona', async () => {
+    const bookWithoutPhone = (hhmm: string, firstName: string) =>
+      http()
+        .post('/appointments/doctor')
+        .set(as('doctor'))
+        .send({
+          guest: { firstName, lastNamePaternal: 'Vargas' },
+          appointmentDatetime: at(hhmm),
+        });
+    const first = await bookWithoutPhone('11:00', 'Pedro').expect(201);
+    await bookWithoutPhone('12:00', 'Carla').expect(201);
+    expect(first.body).toMatchObject({
+      guestFirstName: 'Pedro',
+      guestPhone: null,
+    });
   });
 
   it('una reserva web con ese teléfono no se bloquea; dos reservas web sí', async () => {

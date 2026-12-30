@@ -23,6 +23,12 @@ export const authRoutes: Routes = [
       import('./ui/confirm-email/confirm-email').then((m) => m.ConfirmEmailComponent),
   },
   {
+    // La sesión sigue guardada, pero no hay conexión para abrirla.
+    path: 'sin-conexion',
+    loadComponent: () =>
+      import('./ui/session-hold/session-hold').then((m) => m.SessionHoldComponent),
+  },
+  {
     path: 'callback',
     loadComponent: () =>
       import('./ui/callback/callback').then((m) => m.CallbackComponent),

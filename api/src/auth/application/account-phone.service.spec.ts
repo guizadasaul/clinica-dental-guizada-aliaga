@@ -10,12 +10,15 @@ describe('AccountPhoneService', () => {
     findById: jest.fn(),
     findPhoneOwner: jest.fn(),
     findInactiveAccountsByPhone: jest.fn(),
+    findByAuthUserId: jest.fn(),
   };
   const supabase = {
     setConfirmedPhone: jest.fn(),
     createPhoneUser: jest.fn(),
     releasePhone: jest.fn(),
     hasEmailLogin: jest.fn(),
+    findLogin: jest.fn(),
+    deleteUser: jest.fn(),
   };
   const service = new AccountPhoneService(
     userRepo as unknown as UserRepository,
@@ -50,9 +53,59 @@ describe('AccountPhoneService', () => {
         .mockRejectedValueOnce(new ConflictException())
         .mockResolvedValueOnce({ authUserId: 'auth-2' });
 
-      await service.createAccount(PHONE, 'clave');
+      await expect(service.createAccount(PHONE, 'clave')).resolves.toBe(
+        'auth-2',
+      );
 
       expect(supabase.createPhoneUser).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  // El alta por teléfono de antes, cortada a la mitad: la cuenta sin ficha
+  // dejaba el número tomado para siempre.
+  describe('número retenido por una cuenta que no es de nadie', () => {
+    beforeEach(() => {
+      supabase.createPhoneUser
+        .mockRejectedValueOnce(new ConflictException())
+        .mockResolvedValueOnce({ authUserId: 'auth-2' });
+      userRepo.findByAuthUserId.mockResolvedValue(null);
+    });
+
+    it('si nunca entró, la borra y crea la nueva', async () => {
+      supabase.findLogin.mockResolvedValue({
+        authUserId: 'auth-suelto',
+        hasSignedIn: false,
+      });
+
+      await expect(service.createAccount(PHONE, 'clave')).resolves.toBe(
+        'auth-2',
+      );
+      expect(supabase.deleteUser).toHaveBeenCalledWith('auth-suelto');
+    });
+
+    it('si ya entró alguna vez, no la toca', async () => {
+      supabase.findLogin.mockResolvedValue({
+        authUserId: 'auth-suelto',
+        hasSignedIn: true,
+      });
+
+      await expect(service.createAccount(PHONE, 'clave')).rejects.toThrow(
+        ConflictException,
+      );
+      expect(supabase.deleteUser).not.toHaveBeenCalled();
+    });
+
+    it('si es de alguien, tampoco', async () => {
+      supabase.findLogin.mockResolvedValue({
+        authUserId: 'auth-1',
+        hasSignedIn: false,
+      });
+      userRepo.findByAuthUserId.mockResolvedValue({ id: 'user-1' });
+
+      await expect(service.createAccount(PHONE, 'clave')).rejects.toThrow(
+        ConflictException,
+      );
+      expect(supabase.deleteUser).not.toHaveBeenCalled();
     });
   });
 

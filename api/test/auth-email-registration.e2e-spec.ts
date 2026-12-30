@@ -66,10 +66,36 @@ describe('Alta por correo (e2e) — CLI-242', () => {
     return { userId: user.id, patientId: patient.id, inviteToken };
   }
 
-  function register(email: string, inviteToken: string) {
+  function register(
+    email: string,
+    inviteToken: string,
+    password = 'una-clave-segura',
+  ) {
     return request(app.getHttpServer())
       .post('/auth/register/email')
-      .send({ email, password: 'una-clave-segura', inviteToken });
+      .send({ email, password, inviteToken });
+  }
+
+  /** ¿Sigue sirviendo el link? Lo que ve la página al abrirlo. */
+  async function linkWorks(inviteToken: string): Promise<boolean> {
+    const res = await request(app.getHttpServer())
+      .get(`/invites/${inviteToken}/status`)
+      .expect(200);
+    return (res.body as { valid: boolean }).valid;
+  }
+
+  const accountOf = async (userId: string) =>
+    (await prisma.users.findUniqueOrThrow({ where: { id: userId } }))
+      .auth_user_id;
+
+  /** Volver de Google con el link de registro. */
+  function googleSync(authUserId: string, email: string, inviteToken: string) {
+    const token = `token-${authUserId}`;
+    verifier.register(token, authUserId, { email });
+    return request(app.getHttpServer())
+      .post('/auth/sync')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ inviteToken });
   }
 
   beforeAll(async () => {
@@ -141,31 +167,129 @@ describe('Alta por correo (e2e) — CLI-242', () => {
     expect((me.body as { id: string }).id).toBe(fx.patientId);
   });
 
-  it('la invitación de 5 minutos ya no puede vencer antes de confirmar: se canjeó al registrarse', async () => {
-    const fx = await patientWithInvite('Lenta', 5 * 60_000);
+  it('el link sirve hasta que confirma: después ya no', async () => {
+    const fx = await patientWithInvite('Lenta');
 
     await register(`lenta${MAIL_DOMAIN}`, fx.inviteToken).expect(201);
+    await expect(linkWorks(fx.inviteToken)).resolves.toBe(true);
 
-    const invite = await prisma.patient_invites.findFirstOrThrow({
-      where: { patient_id: fx.patientId },
-    });
-    expect(invite.used_at).not.toBeNull();
+    admin.confirmEmail((await accountOf(fx.userId))!);
+    await expect(linkWorks(fx.inviteToken)).resolves.toBe(false);
+    await register(`lenta${MAIL_DOMAIN}`, fx.inviteToken).expect(409);
   });
 
-  it('un segundo intento antes de confirmar reenvía el correo sin volver a canjear', async () => {
+  it('si escribió mal su correo, con el mismo link lo corrige', async () => {
+    const fx = await patientWithInvite('Typo');
+    await register(`tipo${MAIL_DOMAIN}`, fx.inviteToken).expect(201);
+    const wrong = await accountOf(fx.userId);
+
+    await register(`typo${MAIL_DOMAIN}`, fx.inviteToken).expect(201);
+
+    expect(admin.deletedUsers).toEqual([wrong]);
+    await expect(
+      prisma.users.findUniqueOrThrow({ where: { id: fx.userId } }),
+    ).resolves.toMatchObject({
+      email: `typo${MAIL_DOMAIN}`,
+      auth_user_id: [...admin.emailUsers.keys()][0],
+    });
+  });
+
+  it('un segundo intento antes de confirmar manda otro correo, y queda la última contraseña', async () => {
     const fx = await patientWithInvite('Doble');
 
     await register(`doble${MAIL_DOMAIN}`, fx.inviteToken).expect(201);
-    await register(`doble${MAIL_DOMAIN}`, fx.inviteToken).expect(403);
-
-    // Con la invitación ya usada, el camino es "Reenviar el correo".
+    await register(
+      `doble${MAIL_DOMAIN}`,
+      fx.inviteToken,
+      'la-segunda-clave',
+    ).expect(201);
     await request(app.getHttpServer())
       .post('/auth/register/email/resend')
       .send({ email: `doble${MAIL_DOMAIN}` })
       .expect(204);
+
     const links = mailer.accountEmails.map((m) => m.actionUrl);
-    expect(links).toHaveLength(2);
-    expect(new Set(links).size).toBe(2);
+    expect(new Set(links).size).toBe(3);
+    expect([...admin.passwords.values()]).toEqual(['la-segunda-clave']);
+  });
+
+  // El hueco de seguridad: alguien creaba antes una cuenta sin confirmar con
+  // el correo del paciente, y al confirmar quedaba valiendo SU contraseña.
+  it('una cuenta que otro creó antes con ese correo se descarta, con su contraseña', async () => {
+    const fx = await patientWithInvite('Victima');
+    const { authUserId: intruder } = await admin.createEmailUser(
+      `victima${MAIL_DOMAIN}`,
+      'clave-del-intruso',
+    );
+
+    await register(`victima${MAIL_DOMAIN}`, fx.inviteToken).expect(201);
+
+    expect(admin.deletedUsers).toEqual([intruder]);
+    expect([...admin.passwords.values()]).toEqual(['una-clave-segura']);
+    await expect(accountOf(fx.userId)).resolves.not.toBe(intruder);
+  });
+
+  it('un correo sin confirmar de otra ficha: 409, y ninguno de los dos links se gasta', async () => {
+    const first = await patientWithInvite('Uno');
+    await register(`uno${MAIL_DOMAIN}`, first.inviteToken).expect(201);
+    const second = await patientWithInvite('Dos');
+
+    await register(`uno${MAIL_DOMAIN}`, second.inviteToken).expect(409);
+
+    expect(admin.deletedUsers).toEqual([]);
+    await expect(accountOf(second.userId)).resolves.toBeNull();
+    await expect(linkWorks(second.inviteToken)).resolves.toBe(true);
+  });
+
+  describe('Google con el link de registro', () => {
+    it('une la cuenta a la ficha y el link queda usado', async () => {
+      const fx = await patientWithInvite('Google');
+      const uid = admin.addGoogleUser(`google${MAIL_DOMAIN}`);
+
+      await googleSync(uid, `google${MAIL_DOMAIN}`, fx.inviteToken).expect(200);
+
+      await expect(accountOf(fx.userId)).resolves.toBe(uid);
+      await expect(linkWorks(fx.inviteToken)).resolves.toBe(false);
+    });
+
+    it('la mamá que abre el link de su hijo con su cuenta: 409 y el link sigue sirviendo', async () => {
+      const mom = await patientWithInvite('Mama');
+      const uid = admin.addGoogleUser(`mama${MAIL_DOMAIN}`);
+      await googleSync(uid, `mama${MAIL_DOMAIN}`, mom.inviteToken).expect(200);
+      const son = await patientWithInvite('Hijo');
+
+      const res = await googleSync(
+        uid,
+        `mama${MAIL_DOMAIN}`,
+        son.inviteToken,
+      ).expect(409);
+
+      expect((res.body as { message: string }).message).toContain(
+        'ya es de otra persona',
+      );
+      await expect(accountOf(son.userId)).resolves.toBeNull();
+      await expect(linkWorks(son.inviteToken)).resolves.toBe(true);
+    });
+
+    it('un paciente eliminado que vuelve con ficha nueva entra con la misma cuenta', async () => {
+      const old = await patientWithInvite('Vieja');
+      const uid = admin.addGoogleUser(`vuelve${MAIL_DOMAIN}`);
+      await googleSync(uid, `vuelve${MAIL_DOMAIN}`, old.inviteToken).expect(
+        200,
+      );
+      await prisma.users.update({
+        where: { id: old.userId },
+        data: { is_active: false },
+      });
+      const fresh = await patientWithInvite('Nueva');
+
+      await googleSync(uid, `vuelve${MAIL_DOMAIN}`, fresh.inviteToken).expect(
+        200,
+      );
+
+      await expect(accountOf(fresh.userId)).resolves.toBe(uid);
+      await expect(accountOf(old.userId)).resolves.toBeNull();
+    });
   });
 
   it('un correo que ya tiene una cuenta confirmada da 409 y no consume la invitación', async () => {
@@ -181,7 +305,7 @@ describe('Alta por correo (e2e) — CLI-242', () => {
     ).expect(409);
 
     expect((res.body as { message: string }).message).toContain(
-      'Inicia sesión o recupera tu contraseña',
+      'la ficha de otra persona',
     );
     const invite = await prisma.patient_invites.findFirstOrThrow({
       where: { patient_id: second.patientId },

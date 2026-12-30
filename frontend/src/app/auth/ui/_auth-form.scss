@@ -96,13 +96,11 @@
     padding: 0;
     font-family: var(--font-body);
     font-size: var(--font-size-sm);
-    color: var(--color-primary);
+    // El naranja de la marca no se lee bien como texto sobre blanco.
+    color: var(--color-text);
     cursor: pointer;
-    text-decoration: none;
-
-    &:hover:not(:disabled) {
-      text-decoration: underline;
-    }
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
 
     &:disabled {
       color: var(--color-text-muted);
@@ -152,10 +150,9 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+    width: 100%;
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: var(--font-size-sm);
 
     &::before,
     &::after {
@@ -163,50 +160,6 @@
       flex: 1;
       height: 1px;
       background: var(--color-border);
-    }
-  }
-
-  &__google-btn {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-6);
-    background: #fff;
-    color: var(--color-gray-700);
-    border: 1.5px solid var(--color-border);
-    border-radius: var(--radius-full);
-    font-family: var(--font-body);
-    font-size: var(--font-size-base);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background var(--transition-fast), box-shadow var(--transition-fast);
-
-    &__icon {
-      width: 1.25rem;
-      height: 1.25rem;
-      flex-shrink: 0;
-    }
-
-    &__spinner {
-      display: inline-block;
-      width: 1.1rem;
-      height: 1.1rem;
-      border: 2px solid var(--color-gray-300);
-      border-top-color: var(--color-primary);
-      border-radius: 50%;
-      animation: spin 0.7s linear infinite;
-    }
-
-    &:hover:not(:disabled) {
-      background: var(--color-gray-50);
-      box-shadow: var(--shadow-md);
-    }
-
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
     }
   }
 }

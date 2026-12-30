@@ -1,4 +1,24 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import type { AuthError } from '@supabase/supabase-js';
+import { TimeoutError } from 'rxjs';
+
+/** Un inicio de sesión rechazado, con el código de Supabase para ofrecer cómo seguir. */
+export class AuthFailure extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
+/** Sin señal, o el servidor no responde o está saturado: no dice nada sobre la cuenta. */
+export function isConnectionError(error: unknown): boolean {
+  return (
+    error instanceof TimeoutError ||
+    (error instanceof HttpErrorResponse && (error.status === 0 || error.status === 429 || error.status >= 500))
+  );
+}
 
 const MESSAGES_BY_CODE: Record<string, string> = {
   invalid_credentials: 'Correo/teléfono o contraseña incorrectos.',

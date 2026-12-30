@@ -138,13 +138,19 @@
     <app-treatment-history [patientId]="patientId()" [embedded]="true" />
   </section>
 
-  @if (!hasAccount()) {
-    <section class="ficha__section" aria-labelledby="ficha-account">
-      <h2 id="ficha-account" class="ficha__heading">Cuenta en la web</h2>
-      <p class="ficha__muted">Todavía no tiene cuenta. Con el link de registro ve sus citas, su presupuesto y paga con QR.</p>
-      <div class="ficha__links">
-        <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'registro']">Enviar registro</a>
-      </div>
-    </section>
-  }
+  <section class="ficha__section" aria-labelledby="ficha-account">
+    <h2 id="ficha-account" class="ficha__heading">Cuenta en la web</h2>
+    <p class="ficha__muted">
+      @if (hasAccount()) {
+        Ya se registró. Si nunca pudo entrar, por ejemplo porque escribió mal su correo, mándale el registro otra vez.
+      } @else {
+        Todavía no tiene cuenta. Con el link de registro ve sus citas, su presupuesto y paga con QR.
+      }
+    </p>
+    <div class="ficha__links">
+      <a class="ficha__link" [routerLink]="['/dashboard/pacientes', patientId(), 'registro']">
+        {{ hasAccount() ? 'Enviar registro de nuevo' : 'Enviar registro' }}
+      </a>
+    </div>
+  </section>
 </article>

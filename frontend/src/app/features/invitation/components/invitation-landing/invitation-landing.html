@@ -4,10 +4,10 @@
       <img class="login-card__logo-img" src="assets/images/LogoHorizontal.png" alt="Guizada-Aliaga" />
     </a>
 
-    @if (loading()) {
+    @if (state() === 'loading') {
       <span class="callback-spinner" aria-hidden="true"></span>
-      <p class="login-card__subtitle">Verificando tu invitación...</p>
-    } @else if (valid() && registered()) {
+      <p class="login-card__subtitle">Abriendo tu registro...</p>
+    } @else if (state() === 'registered') {
       <span class="register-confirm-icon material-symbols-outlined" aria-hidden="true">
         mark_email_read
       </span>
@@ -37,7 +37,7 @@
       >
         Reenviar el correo
       </button>
-    } @else if (valid()) {
+    } @else if (state() === 'open') {
       <h1 class="login-card__title">{{ copy().title }}</h1>
       <p class="login-card__subtitle">{{ copy().subtitle }}</p>
 
@@ -47,6 +47,14 @@
           {{ errorMessage() }}
         </div>
       }
+
+      <app-google-button
+        [loading]="connecting()"
+        [disabled]="formLoading()"
+        (pressed)="onContinueWithGoogle()"
+      />
+
+      <span class="auth-form__divider">o con tu correo o teléfono</span>
 
       <div class="channel-toggle" role="tablist" aria-label="Elige cómo registrarte">
         <button
@@ -92,7 +100,7 @@
             <label class="auth-form__label" for="invite-phone">Teléfono</label>
             <app-phone-input id="invite-phone" (changed)="onPhoneChanged($event)" />
             @if (phoneHint()) {
-              <p class="phone-hint">
+              <p class="field-hint">
                 Usa el número que diste en la clínica, terminado en <strong>{{ phoneHint() }}</strong>.
               </p>
             }
@@ -108,6 +116,7 @@
               [type]="passwordVisible() ? 'text' : 'password'"
               autocomplete="new-password"
               maxlength="72"
+              aria-describedby="invite-password-hint"
               [value]="password()"
               (input)="password.set($any($event.target).value)"
             />
@@ -122,73 +131,66 @@
               </span>
             </button>
           </div>
+          <p id="invite-password-hint" class="field-hint">Mínimo 8 caracteres.</p>
         </div>
 
         <div class="auth-form__field">
-          <label class="auth-form__label" for="invite-confirm-password">Confirmar contraseña</label>
+          <label class="auth-form__label" for="invite-confirm-password">Repite la contraseña</label>
           <input
             id="invite-confirm-password"
             class="auth-form__input"
             [type]="passwordVisible() ? 'text' : 'password'"
             autocomplete="new-password"
+            maxlength="72"
             [value]="confirmPassword()"
+            [attr.aria-invalid]="mismatch() || null"
+            [attr.aria-describedby]="mismatch() ? 'invite-confirm-err' : null"
             (input)="confirmPassword.set($any($event.target).value)"
+            (blur)="confirmLeft.set(true)"
           />
+          @if (mismatch()) {
+            <p id="invite-confirm-err" class="auth-form__field-error" role="alert">
+              Las contraseñas no son iguales.
+            </p>
+          }
         </div>
 
-        <button type="submit" class="auth-form__submit" [disabled]="formLoading() || !canSubmit()">
+        <button type="submit" class="auth-form__submit" [disabled]="formLoading() || connecting() || !canSubmit()">
           @if (formLoading()) {
             <span class="auth-form__submit-spinner" aria-hidden="true"></span>
             Creando cuenta...
           } @else {
-            Crear cuenta
+            Crear mi cuenta
           }
         </button>
       </form>
 
-      <span class="auth-form__divider">o continuar con</span>
-
-      <button
-        type="button"
-        class="auth-form__google-btn"
-        (click)="onContinueWithGoogle()"
-        [disabled]="connecting()"
-      >
-        @if (connecting()) {
-          <span class="auth-form__google-btn__spinner" aria-hidden="true"></span>
-          Conectando...
-        } @else {
-          <svg class="auth-form__google-btn__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#4285F4"
-              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-            />
-          </svg>
-          Continuar con Google
-        }
-      </button>
+      <p class="login-card__meta">
+        ¿Ya tienes cuenta? <a routerLink="/auth/login">Inicia sesión</a>
+      </p>
+    } @else if (state() === 'unverified') {
+      <h1 class="login-card__title">No pudimos abrir tu registro</h1>
+      <p class="login-card__subtitle">Revisa tu conexión a internet y vuelve a intentar.</p>
+      <button type="button" class="auth-form__submit" (click)="checkInvite()">Reintentar</button>
     } @else {
-      <h1 class="login-card__title">Link no disponible</h1>
-      <div class="login-card__error" role="alert">
-        <span class="material-symbols-outlined" aria-hidden="true">error</span>
-        {{ errorMessage() }}
-      </div>
-      <a routerLink="/" class="login-card__back">
-        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
-        Volver al inicio
+      <h1 class="login-card__title">Este enlace ya no funciona</h1>
+      @if (errorMessage()) {
+        <div class="login-card__error" role="alert">
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          {{ errorMessage() }}
+        </div>
+      } @else {
+        <p class="login-card__subtitle">
+          Venció o ya se usó. Los enlaces de registro duran 1 hora.
+        </p>
+      }
+      <a class="auth-form__submit invalid-action" [href]="newLinkHref" target="_blank" rel="noopener">
+        <app-whatsapp-icon />
+        Pedir un enlace nuevo
       </a>
+      <p class="login-card__meta">
+        ¿Ya creaste tu cuenta? <a routerLink="/auth/login">Inicia sesión</a>
+      </p>
     }
   </div>
 </div>

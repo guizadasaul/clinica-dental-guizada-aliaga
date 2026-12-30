@@ -36,6 +36,9 @@ export const PUSH_OWNER_KEY = 'cga-push-owner';
  */
 export const PUSH_TIMEOUT_MS = 20_000;
 
+/** Al cerrar sesión se espera menos: la persona ya se está yendo. */
+export const PUSH_FORGET_TIMEOUT_MS = 5_000;
+
 /**
  * Avisos push en este dispositivo. El permiso del sistema se pide solo
  * después de un toque (iOS lo exige). Al cerrar sesión el dispositivo deja de
@@ -97,7 +100,8 @@ export class PushNotificationsService {
       this.status.set('off');
       return;
     }
-    const current = await this.currentSubscription().catch(() => null);
+    this.keepStorage();
+    const current = await this.deviceSubscription(config.publicKey);
     if (this.userId !== userId) {
       return;
     }
@@ -134,6 +138,7 @@ export class PushNotificationsService {
       const subscription = await withTimeout(this.subscribe(config.publicKey));
       await this.save(subscription);
       localStorage.setItem(PUSH_OWNER_KEY, userId);
+      this.keepStorage();
       this.status.set('on');
     } catch {
       this.status.set('off');
@@ -163,12 +168,33 @@ export class PushNotificationsService {
     }
   }
 
-  /** Antes de cerrar sesión: este dispositivo deja de recibir avisos de la cuenta. */
+  /** ¿A esta cuenta le llegan avisos en este dispositivo? */
+  receivesHere(): boolean {
+    const userId = this.auth.currentUser()?.id;
+    return (
+      !!userId &&
+      this.ownerIs(userId) &&
+      this.unsupportedStatus() === null &&
+      this.permission() === 'granted'
+    );
+  }
+
+  /**
+   * Antes de cerrar sesión: este dispositivo deja de recibir avisos de la
+   * cuenta. Mira quién los activó y no el estado en pantalla, que puede no
+   * haber cargado todavía. Si la API no responde, se borran del teléfono.
+   */
   async forgetDevice(): Promise<void> {
-    if (this.status() !== 'on') {
+    const owner = localStorage.getItem(PUSH_OWNER_KEY);
+    const userId = this.auth.currentUser()?.id ?? null;
+    if (!owner || (userId && owner !== userId) || this.unsupportedStatus()) {
       return;
     }
-    await this.forgetOnServer().catch(() => undefined);
+    try {
+      await withTimeout(this.forgetOnServer(), PUSH_FORGET_TIMEOUT_MS);
+    } catch {
+      await withTimeout(this.swPush.unsubscribe(), PUSH_FORGET_TIMEOUT_MS).catch(() => undefined);
+    }
     this.status.set('off');
   }
 
@@ -176,6 +202,27 @@ export class PushNotificationsService {
   async sendTest(): Promise<number> {
     const result = await firstValueFrom(this.http.post<PushTestResult>(`${this.base}/test`, {}));
     return result.delivered;
+  }
+
+  /**
+   * La suscripción de este dispositivo. Si el teléfono la perdió pero el
+   * permiso sigue dado, se crea otra: la persona no los apagó.
+   */
+  private async deviceSubscription(publicKey: string): Promise<PushSubscription | null> {
+    try {
+      const current = await this.currentSubscription();
+      return current ?? (await withTimeout(this.subscribe(publicKey)));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Le pide al teléfono que no borre los datos de la app cuando le falta
+   * espacio: ahí están la sesión y los avisos.
+   */
+  private keepStorage(): void {
+    void navigator.storage?.persist?.().catch(() => undefined);
   }
 
   private async loadConfig(): Promise<PushConfig | null> {
@@ -258,10 +305,10 @@ export class PushNotificationsService {
 }
 
 /** Falla si el navegador no responde a tiempo, en vez de esperar para siempre. */
-function withTimeout<T>(work: Promise<T>): Promise<T> {
+function withTimeout<T>(work: Promise<T>, limitMs = PUSH_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const limit = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('El navegador no respondió')), PUSH_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error('El navegador no respondió')), limitMs);
   });
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }

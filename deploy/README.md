@@ -151,6 +151,9 @@ de **Production**. Con un proyecto por ambiente, cada uno sirve su dominio como 
 staging y producción no comparten configuración.
 
 - `buildCommand`: `main` → `ng build --configuration production`; cualquier otra rama → `--configuration staging`.
+  Después corre `scripts/share-pages.mjs`: escribe `registro.html`, `equipo.html` y `recuperar.html`, copias de
+  `index.html` con su propia vista previa para WhatsApp. Los `rewrites` las sirven en `/registro/…` (y el viejo
+  `/invitacion/…`), `/equipo/…` y `/recuperar/…`. Si cambian las etiquetas `og:` de `index.html`, el build avisa.
 - `ignoreCommand`: cada proyecto construye **solo su rama**, según la variable de entorno de Vercel
   `DEPLOY_BRANCH` (Project Settings → Environment Variables): el de staging no la define (default `develop`);
   el de producción la define como `main`. Las demás ramas no se construyen en ninguno.

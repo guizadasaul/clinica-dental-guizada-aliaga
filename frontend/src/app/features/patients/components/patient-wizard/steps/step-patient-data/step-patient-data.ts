@@ -47,6 +47,10 @@ function optionalPersonNameError(value: string, label: string): string | null {
   return null;
 }
 
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 function birthDateError(value: string): string | null {
   if (!value) return 'La fecha de nacimiento es obligatoria.';
   if (!isNotFutureDate(value)) return 'La fecha no puede ser futura.';
@@ -54,9 +58,12 @@ function birthDateError(value: string): string | null {
   return null;
 }
 
-/** Mensajes con el tipo de documento elegido (CI, NIT, pasaporte), nunca "DNI" (CLI-177). */
+/**
+ * El documento es opcional, pero va completo: con el tipo elegido falta el
+ * número. Mensajes con ese tipo (CI, NIT, pasaporte), nunca "DNI" (CLI-177).
+ */
 function dniFieldError(value: string, documentType: string): string | null {
-  if (!value.trim()) return `${documentNumberLabel(documentType)} es obligatorio.`;
+  if (!value.trim()) return documentType ? `Falta ${lowerFirst(documentNumberLabel(documentType))}.` : null;
   if (!isValidDni(value)) return dniFormatMessage(documentType);
   return null;
 }
@@ -115,9 +122,11 @@ export class StepPatientDataComponent {
   );
   protected readonly sex = field<string>('', (v: string) => (v ? null : 'El sexo es obligatorio.'));
   protected readonly occupation = field<string>('', (v: string) => requiredTextFieldError(v, 150, 'La ocupación'));
-  protected readonly documentType = field<string>('', (v: string) => (v ? null : 'El tipo de documento es obligatorio.'));
+  protected readonly documentType: Field<string> = field<string>('', (v: string) =>
+    v || !this.dni.value().trim() ? null : 'Elige el tipo de documento.',
+  );
   // La extensión de la CI va dentro del número con guion (CLI-177): 1234567-LP.
-  protected readonly dni = field<string>('', (v: string) => dniFieldError(v, this.documentType.value()));
+  protected readonly dni: Field<string> = field<string>('', (v: string) => dniFieldError(v, this.documentType.value()));
   protected readonly address = field<string>('', (v: string) => requiredTextFieldError(v, 300, 'La dirección'));
   // Mínimo 2, igual que la API (CLI-178).
   protected readonly zona = field<string>('', (v: string) => requiredTextFieldError(v, 100, 'La zona', 2));
@@ -244,6 +253,23 @@ export class StepPatientDataComponent {
     );
   }
 
+  /** El documento completo; vacío en una ficha que lo tenía: null, para quitarlo. */
+  private documentToSave(): Pick<CreatePatientRequest, 'documentType' | 'dni'> {
+    const dni = normalizeDni(this.dni.value());
+    if (dni) {
+      return { documentType: this.documentType.value(), dni };
+    }
+    return this.existingPatient()?.dni ? { documentType: null, dni: null } : {};
+  }
+
+  /** «Sin documento» quita también el número: dejarlo escrito diría lo contrario. */
+  protected onDocumentTypeChange(value: string): void {
+    this.documentType.set(value);
+    if (!value) {
+      this.dni.reset('');
+    }
+  }
+
   /** Vacío en una ficha que tenía teléfono: null, para quitarlo. */
   private phoneToSave(): string | null | undefined {
     if (!isBareCallingCode(this.phoneE164())) {
@@ -307,8 +333,7 @@ export class StepPatientDataComponent {
       ciudad: normalizeFullName(this.ciudad.value()),
       phone: this.phoneToSave(),
       email: normalizeEmail(this.email.value()) || undefined,
-      documentType: this.documentType.value(),
-      dni: normalizeDni(this.dni.value()),
+      ...this.documentToSave(),
       emergencyContactFirstName: normalizeFullName(this.emergencyContactFirstName.value()),
       emergencyContactLastName: normalizeFullName(this.emergencyContactLastName.value()),
       emergencyContactPhone: this.emergencyContactPhoneE164(),

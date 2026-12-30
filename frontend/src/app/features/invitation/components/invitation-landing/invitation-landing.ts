@@ -3,20 +3,28 @@ import { RouterLink, Router, ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { AuthService } from '../../../../auth/application/auth.service';
+import { AuthService, PENDING_INVITE_KEY } from '../../../../auth/application/auth.service';
 import { PatientInvitesService } from '../../../patient-invites/services/patient-invites.service';
 import type { InviteKind } from '../../../patient-invites/models/invite.model';
+import { GoogleButtonComponent } from '../../../../shared/ui/google-button/google-button';
 import { PhoneInputComponent } from '../../../../shared/ui/phone-input/phone-input';
+import { WhatsappIconComponent } from '../../../../shared/ui/whatsapp-icon/whatsapp-icon';
+import { apiMessage } from '../../../../shared/utils/api-message.util';
+import { clinicWhatsappHref } from '../../../../shared/utils/contact-links.util';
 import { isValidEmail, normalizeEmail } from '../../../../shared/validation/email.validator';
 import { passwordsMatch, validatePassword } from '../../../../shared/validation/password.validator';
 
 type RegisterMode = 'email' | 'phone';
 
+/**
+ * - `invalid`: el link venció o ya se usó.
+ * - `unverified`: no se pudo preguntar (sin señal): el link puede estar bien.
+ */
+type PageState = 'loading' | 'open' | 'registered' | 'invalid' | 'unverified';
+
 interface InviteCopy {
   title: string;
   subtitle: string;
-  /** Link vencido o ya usado: a quién hay que pedirle uno nuevo. */
-  expired: string;
 }
 
 // El doctor invitado recibe el link del administrador, no de otro doctor
@@ -25,54 +33,32 @@ interface InviteCopy {
 const INVITE_COPY: Record<InviteKind, InviteCopy> = {
   patient: {
     title: 'Completa tu registro',
-    subtitle: 'Crea tu cuenta para ver tus citas y tu historial.',
-    expired: 'Este link venció o ya fue usado. Pídele al doctor que te lo reenvíe.',
+    subtitle:
+      'Crea tu cuenta para ver tus citas, tu historial y tus pagos. Solo toma un minuto.',
   },
   doctor: {
-    title: 'Únete al equipo',
-    subtitle: 'Crea tu acceso para entrar a tu panel, tu agenda y las fichas de tus pacientes.',
-    expired:
-      'Este link venció o ya fue usado. Pídele a la administración de la clínica que te lo reenvíe.',
+    title: 'Crea tu acceso al equipo',
+    subtitle: 'Con tu cuenta entras a tu panel, tu agenda y las fichas de tus pacientes.',
   },
 };
 
-/** Mensaje para cada error del alta por correo (CLI-242). */
-function emailRegistrationError(err: unknown): string {
-  if (!(err instanceof HttpErrorResponse)) {
-    return err instanceof Error ? err.message : 'No se pudo crear la cuenta.';
-  }
-  switch (err.status) {
-    case 400:
-      return 'Revisa el correo y que la contraseña tenga entre 8 y 72 caracteres.';
-    case 403:
-      return 'Este link de registro venció o ya se usó. Pídele a la clínica uno nuevo.';
-    case 409:
-      // Correo ya registrado: el backend dice qué hacer.
-      return typeof err.error?.message === 'string'
-        ? err.error.message
-        : 'Ese correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.';
-    case 429:
-      return 'Hiciste demasiados intentos. Espera un momento y vuelve a intentarlo.';
-    default:
-      return 'No pudimos crear la cuenta en este momento. Intenta de nuevo en unos minutos.';
-  }
-}
+/** Lo que la persona le escribe a la clínica cuando su link ya no sirve. */
+const NEW_LINK_MESSAGE =
+  'Hola. Mi enlace para completar mi registro ya no funciona. ¿Me envían uno nuevo, por favor? Mi nombre es ';
 
-/** Mensaje para cada error del alta por teléfono (CLI-241). */
-function phoneRegistrationError(err: unknown): string {
+/** Qué decir ante cada error del alta. La API explica los que tienen salida (409 y 422). */
+function registrationError(err: unknown, invalidData: string): string {
   if (!(err instanceof HttpErrorResponse)) {
     return err instanceof Error ? err.message : 'No se pudo crear la cuenta.';
   }
   switch (err.status) {
     case 400:
-      return 'Revisa el número de teléfono.';
+      return invalidData;
     case 403:
-      return 'Este link de registro venció o ya se usó. Pídele a la clínica uno nuevo.';
+      return 'Este enlace de registro venció o ya se usó. Pídele a la clínica uno nuevo.';
+    case 409:
     case 422:
-      // El número no es el de la ficha (CLI-144): el backend dice cuál usar.
-      return typeof err.error?.message === 'string'
-        ? err.error.message
-        : 'Regístrate con el número que diste en la clínica.';
+      return apiMessage(err) ?? 'Ya tienes una cuenta. Inicia sesión o recupera tu contraseña.';
     case 429:
       return 'Hiciste demasiados intentos. Espera un momento y vuelve a intentarlo.';
     default:
@@ -84,7 +70,13 @@ function phoneRegistrationError(err: unknown): string {
   selector: 'app-invitation-landing',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, FormsModule, PhoneInputComponent],
+  imports: [
+    RouterLink,
+    FormsModule,
+    GoogleButtonComponent,
+    PhoneInputComponent,
+    WhatsappIconComponent,
+  ],
   templateUrl: './invitation-landing.html',
   styleUrl: './invitation-landing.scss',
 })
@@ -96,8 +88,9 @@ export class InvitationLandingComponent implements OnInit {
 
   private token: string | null = null;
 
-  protected readonly loading = signal(true);
-  protected readonly valid = signal(false);
+  protected readonly newLinkHref = clinicWhatsappHref(NEW_LINK_MESSAGE);
+
+  protected readonly state = signal<PageState>('loading');
   protected readonly kind = signal<InviteKind>('patient');
   protected readonly phoneHint = signal<string | null>(null);
   protected readonly copy = computed(() => INVITE_COPY[this.kind()]);
@@ -112,8 +105,16 @@ export class InvitationLandingComponent implements OnInit {
   protected readonly confirmPassword = signal('');
   protected readonly passwordVisible = signal(false);
   protected readonly formLoading = signal(false);
-  protected readonly registered = signal(false);
   protected readonly resendState = signal<'idle' | 'sending' | 'sent' | 'error'>('idle');
+
+  /** Ya terminó de repetirla: recién ahí se le dice si no coincide. */
+  protected readonly confirmLeft = signal(false);
+  protected readonly mismatch = computed(
+    () =>
+      this.confirmLeft() &&
+      this.confirmPassword().length > 0 &&
+      passwordsMatch(this.password(), this.confirmPassword()) !== null,
+  );
 
   // Gatea el botón de submit en tiempo real — no reemplaza la revalidación
   // dentro de onSubmit, que es la que de verdad decide si se manda algo.
@@ -130,40 +131,43 @@ export class InvitationLandingComponent implements OnInit {
   }
 
   /** Valida el token del link antes de mostrar el registro. */
-  private async checkInvite(): Promise<void> {
+  protected async checkInvite(): Promise<void> {
     this.token = this.route.snapshot.paramMap.get('token');
     if (!this.token) {
-      this.errorMessage.set('Este link de invitación no es válido.');
-      this.loading.set(false);
+      this.state.set('invalid');
       return;
     }
-
+    this.state.set('loading');
+    this.errorMessage.set(this.googleConflict(this.token));
     try {
       const result = await firstValueFrom(this.patientInvitesService.checkStatus(this.token));
-      this.valid.set(result.valid);
       this.kind.set(result.kind ?? 'patient');
       this.phoneHint.set(result.phoneHint ?? null);
-      if (!result.valid) {
-        this.errorMessage.set(this.copy().expired);
-      }
+      this.state.set(result.valid ? 'open' : 'invalid');
     } catch {
-      this.errorMessage.set('No pudimos verificar el link. Intenta de nuevo más tarde.');
-    } finally {
-      this.loading.set(false);
+      this.state.set('unverified');
     }
   }
 
+  /** Volvió de Google con una cuenta que no puede usar: se dice por qué, una sola vez. */
+  private googleConflict(token: string): string | null {
+    const conflict = this.authService.inviteConflict();
+    this.authService.inviteConflict.set(null);
+    return conflict?.token === token ? conflict.message : null;
+  }
+
   protected async onContinueWithGoogle(): Promise<void> {
-    if (!this.token || this.connecting()) {
+    if (!this.token || this.connecting() || this.formLoading()) {
       return;
     }
+    this.errorMessage.set(null);
     this.connecting.set(true);
     try {
-      localStorage.setItem('pendingInviteToken', this.token);
-      await this.authService.loginWithGoogle();
+      localStorage.setItem(PENDING_INVITE_KEY, this.token);
+      await this.authService.loginWithGoogle(this.token);
       // En éxito el browser navega a Google; el callback maneja el resto.
     } catch {
-      localStorage.removeItem('pendingInviteToken');
+      localStorage.removeItem(PENDING_INVITE_KEY);
       this.errorMessage.set('No se pudo conectar con Google. Intenta nuevamente.');
       this.connecting.set(false);
     }
@@ -224,13 +228,16 @@ export class InvitationLandingComponent implements OnInit {
   private async submitEmail(token: string, email: string, password: string): Promise<void> {
     this.errorMessage.set(null);
     this.formLoading.set(true);
-    // Sin pendingInviteToken: el backend canjea la invitación al crear la
-    // cuenta (CLI-242), no al confirmar el correo.
     try {
       await this.authService.registerWithEmail(email, password, token);
-      this.registered.set(true);
+      this.state.set('registered');
     } catch (err) {
-      this.errorMessage.set(emailRegistrationError(err));
+      this.errorMessage.set(
+        registrationError(
+          err,
+          'Revisa el correo y que la contraseña tenga entre 8 y 72 caracteres.',
+        ),
+      );
     } finally {
       this.formLoading.set(false);
     }
@@ -251,33 +258,15 @@ export class InvitationLandingComponent implements OnInit {
   private async submitPhone(token: string, phoneE164: string, password: string): Promise<void> {
     this.errorMessage.set(null);
     this.formLoading.set(true);
-    // El token queda guardado hasta que el sync lo canjee: si la cuenta se crea
-    // pero el login falla, entrar después desde "Iniciar sesión" la vincula igual.
-    localStorage.setItem('pendingInviteToken', token);
     try {
-      try {
-        await this.authService.registerWithPhone(phoneE164, password, token);
-      } catch (err) {
-        // 409: el teléfono ya tiene una cuenta (por ejemplo, un intento
-        // anterior que se creó pero no llegó a entrar). Si la contraseña es
-        // la de esa cuenta, se entra y el sync vincula la invitación.
-        if (err instanceof HttpErrorResponse && err.status === 409) {
-          if (await this.enterWithPhone(phoneE164, password)) return;
-          localStorage.removeItem('pendingInviteToken');
-          this.errorMessage.set(
-            'Ese teléfono ya tiene una cuenta. Entra desde "Iniciar sesión" con tu contraseña.',
-          );
-          return;
-        }
-        localStorage.removeItem('pendingInviteToken');
-        this.errorMessage.set(phoneRegistrationError(err));
-        return;
-      }
+      await this.authService.registerWithPhone(phoneE164, password, token);
       if (!(await this.enterWithPhone(phoneE164, password))) {
         this.errorMessage.set(
           'Tu cuenta se creó, pero no pudimos iniciar sesión. Entra desde "Iniciar sesión" con tu teléfono y contraseña.',
         );
       }
+    } catch (err) {
+      this.errorMessage.set(registrationError(err, 'Revisa el número de teléfono.'));
     } finally {
       this.formLoading.set(false);
     }

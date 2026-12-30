@@ -17,6 +17,7 @@ describe('SupabaseAdminService', () => {
     generateLink: jest.fn(),
     getUserById: jest.fn(),
     deleteUser: jest.fn(),
+    listUsers: jest.fn(),
   };
   let warn: jest.SpyInstance;
   let error: jest.SpyInstance;
@@ -224,44 +225,159 @@ describe('SupabaseAdminService', () => {
     });
   });
 
+  describe('hasSignedIn', () => {
+    const found = (last_sign_in_at: string | null) => ({
+      data: { user: { last_sign_in_at } },
+      error: null,
+    });
+
+    it('dice si la cuenta entró alguna vez', async () => {
+      const service = new SupabaseAdminService();
+      admin.getUserById.mockResolvedValueOnce(found('2026-12-30'));
+      await expect(service.hasSignedIn('auth-1')).resolves.toBe(true);
+      admin.getUserById.mockResolvedValueOnce(found(null));
+      await expect(service.hasSignedIn('auth-1')).resolves.toBe(false);
+    });
+
+    it('una cuenta borrada no entró; un error de Supabase es "no se sabe"', async () => {
+      const service = new SupabaseAdminService();
+      admin.getUserById.mockResolvedValueOnce({
+        data: { user: null },
+        error: { status: 404 },
+      });
+      await expect(service.hasSignedIn('auth-1')).resolves.toBe(false);
+      admin.getUserById.mockResolvedValueOnce({
+        data: { user: null },
+        error: { status: 500 },
+      });
+      await expect(service.hasSignedIn('auth-1')).resolves.toBeNull();
+    });
+  });
+
+  describe('findLogin', () => {
+    const user = (over: Record<string, unknown>) => ({
+      id: 'otro',
+      email: 'otro@b.com',
+      phone: '',
+      last_sign_in_at: null,
+      app_metadata: {},
+      ...over,
+    });
+    const page = (users: unknown[]) => ({ data: { users }, error: null });
+
+    it('busca por correo, sin importar mayúsculas, y dice si entra con Google', async () => {
+      admin.listUsers.mockResolvedValue(
+        page([
+          user({}),
+          user({
+            id: 'auth-1',
+            email: 'a@b.com',
+            last_sign_in_at: '2026-12-30',
+            app_metadata: { providers: ['google'] },
+          }),
+        ]),
+      );
+
+      await expect(
+        new SupabaseAdminService().findLogin({ email: 'A@b.com' }),
+      ).resolves.toEqual({
+        authUserId: 'auth-1',
+        hasSignedIn: true,
+        usesGoogle: true,
+      });
+    });
+
+    it('busca por teléfono en todas las páginas', async () => {
+      admin.listUsers
+        .mockResolvedValueOnce(
+          page(Array.from({ length: 1000 }, () => user({}))),
+        )
+        .mockResolvedValueOnce(
+          page([user({ id: 'auth-2', phone: '59170000000' })]),
+        );
+
+      await expect(
+        new SupabaseAdminService().findLogin({ phone: '+59170000000' }),
+      ).resolves.toEqual({
+        authUserId: 'auth-2',
+        hasSignedIn: false,
+        usesGoogle: false,
+      });
+      expect(admin.listUsers).toHaveBeenLastCalledWith({
+        page: 2,
+        perPage: 1000,
+      });
+    });
+
+    it('null si no está o si Supabase falla', async () => {
+      const service = new SupabaseAdminService();
+      admin.listUsers.mockResolvedValueOnce(page([user({})]));
+      await expect(service.findLogin({ email: 'x@b.com' })).resolves.toBeNull();
+      admin.listUsers.mockResolvedValueOnce({
+        data: { users: [] },
+        error: { status: 500 },
+      });
+      await expect(service.findLogin({ email: 'x@b.com' })).resolves.toBeNull();
+      expect(error).toHaveBeenCalled();
+    });
+  });
+
   describe('createEmailUser (CLI-242)', () => {
-    it('crea la cuenta sin confirmar con generateLink (Supabase no manda su correo) y devuelve el token', async () => {
+    const create = () =>
+      new SupabaseAdminService().createEmailUser('a@b.com', 'secret123');
+
+    it('crea la cuenta sin confirmar y después pide el link: Supabase no manda su correo', async () => {
+      admin.createUser.mockResolvedValue({
+        data: { user: { id: 'uid-1' } },
+        error: null,
+      });
       admin.generateLink.mockResolvedValue({
-        data: { user: { id: 'uid-1' }, properties: { hashed_token: 'hash-1' } },
+        data: { properties: { hashed_token: 'hash-1' } },
         error: null,
       });
 
-      await expect(
-        new SupabaseAdminService().createEmailUser('a@b.com', 'secret123'),
-      ).resolves.toEqual({ authUserId: 'uid-1', hashedToken: 'hash-1' });
+      await expect(create()).resolves.toEqual({
+        authUserId: 'uid-1',
+        hashedToken: 'hash-1',
+      });
+      expect(admin.createUser).toHaveBeenCalledWith({
+        email: 'a@b.com',
+        password: 'secret123',
+        email_confirm: false,
+      });
       expect(admin.generateLink).toHaveBeenCalledWith({
         type: 'signup',
         email: 'a@b.com',
-        password: 'secret123',
       });
     });
 
-    it('un correo ya confirmado da 409 con un mensaje que dice qué hacer', async () => {
-      admin.generateLink.mockResolvedValue({
-        data: null,
-        error: { code: 'email_exists', status: 422 },
+    it.each([
+      ['email_exists', ConflictException],
+      ['weak_password', BadRequestException],
+      ['unexpected_failure', ServiceUnavailableException],
+    ])('%s se traduce a un error que se entiende', async (code, expected) => {
+      admin.createUser.mockResolvedValue({
+        data: { user: null },
+        error: { code },
       });
 
-      await expect(
-        new SupabaseAdminService().createEmailUser('a@b.com', 'secret123'),
-      ).rejects.toThrow(ConflictException);
+      await expect(create()).rejects.toThrow(expected);
+      expect(admin.generateLink).not.toHaveBeenCalled();
     });
 
-    it('otro error de Supabase da 503 y queda en el log', async () => {
+    it('si no se pudo armar el link, no deja la cuenta suelta', async () => {
+      admin.createUser.mockResolvedValue({
+        data: { user: { id: 'uid-1' } },
+        error: null,
+      });
       admin.generateLink.mockResolvedValue({
         data: null,
         error: { code: 'unexpected_failure', status: 500 },
       });
+      admin.deleteUser.mockResolvedValue({ error: null });
 
-      await expect(
-        new SupabaseAdminService().createEmailUser('a@b.com', 'secret123'),
-      ).rejects.toThrow(ServiceUnavailableException);
-      expect(error).toHaveBeenCalled();
+      await expect(create()).rejects.toThrow(ServiceUnavailableException);
+      expect(admin.deleteUser).toHaveBeenCalledWith('uid-1');
     });
   });
 

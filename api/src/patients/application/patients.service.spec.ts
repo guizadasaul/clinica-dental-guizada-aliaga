@@ -175,6 +175,7 @@ const mockTreatmentRepo = {
 const mockSupabaseAdminService = {
   setConfirmedPhone: jest.fn(),
   releasePhone: jest.fn(),
+  findLogin: jest.fn(),
   hasEmailLogin: jest.fn(),
 };
 
@@ -1191,6 +1192,12 @@ describe('PatientsService', () => {
       mockSupabaseAdminService.setConfirmedPhone.mockResolvedValue({
         ok: false,
         reason: 'phone_in_use',
+      });
+      // Una cuenta que ya se usó no se toca: el número es de esa persona.
+      mockSupabaseAdminService.findLogin.mockResolvedValue({
+        authUserId: 'otra-cuenta',
+        hasSignedIn: true,
+        usesGoogle: false,
       });
 
       await expect(

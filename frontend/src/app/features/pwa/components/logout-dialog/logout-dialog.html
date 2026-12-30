@@ -1,0 +1,23 @@
+<div class="logout" (click)="onBackdropClick($event)" (keydown.escape)="answered.emit(false)">
+  <dialog
+    open
+    class="logout__panel"
+    aria-modal="true"
+    aria-labelledby="logout-title"
+    aria-describedby="logout-text"
+  >
+    <h2 id="logout-title" class="logout__title" tabindex="-1" #title>¿Cerrar sesión?</h2>
+    <p id="logout-text" class="logout__text">
+      Si cierras sesión, dejas de recibir avisos en este {{ device }}. Para seguir recibiéndolos,
+      solo cierra la app: tu sesión queda abierta.
+    </p>
+    <div class="logout__actions">
+      <button type="button" class="logout__leave" (click)="answered.emit(true)">
+        Cerrar sesión
+      </button>
+      <button type="button" class="logout__stay" (click)="answered.emit(false)">
+        Seguir con mi sesión
+      </button>
+    </div>
+  </dialog>
+</div>

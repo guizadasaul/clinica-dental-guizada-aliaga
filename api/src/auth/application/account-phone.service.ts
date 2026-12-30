@@ -142,26 +142,57 @@ export class AccountPhoneService {
     if (
       result.ok ||
       result.reason !== PhoneLoginError.PHONE_IN_USE ||
-      !(await this.releaseFromInactive(e164))
+      !(await this.freePhone(e164))
     ) {
       return result;
     }
     return this.supabase.setConfirmedPhone(authUserId, e164);
   }
 
-  /** Cuenta nueva por teléfono + contraseña (CLI-27). 409 si el número ya tiene una. */
-  async createAccount(phoneE164: string, password: string): Promise<void> {
+  /**
+   * Cuenta nueva por teléfono + contraseña (CLI-27); devuelve su id. 409 si el
+   * número ya tiene una que alguien usa.
+   */
+  async createAccount(phoneE164: string, password: string): Promise<string> {
+    const create = async (): Promise<string> =>
+      (await this.supabase.createPhoneUser(phoneE164, password)).authUserId;
     try {
-      await this.supabase.createPhoneUser(phoneE164, password);
+      return await create();
     } catch (error: unknown) {
       if (
         !(error instanceof ConflictException) ||
-        !(await this.releaseFromInactive(phoneE164))
+        !(await this.freePhone(phoneE164))
       ) {
         throw error;
       }
-      await this.supabase.createPhoneUser(phoneE164, password);
+      return create();
     }
+  }
+
+  /** Suelta un número que retiene una cuenta que nadie usa. true si lo soltó. */
+  private async freePhone(phoneE164: string): Promise<boolean> {
+    return (
+      (await this.releaseFromInactive(phoneE164)) ||
+      (await this.dropAbandoned(phoneE164))
+    );
+  }
+
+  /**
+   * Antes el alta por teléfono creaba la cuenta y la unía a la ficha en otro
+   * paso: si se cortaba en medio, quedaba una cuenta suelta con el número
+   * tomado. Se borra solo si no es de nadie y nunca entró.
+   */
+  private async dropAbandoned(phoneE164: string): Promise<boolean> {
+    const login = await this.supabase.findLogin({ phone: phoneE164 });
+    if (
+      !login ||
+      login.hasSignedIn ||
+      (await this.userRepo.findByAuthUserId(login.authUserId))
+    ) {
+      return false;
+    }
+    await this.supabase.deleteUser(login.authUserId);
+    return true;
   }
 
   /**

@@ -73,14 +73,12 @@ export class AdminDoctorsService {
   }
 
   /**
-   * Manda (o reenvía) la invitación a un doctor que todavía no canjeó la
-   * anterior. Reenviar invalida el link previo (lo hace PatientInvitesService).
+   * Manda (o reenvía) la invitación a un doctor que todavía no entró a su
+   * cuenta. Reenviar invalida el link previo. Si ya entró, 409: las dos cosas
+   * las hace PatientInvitesService.
    */
   async inviteDoctor(id: string, channel: string): Promise<CreateInviteResult> {
     const doctor = await this.findById(id);
-    if (doctor.registrationStatus === 'active') {
-      throw new ConflictException('El doctor ya se registró');
-    }
     if (!doctor.isActive) {
       throw new ConflictException(DEACTIVATED_DOCTOR_MESSAGE);
     }
@@ -88,6 +86,7 @@ export class AdminDoctorsService {
       id,
       channel,
       {
+        authUserId: (await this.userRepo.findById(id))?.authUserId ?? null,
         fullName: doctor.displayName ?? '',
         phone: doctor.phone,
         email: doctor.email,

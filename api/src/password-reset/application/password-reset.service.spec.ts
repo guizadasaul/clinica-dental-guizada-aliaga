@@ -17,7 +17,7 @@ const repo = {
   redeem: jest.fn(),
   release: jest.fn(),
 };
-const admin = { setPassword: jest.fn() };
+const admin = { setPassword: jest.fn(), hasSignedIn: jest.fn() };
 
 const ACCOUNT = {
   userId: 'user-1',
@@ -100,6 +100,16 @@ describe('PasswordResetService', () => {
 
       await expect(service.createLink('patient-1')).rejects.toThrow(
         ConflictException,
+      );
+      expect(repo.replaceForUser).not.toHaveBeenCalled();
+    });
+
+    it('409 si se registró pero nunca entró: le falta terminar su registro', async () => {
+      repo.findPatientAccount.mockResolvedValue(ACCOUNT);
+      admin.hasSignedIn.mockResolvedValueOnce(false);
+
+      await expect(service.createLink('patient-1')).rejects.toThrow(
+        'todavía no terminó su registro',
       );
       expect(repo.replaceForUser).not.toHaveBeenCalled();
     });

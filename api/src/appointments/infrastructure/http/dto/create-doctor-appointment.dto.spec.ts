@@ -46,8 +46,16 @@ describe('CreateDoctorAppointmentDto (CLI-148)', () => {
       ).resolves.toEqual([]);
     });
 
+    it.each([undefined, null, ''])(
+      'el teléfono es opcional: acepta %p',
+      async (phone) => {
+        await expect(
+          invalidFields({ guest: { ...guest, phone }, appointmentDatetime }),
+        ).resolves.toEqual([]);
+      },
+    );
+
     it.each([
-      ['sin teléfono', { ...guest, phone: undefined }],
       ['con un teléfono que no existe', { ...guest, phone: '70012345' }],
       ['sin apellido', { ...guest, lastNamePaternal: undefined }],
       ['con números en el nombre', { ...guest, firstName: 'Lucía 2' }],

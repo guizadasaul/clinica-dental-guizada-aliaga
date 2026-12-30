@@ -200,6 +200,15 @@
                               Carga su teléfono para mandarle el link por WhatsApp.
                             </p>
                           }
+                          <!-- Escribió mal su correo, o nunca terminó: el registro nuevo reemplaza al anterior -->
+                          <a
+                            class="patients-list__menu-item"
+                            role="menuitem"
+                            [routerLink]="['/dashboard/pacientes', p.patient.id, 'registro']"
+                          >
+                            <span class="material-symbols-outlined">forward_to_inbox</span>
+                            Enviar registro de nuevo
+                          </a>
                         }
                         <button type="button" class="patients-list__menu-item patients-list__menu-item--danger" role="menuitem" (click)="askDelete(p)">
                           <span class="material-symbols-outlined">delete</span>

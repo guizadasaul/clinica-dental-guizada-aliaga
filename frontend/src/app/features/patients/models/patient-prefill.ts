@@ -37,11 +37,12 @@ export function prefillFromGuest(
   guest: AppointmentGuest,
   patients: readonly PatientWithUser[],
 ): PatientPrefill {
-  const taken = findPatientByPhone(patients, guest.phone) !== null;
+  const phone = guest.phone ?? '';
+  const taken = findPatientByPhone(patients, phone) !== null;
   return {
     firstName: guest.firstName,
     lastNamePaternal: guest.lastNamePaternal,
-    phone: taken ? '' : guest.phone,
-    emergencyContactPhone: taken ? guest.phone : '',
+    phone: taken ? '' : phone,
+    emergencyContactPhone: taken ? phone : '',
   };
 }

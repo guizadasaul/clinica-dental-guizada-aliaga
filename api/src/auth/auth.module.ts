@@ -4,6 +4,7 @@ import { PublicPhoneRegistrationController } from './infrastructure/http/public-
 import { PublicEmailRegistrationController } from './infrastructure/http/public-email-registration.controller';
 import { AuthService } from './application/auth.service';
 import { AccountPhoneService } from './application/account-phone.service';
+import { InvitedAccountService } from './application/invited-account.service';
 import { UserRepository } from './domain/UserRepository';
 import { AccessTokenVerifier } from './domain/AccessTokenVerifier';
 import { PrismaUserRepository } from './infrastructure/persistence/prisma-user.repository';
@@ -22,8 +23,8 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
 
 /**
  * patient-invites (CLI-13) vive acá adentro a propósito, sin su propio
- * @Module(): AuthService necesita llamar a PatientInvitesService.redeem()
- * durante /auth/sync, y PatientInvitesController necesita estos mismos
+ * @Module(): InvitedAccountService necesita a PatientInvitesService durante
+ * el registro y /auth/sync, y PatientInvitesController necesita estos mismos
  * guards — un @Module() separado crearía un ciclo real
  * (AuthModule → PatientInvitesModule → AuthModule). La estructura de
  * carpetas hexagonal se mantiene igual (api/src/patient-invites/...), solo
@@ -41,6 +42,7 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
   providers: [
     AuthService,
     AccountPhoneService,
+    InvitedAccountService,
     SupabaseJwtVerifier,
     SupabaseAuthGuard,
     SupabaseAdminService,

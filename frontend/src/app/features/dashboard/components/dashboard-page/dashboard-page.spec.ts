@@ -35,6 +35,8 @@ interface SetupOptions {
   url?: string;
   /** El guard de salida de «Mi perfil» (cambios sin guardar): false = la persona se queda. */
   canLeaveProfile?: () => boolean;
+  /** Tiene los avisos activos en este dispositivo. */
+  receivesPush?: boolean;
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -85,7 +87,7 @@ async function setup(options: SetupOptions = {}) {
         provide: PushNotificationsService,
         useFactory: () => {
           pushCreated();
-          return { status: signal('unavailable'), busy: signal(false) };
+          return { status: signal('unavailable'), busy: signal(false), receivesHere: () => options.receivesPush ?? false };
         },
       },
     ],
@@ -430,6 +432,29 @@ describe('DashboardPageComponent', () => {
       expect(auth.logout).toHaveBeenCalledTimes(1);
       expect(urlAtLogout).toBe('/auth/login');
       expect(router.url).toBe('/auth/login');
+    });
+
+    it('con avisos activos aquí, primero avisa que dejarán de llegar', async () => {
+      const { root, auth, harness } = await setup({ receivesPush: true });
+      const press = async (selector: string) => {
+        root.querySelector<HTMLButtonElement>(selector)!.click();
+        await harness.fixture.whenStable();
+        harness.detectChanges();
+      };
+
+      await press('.sidebar__logout');
+      expect(root.querySelector('app-logout-dialog')?.textContent).toContain('dejas de recibir avisos');
+
+      await press('.logout__stay');
+      expect(root.querySelector('app-logout-dialog')).toBeNull();
+      expect(auth.logout).not.toHaveBeenCalled();
+      expect(TestBed.inject(Router).url).toBe('/dashboard');
+
+      await press('.sidebar__logout');
+      await press('.logout__leave');
+      await harness.fixture.whenStable();
+      expect(auth.logout).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(Router).url).toBe('/auth/login');
     });
 
     it('si la pantalla tiene cambios sin guardar y la persona se queda, la sesión sigue abierta', async () => {

@@ -34,6 +34,20 @@ describe('UpdatePatientDto', () => {
     ).resolves.toEqual(['email']);
   });
 
+  it('el documento se cambia o se quita completo, nunca a medias', async () => {
+    await expect(
+      errorsFor({ documentType: 'ci', dni: '1234567' }),
+    ).resolves.toEqual([]);
+    await expect(errorsFor({ documentType: null, dni: null })).resolves.toEqual(
+      [],
+    );
+    await expect(errorsFor({ documentType: 'ci' })).resolves.toEqual(['dni']);
+    await expect(errorsFor({ dni: '1234567' })).resolves.toEqual([
+      'documentType',
+    ]);
+    await expect(errorsFor({ dni: null })).resolves.not.toEqual([]);
+  });
+
   it('no deja cambiar el usuario dueño de la ficha', async () => {
     const errors = await validate(
       plainToInstance(UpdatePatientDto, { userId: 'otro-user' }),

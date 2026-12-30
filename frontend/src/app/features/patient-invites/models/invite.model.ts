@@ -2,7 +2,7 @@ export interface CreateInviteResponse {
   whatsappUrl?: string;
 }
 
-/** A quién va dirigida la invitación: define el copy de /invitacion/:token. */
+/** A quién va dirigida la invitación: define el copy de /registro/:token. */
 export type InviteKind = 'patient' | 'doctor';
 
 export interface InviteStatusResponse {
