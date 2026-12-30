@@ -28,7 +28,7 @@ import { confirmationUrl } from './account-links';
 
 /**
  * El alta con el link de registro, por teléfono, por correo o con Google. Las
- * tres siguen el mismo orden: comprobar todo lo que puede fallar, crear la
+ * tres siguen el mismo orden: comprobar lo que puede fallar, crear la
  * cuenta, unirla a la ficha y recién ahí dar por usado el link. Si algo falla
  * en el camino, el link sigue sirviendo y no queda ninguna cuenta suelta.
  *

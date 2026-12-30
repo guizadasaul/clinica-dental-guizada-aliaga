@@ -34,7 +34,7 @@ const SYNC_TIMEOUT_MS = 10_000;
 
 /**
  * Con mala señal, Supabase insiste unos 25 segundos antes de rendirse. No se
- * deja la pantalla en blanco todo ese tiempo; menos aún si el teléfono ya sabe
+ * deja la pantalla en blanco esos segundos; menos aún si el teléfono ya sabe
  * que no tiene conexión.
  */
 const SESSION_PATIENCE_MS = 8_000;

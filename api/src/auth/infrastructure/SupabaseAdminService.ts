@@ -160,17 +160,11 @@ export class SupabaseAdminService {
    * credencial, así que se recorre la lista: se usa solo cuando un alta choca
    * con una cuenta que ya existe. null si no está o no se pudo leer.
    */
-  async findLogin(
-    credential: { email: string } | { phone: string },
-  ): Promise<SupabaseLogin | null> {
+  async findLogin(credential: LoginCredential): Promise<SupabaseLogin | null> {
     const client = this.requireClient(
       'El registro no está configurado todavía',
     );
-    const matches =
-      'email' in credential
-        ? (user: User) => user.email === credential.email.toLowerCase()
-        : // Supabase guarda el teléfono sin el "+".
-          (user: User) => user.phone === credential.phone.replace(/\D/g, '');
+    const matches = ownerOf(credential);
     for (let page = 1; ; page += 1) {
       const { data, error } = await client.auth.admin.listUsers({
         page,
@@ -181,14 +175,7 @@ export class SupabaseAdminService {
         return null;
       }
       const user = data.users.find(matches);
-      if (user) {
-        const providers = user.app_metadata.providers;
-        return {
-          authUserId: user.id,
-          hasSignedIn: !!user.last_sign_in_at,
-          usesGoogle: providers?.includes('google') ?? false,
-        };
-      }
+      if (user) return toLogin(user);
       if (data.users.length < USERS_PAGE) return null;
     }
   }
@@ -367,10 +354,31 @@ export class SupabaseAdminService {
   }
 }
 
+type LoginCredential = { email: string } | { phone: string };
+
 export interface SupabaseLogin {
   authUserId: string;
   hasSignedIn: boolean;
   usesGoogle: boolean;
+}
+
+/** Reconoce la cuenta que entra con ese correo o ese teléfono. */
+function ownerOf(credential: LoginCredential): (user: User) => boolean {
+  if ('email' in credential) {
+    const email = credential.email.toLowerCase();
+    return (user) => user.email === email;
+  }
+  // Supabase guarda el teléfono sin el "+".
+  const phone = credential.phone.replace(/\D/g, '');
+  return (user) => user.phone === phone;
+}
+
+function toLogin(user: User): SupabaseLogin {
+  return {
+    authUserId: user.id,
+    hasSignedIn: !!user.last_sign_in_at,
+    usesGoogle: user.app_metadata.providers?.includes('google') ?? false,
+  };
 }
 
 export interface EmailSignup {
