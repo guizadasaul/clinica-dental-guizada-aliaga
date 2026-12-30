@@ -96,13 +96,11 @@
     padding: 0;
     font-family: var(--font-body);
     font-size: var(--font-size-sm);
-    color: var(--color-primary);
+    // El naranja de la marca no se lee bien como texto sobre blanco.
+    color: var(--color-text);
     cursor: pointer;
-    text-decoration: none;
-
-    &:hover:not(:disabled) {
-      text-decoration: underline;
-    }
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
 
     &:disabled {
       color: var(--color-text-muted);

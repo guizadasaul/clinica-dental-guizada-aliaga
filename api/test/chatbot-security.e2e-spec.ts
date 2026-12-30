@@ -2188,9 +2188,7 @@ describe('Chatbot: autorización (e2e) — CLI-95', () => {
         expect(
           url.startsWith(`https://wa.me/${CLINICAL.phone.slice(1)}?text=`),
         ).toBe(true);
-        const token = /\/registro\/([\w-]+)/.exec(
-          decodeURIComponent(url),
-        )?.[1];
+        const token = /\/registro\/([\w-]+)/.exec(decodeURIComponent(url))?.[1];
         expect(token).toBeDefined();
         await expect(invites()).resolves.toMatchObject([
           { channel: 'whatsapp', used_at: null, user_id: clinical.userId },
